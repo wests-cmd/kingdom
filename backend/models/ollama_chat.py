@@ -108,7 +108,9 @@ def response_payload(profile, payload, request):
         raise NativeChatProtocolError('Native Ollama returned invalid assistant text')
     if message.get('thinking'):
         result['reasoning_content'] = message['thinking']
-    native_calls = message.get('tool_calls') or []
+    native_calls = message.get('tool_calls')
+    if native_calls is None:
+        native_calls = []
     if not isinstance(native_calls, list):
         raise NativeChatProtocolError('Native Ollama returned invalid tool calls')
     if native_calls and request.get('tool_choice') == 'none':
@@ -120,15 +122,21 @@ def response_payload(profile, payload, request):
     identifiers = {call.get('id') for m in request['messages'] for call in m.get('tool_calls', [])}
     calls = []
     for call in native_calls:
+        if not isinstance(call, dict):
+            raise NativeChatProtocolError('Native Ollama returned invalid tool calls')
         function = call.get('function', {})
-        if not isinstance(function.get('name'), str) or not function['name'] or not isinstance(function.get('arguments'), dict):
+        if not isinstance(function, dict) or not isinstance(function.get('name'), str) or not function['name'] or not isinstance(function.get('arguments'), dict):
             raise NativeChatProtocolError('Native Ollama returned invalid structured tool arguments')
+        try:
+            arguments = json.dumps(function['arguments'], ensure_ascii=False, allow_nan=False)
+        except (TypeError, ValueError, OverflowError):
+            raise NativeChatProtocolError('Native Ollama returned invalid structured tool arguments') from None
         identifier = call.get('id') or 'call_' + uuid4().hex
         if not isinstance(identifier, str) or identifier in identifiers:
             raise NativeChatProtocolError('Native Ollama returned duplicate or invalid tool call IDs')
         identifiers.add(identifier)
         calls.append({'id': identifier, 'type': 'function', 'function': {
-            'name': function['name'], 'arguments': json.dumps(function['arguments'], ensure_ascii=False)}})
+            'name': function['name'], 'arguments': arguments}})
     if calls:
         result['tool_calls'] = calls
     prompt_tokens, completion_tokens = payload.get('prompt_eval_count', 0), payload.get('eval_count', 0)

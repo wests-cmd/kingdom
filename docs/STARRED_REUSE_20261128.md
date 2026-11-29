@@ -1,0 +1,29 @@
+# Starred-repository reuse: native model contract
+
+Base source: `58b03b30de33a0ee8268bfff5e9284e378a5eedf`.
+
+The existing native Ollama adapter is the useful integration point for the
+user's local models. A new inference engine or scheduler cannot repair malformed
+tool-call handling in that path. The strict structured-action boundary used by
+[Hermes](https://github.com/NousResearch/hermes-agent) and the small harness
+approach in [learn-claude-code](https://github.com/shareAI-lab/learn-claude-code)
+are design references; no external source was copied and no dependency added.
+
+Twelve regression cases reproduce malformed list members/function objects,
+falsey non-list call fields and nested non-finite JSON arguments. Previously
+these either raised incidental attribute errors or became accepted output.
+The adapter now rejects them with fixed `NativeChatProtocolError` diagnostics,
+without returning partial calls or echoing provider content. Missing/null calls
+and valid finite JSON keep their previous behavior. Execution, grant validation,
+tool approval and policy ownership remain with the existing runtime.
+
+Q-Man/D-Man independently inspected the adapter/service boundary and existing
+none/parallel/budget/linkage tests. This is source-level verification, not a
+claim that a model is qualified for autonomous coding or that installed hardware
+security is certified. Full test receipts are maintained by the execution lead.
+
+OpenVINO remains a separate Intel-hardware experiment requiring a compatible
+model and measured quality/resource results. The starred PrivateLM Flutter
+client duplicates current model setup/UI concerns and is a reference rather
+than an additional runtime. No cloud account, model download or live inference
+was enabled by this repair.

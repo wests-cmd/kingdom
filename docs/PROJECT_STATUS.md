@@ -1,5 +1,22 @@
 # Verified status and remaining work
 
+## Current release observation — November 28, 2026
+
+GitHub's release API reports [v1.2.11](https://github.com/wests-cmd/kingdom/releases/tag/v1.2.11)
+as the latest published non-prerelease, published November 26 with 34 attached
+assets. The source's canonical version is also 1.2.11. This is publication
+metadata, not verification that a particular computer has installed it or that
+the open hardware/security acceptance gates have passed. See the
+[v1.2.11 scope notes](releases/v1.2.11.md), whose candidate wording is retained
+as the pre-publication scope record.
+
+The version-specific v1.2.7/v1.2.8 paragraphs below retain historical proof and
+limitations from that earlier snapshot; they do not identify the latest release
+or establish the current state of every linked pull request. Consult GitHub for
+current PR state and the completion ledger for the independently recorded gates.
+
+## Historical v1.2.7/v1.2.8 snapshot
+
 Published native release at this candidate snapshot: [v1.2.7](https://github.com/wests-cmd/kingdom/releases/tag/v1.2.7). It has versioned Windows, Intel macOS, Linux AppImage and Debian x86_64 installers, release manifest and SHA256SUMS. The latest source changes (user visibility and mesh-revocation hardening) have been merged **after** v1.2.7 and are being prepared for v1.2.8. Merging code does **not** replace existing published installers or update installed computers.
 
 [PR #175](https://github.com/wests-cmd/kingdom/pull/175) (final Docker audit and v1.2.7 identity) is merged and included in the published v1.2.7 release. [PR #180](https://github.com/wests-cmd/kingdom/pull/180), [PR #182](https://github.com/wests-cmd/kingdom/pull/182), and [PR #183](https://github.com/wests-cmd/kingdom/pull/183) are merged to `main`; their visibility, event-timeline and atomic heartbeat changes require a **new** reviewed release before users can download them. [PR #173](https://github.com/wests-cmd/kingdom/pull/173) and [PR #176](https://github.com/wests-cmd/kingdom/pull/176) remain separate, unmerged security candidates. The eight installed-machine security tests remain [open and unverified](https://github.com/wests-cmd/kingdom/issues/172).
