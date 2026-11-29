@@ -9,7 +9,7 @@ class OllamaClient:
 
     async def generate(self, model, prompt, stream=False):
 
-        async with httpx.AsyncClient(timeout=60) as client:
+        async with httpx.AsyncClient(timeout=60, follow_redirects=False, trust_env=False) as client:
 
             response = await client.post(
                 f"{self.base_url}/api/generate",
@@ -24,7 +24,7 @@ class OllamaClient:
 
     async def health(self):
         try:
-            async with httpx.AsyncClient(timeout=3) as client:
+            async with httpx.AsyncClient(timeout=3, follow_redirects=False, trust_env=False) as client:
                 response = await client.get(f"{self.base_url}/api/tags")
                 response.raise_for_status()
                 return {"available": True, "models": [model["name"] for model in response.json().get("models", [])]}
@@ -32,7 +32,7 @@ class OllamaClient:
             return {"available": False, "models": []}
 
     async def stream(self, model, prompt):
-        async with httpx.AsyncClient(timeout=60) as client:
+        async with httpx.AsyncClient(timeout=60, follow_redirects=False, trust_env=False) as client:
             async with client.stream("POST", f"{self.base_url}/api/generate", json={"model": model, "prompt": prompt, "stream": True}) as response:
                 response.raise_for_status()
                 async for line in response.aiter_lines():

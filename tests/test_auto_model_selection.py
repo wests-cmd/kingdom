@@ -169,3 +169,17 @@ async def test_profile_replacement_after_slot_selection_never_receives_prompt(pr
                 await service.chat('auto', {'messages': [{'role': 'user', 'content': 'private fixture'}]})
         assert not calls
         assert capacity.status(profiles.list())[0]['active'] == 0
+
+
+@pytest.mark.asyncio
+async def test_model_profile_auto_ignores_ambient_proxy(profiles, monkeypatch):
+    for key in ('HTTP_PROXY', 'ALL_PROXY', 'http_proxy', 'all_proxy'):
+        monkeypatch.setenv(key, 'http://127.0.0.1:1')
+    for key in ('NO_PROXY', 'no_proxy'):
+        monkeypatch.setenv(key, '')
+    with server() as (endpoint, calls):
+        save(profiles, 'candidate', endpoint)
+        service = ModelService()
+        assert (await service.generate('fixture'))['profile'] == 'candidate'
+        assert (await service.chat('auto', {'messages': [{'role': 'user', 'content': 'fixture'}]}))['kingdom_profile'] == 'candidate'
+        assert len(calls) == 2

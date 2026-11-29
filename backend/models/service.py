@@ -116,7 +116,7 @@ class ModelService:
             body = {'model': profile['model'], 'messages': [{'role': 'user', 'content': content}], 'stream': False}
             if 'max_output_tokens' in profile: body['max_tokens'] = profile['max_output_tokens']
             path = '/chat/completions'
-        async with httpx.AsyncClient(timeout=profile.get('timeout_seconds', 120), follow_redirects=False, verify=model_tls_context(profile)) as client:
+        async with httpx.AsyncClient(timeout=profile.get('timeout_seconds', 120), follow_redirects=False, trust_env=False, verify=model_tls_context(profile)) as client:
             response = await client.post(profile['endpoint'] + path, headers=headers, json=body)
             response.raise_for_status(); payload = response.json()
         if profile['provider'] == 'ollama':
@@ -217,7 +217,7 @@ class ModelService:
             else:
                 path = '/chat/completions'
             headers = {'Authorization': 'Bearer ' + profile['api_key']} if profile['api_key'] else {}
-            async with httpx.AsyncClient(timeout=profile.get('timeout_seconds', 120), follow_redirects=False, verify=model_tls_context(profile)) as client:
+            async with httpx.AsyncClient(timeout=profile.get('timeout_seconds', 120), follow_redirects=False, trust_env=False, verify=model_tls_context(profile)) as client:
                 response = await client.post(profile['endpoint'] + path, json=body, headers=headers)
                 response.raise_for_status()
                 payload = response.json()
@@ -249,7 +249,7 @@ class ModelService:
             raise RuntimeError("OpenAI-compatible provider is not configured")
         headers = {"Authorization": f"Bearer {self.openai_key}"}
         body = {"model": model, "messages": [{"role": "user", "content": prompt}], "stream": False}
-        async with httpx.AsyncClient(timeout=60) as client:
+        async with httpx.AsyncClient(timeout=60, follow_redirects=False, trust_env=False) as client:
             response = await client.post(f"{self.openai_url}/chat/completions", headers=headers, json=body)
             response.raise_for_status()
         payload = response.json()

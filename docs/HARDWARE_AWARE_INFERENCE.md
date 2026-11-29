@@ -14,3 +14,5 @@ Next integration gates:
 Run `node --test desktop/inference-advice.test.js`. CI already discovers desktop/*.test.js. These synthetic tests do not certify physical devices or model execution.
 
 ModelService now re-reads and validates the selected profile revision after acquiring shared model capacity and before forwarding a prompt. A disabled, replaced or changed profile requires a new request; explicit trial profiles remain allowed. This is a configuration fence, not a remote-host or installed-model digest attestation.
+
+Model profile availability, generation, chat, legacy OpenAI-compatible generation, and legacy Ollama health/generation/stream requests disable ambient proxy and environment TLS overrides with `trust_env=False` and refuse redirects. Use owner-configured certificates in model profiles for private CAs. This does not attest DNS identity, enforce network segmentation, or qualify an external model service.
