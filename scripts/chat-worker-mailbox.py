@@ -1,0 +1,311 @@
+#!/usr/bin/env python3
+"""Private GitHub issue mailbox -> enrolled Kingdom tasks. Linux, stdlib only.
+Never execute GitHub-supplied commands, change approvals or return arbitrary logs.
+"""
+import argparse
+import datetime as dt
+import fcntl
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import socket
+import sqlite3
+import stat
+import time
+import urllib.error
+import urllib.request
+
+QUEUE = 'wests-cmd/kingdom'
+PREFIX = '[KINGDOM-JOB/v1]'
+MAX_BODY = 8192
+MAX_RESPONSE = 4 * 1024 * 1024
+ID = re.compile(r'[A-Za-z0-9_-]{1,100}')
+REV = re.compile(r'[0-9a-f]{40}')
+REPO = re.compile(r'[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+')
+NONCE = re.compile(r'[0-9a-f]{32}')
+OPS = {'probe', 'dispatch', 'status', 'refresh'}
+
+
+def strict_object(pairs):
+    result = {}
+    for k, v in pairs:
+        if k in result:
+            raise ValueError('duplicate JSON field')
+        result[k] = v
+    return result
+
+
+def parse(raw):
+    return json.loads(raw, object_pairs_hook=strict_object,
+                      parse_constant=lambda _: (_ for _ in ()).throw(ValueError('invalid constant')))
+
+
+def digest(value):
+    return hashlib.sha256(json.dumps(value, sort_keys=True, separators=(',', ':'),
+                                    ensure_ascii=True).encode()).hexdigest()
+
+
+def private_file(path):
+    p = Path(path)
+    fd = os.open(p, os.O_RDONLY | os.O_NOFOLLOW)
+    with os.fdopen(fd, 'rb') as f:
+        s = os.fstat(f.fileno())
+        if not stat.S_ISREG(s.st_mode) or s.st_uid != os.getuid() or s.st_mode & 0o077:
+            raise ValueError('configuration and token files must be owned by worker and mode 0600')
+        raw = f.read(131073)
+        if len(raw) > 131072:
+            raise ValueError('local file exceeds limit')
+    return raw.decode()
+
+
+def validate_policy(p):
+    if not isinstance(p, dict) or set(p) != {'owner_id','hostname','kingdom_port','github_token_file','kingdom_token_file','projects'}:
+        raise ValueError('invalid local policy fields')
+    if type(p['owner_id']) is not int or p['owner_id'] <= 0:
+        raise ValueError('invalid owner identity')
+    if not isinstance(p['hostname'], str) or not p['hostname'] or len(p['hostname']) > 253:
+        raise ValueError('invalid enrolled host')
+    if type(p['kingdom_port']) is not int or not 1 <= p['kingdom_port'] <= 65535:
+        raise ValueError('invalid local Kingdom port')
+    if not isinstance(p['projects'], dict) or not 1 <= len(p['projects']) <= 64:
+        raise ValueError('enroll at least one private project locally')
+    for repo, project in p['projects'].items():
+        if not REPO.fullmatch(repo) or not isinstance(project, dict) or set(project) != {'revision','recipes'} or not REV.fullmatch(project['revision']):
+            raise ValueError('invalid project or pinned revision')
+        recipes = project['recipes']
+        if not isinstance(recipes, dict) or len(recipes) > 32:
+            raise ValueError('invalid recipes')
+        for name, r in recipes.items():
+            if not ID.fullmatch(name) or not isinstance(r, dict):
+                raise ValueError('invalid recipe')
+            if r.get('kind') == 'model_lab':
+                if set(r) != {'kind','job_id','request_sha256'} or not ID.fullmatch(r['job_id']) or not re.fullmatch(r'[0-9a-f]{64}', r['request_sha256']):
+                    raise ValueError('pin the locally created Model Lab job and its request hash')
+            elif r.get('kind') == 'harness':
+                if set(r) != {'kind','task'}:
+                    raise ValueError('invalid harness recipe')
+                t = r['task']
+                if not isinstance(t, dict) or set(t) != {'prompt','metadata'} or not isinstance(t['prompt'], str) or not 0 < len(t['prompt']) <= 1000:
+                    raise ValueError('invalid fixed task')
+                m = t['metadata']
+                if not isinstance(m, dict) or set(m) != {'tool','max_attempts','tool_parameters'} or m['tool'] != 'harness.run@1.0.0' or type(m['max_attempts']) is not int or m['max_attempts'] != 1:
+                    raise ValueError('only exact one-attempt governed harness recipes')
+                a = m['tool_parameters']
+                if not isinstance(a, dict) or set(a) != {'argv','cwd','timeout_seconds','environment'} or a['environment'] != {}:
+                    raise ValueError('invalid fixed harness parameters')
+                if not isinstance(a['argv'], list) or not 1 <= len(a['argv']) <= 40 or any(not isinstance(x,str) or not x or len(x)>4000 or '\0' in x for x in a['argv']) or not Path(a['argv'][0]).is_absolute():
+                    raise ValueError('fixed absolute executable and bounded argument list required')
+                cwd = a['cwd']
+                if not isinstance(cwd,str) or Path(cwd).is_absolute() or '..' in Path(cwd).parts or ':' in cwd:
+                    raise ValueError('workspace-relative cwd required')
+                if type(a['timeout_seconds']) is not int or not 1 <= a['timeout_seconds'] <= 1800:
+                    raise ValueError('invalid timeout')
+            else:
+                raise ValueError('unknown recipe kind')
+    return p
+
+
+def request(issue, policy, now):
+    if 'pull_request' in issue or issue.get('state') != 'open' or not issue.get('title','').startswith(PREFIX):
+        return None
+    if issue.get('user',{}).get('id') != policy['owner_id']:
+        return None
+    body = issue.get('body')
+    if not isinstance(body,str) or len(body.encode()) > MAX_BODY:
+        raise ValueError('invalid body')
+    created = dt.datetime.fromisoformat(issue['created_at'].replace('Z','+00:00'))
+    age = (now-created).total_seconds()
+    if not 0 <= age <= 86400:
+        raise ValueError('request expired or timestamp invalid')
+    q = parse(body)
+    if not isinstance(q,dict) or set(q) != {'v','worker','repo','revision','op','recipe','nonce'} or type(q['v']) is not int or q['v'] != 1:
+        raise ValueError('invalid request schema')
+    if q['worker'] != policy['hostname']:
+        return None
+    if q['op'] not in OPS or not isinstance(q['repo'],str) or not isinstance(q['nonce'],str) or not NONCE.fullmatch(q['nonce']):
+        raise ValueError('invalid request fields')
+    project = policy['projects'].get(q['repo'])
+    if not project or q['revision'] != project['revision']:
+        raise ValueError('project or revision not enrolled')
+    if q['op'] == 'probe':
+        if q['recipe'] is not None:
+            raise ValueError('probe does not accept a recipe')
+    elif not isinstance(q['recipe'],str) or q['recipe'] not in project['recipes']:
+        raise ValueError('recipe not enrolled')
+    return q
+
+
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self,*args,**kwargs):
+        return None
+
+
+class API:
+    def __init__(self, origin, token):
+        self.origin, self.token = origin, token
+        self.opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), NoRedirect())
+    def call(self, method, path, data=None):
+        if not path.startswith('/') or path.startswith('//') or '\r' in path or '\n' in path:
+            raise ValueError('invalid API path')
+        body = None if data is None else json.dumps(data).encode()
+        req = urllib.request.Request(self.origin+path, data=body, method=method,
+            headers={'Authorization':'Bearer '+self.token,'Accept':'application/json',
+                     'Content-Type':'application/json','User-Agent':'kingdom-chat-worker/1'})
+        with self.opener.open(req, timeout=15) as res:
+            raw = res.read(MAX_RESPONSE+1)
+            if len(raw)>MAX_RESPONSE:
+                raise ValueError('API response exceeds limit')
+            return parse(raw)
+
+
+def safe_status(value):
+    # Never return arbitrary server errors, argv, prompts, paths, tokens or logs.
+    s = value.get('status')
+    return s if isinstance(s,str) and re.fullmatch(r'[A-Za-z_ -]{1,40}', s) else 'unknown'
+
+
+def hardware(lab):
+    h = lab.get('hardware',{})
+    return {k:v for k,v in h.items() if k in {'ram_gb','disk_gb','vram_gb'} and type(v) in (int,float) and 0 <= v <= 1e7}
+
+
+class Journal:
+    def __init__(self,path):
+        self.db=sqlite3.connect(path)
+        self.db.execute('PRAGMA synchronous=FULL')
+        self.db.executescript('CREATE TABLE IF NOT EXISTS jobs(issue INTEGER PRIMARY KEY, nonce TEXT UNIQUE, digest TEXT NOT NULL, repo TEXT NOT NULL, recipe TEXT, state TEXT NOT NULL, receipt TEXT); CREATE TABLE IF NOT EXISTS active(repo TEXT NOT NULL, recipe TEXT NOT NULL, revision TEXT NOT NULL, target TEXT NOT NULL, PRIMARY KEY(repo,recipe));')
+        # An interrupted dispatch is ambiguous. Never replay it automatically.
+        self.db.execute("UPDATE jobs SET state='uncertain' WHERE state='claimed'")
+        self.db.commit()
+    def claim(self, n, q):
+        try:
+            self.db.execute('INSERT INTO jobs VALUES(?,?,?,?,?,?,NULL)',(n,q['nonce'],digest(q),q['repo'],q['recipe'],'claimed'))
+            self.db.commit()
+            return True
+        except sqlite3.IntegrityError:
+            self.db.rollback()
+            return False
+    def seen(self,n):
+        return self.db.execute('SELECT state FROM jobs WHERE issue=?',(n,)).fetchone() is not None
+    def target(self,q):
+        r=self.db.execute('SELECT revision,target FROM active WHERE repo=? AND recipe=?',(q['repo'],q['recipe'])).fetchone()
+        return r[1] if r and r[0]==q['revision'] else None
+    def bind(self,q,target):
+        with self.db:
+            self.db.execute('INSERT INTO active VALUES(?,?,?,?)',(q['repo'],q['recipe'],q['revision'],target))
+    def finish(self,n,receipt):
+        with self.db:
+            self.db.execute("UPDATE jobs SET state='ready',receipt=? WHERE issue=?",(json.dumps(receipt,sort_keys=True),n))
+    def pending(self):
+        return self.db.execute("SELECT issue,nonce,digest,repo,state,receipt FROM jobs WHERE state IN ('ready','uncertain') ORDER BY issue").fetchall()
+    def published(self,n):
+        with self.db:
+            self.db.execute("UPDATE jobs SET state='published' WHERE issue=?",(n,))
+
+
+def execute(q, policy, lab, journal):
+    if q['op']=='probe':
+        result=lab.call('GET','/model-lab')
+        return {'status':'reachable','hardware':hardware(result)}
+    r=policy['projects'][q['repo']]['recipes'][q['recipe']]
+    if r['kind']=='model_lab':
+        path='/model-lab/'+r['job_id']
+        state=lab.call('GET',path)
+        if digest(state.get('request'))!=r['request_sha256']:
+            raise ValueError('local Model Lab request changed')
+        if q['op'] in ('dispatch','refresh'):
+            state=lab.call('POST',path+('/start' if q['op']=='dispatch' else '/refresh'),{})
+        return {'status':safe_status(state),'job_id':r['job_id'],
+                'hardware':hardware({'hardware':state.get('hardware_snapshot',{})})}
+    if q['op']=='refresh':
+        raise ValueError('refresh only applies to model lab')
+    target=journal.target(q)
+    if q['op']=='dispatch':
+        if target:
+            return {'status':'already_submitted','task_id':target}
+        state=lab.call('POST','/tasks',r['task'])
+        target=state.get('id') or state.get('task_id')
+        if not isinstance(target,str) or not ID.fullmatch(target):
+            raise RuntimeError('task submission outcome uncertain')
+        journal.bind(q,target)
+    elif not target:
+        return {'status':'not_submitted'}
+    state=lab.call('GET','/tasks/'+target)
+    return {'status':safe_status(state),'task_id':target}
+
+
+def poll(github,lab,policy,journal):
+    if socket.gethostname()!=policy['hostname']:
+        raise RuntimeError('local enrolled host mismatch')
+    root='/repos/'+QUEUE
+    issues=github.call('GET',root+'/issues?state=open&sort=created&direction=desc&per_page=100')
+    if not isinstance(issues,list):
+        raise ValueError('invalid queue response')
+    for issue in reversed(issues):
+        try:
+            n=issue['number']
+            if type(n) is not int or n<1 or journal.seen(n):
+                continue
+            q=request(issue,policy,dt.datetime.now(dt.timezone.utc))
+            if q is None or not journal.claim(n,q):
+                continue
+        except (ValueError,TypeError,KeyError):
+            continue
+        try:
+            result=execute(q,policy,lab,journal)
+        except Exception:
+            # A transport failure may have followed a side effect; no automatic replay.
+            result={'status':'HOLD_REVIEW_REQUIRED'}
+        journal.finish(n,dict(v=1,worker=policy['hostname'],repo=q['repo'],revision=q['revision'],
+                              nonce=q['nonce'],request_sha256=digest(q),result=result))
+        break  # at most one newly admitted request per poll
+    for n,nonce,dig,repo,state,receipt in journal.pending():
+        if state=='uncertain':
+            receipt=json.dumps(dict(v=1,worker=policy['hostname'],repo=repo,nonce=nonce,
+                                    request_sha256=dig,result={'status':'HOLD_INTERRUPTED_NO_REPLAY'}))
+        marker='KINGDOM-RECEIPT/v1 '+dig
+        # A duplicate comment is possible if GitHub accepted a write but lost the
+        # response and the comment is outside this first page. Never repeats a job.
+        comments=github.call('GET',root+'/issues/'+str(n)+'/comments?per_page=100')
+        if not any(c.get('user',{}).get('id')==policy['owner_id'] and c.get('body','').startswith(marker+'\n') for c in comments):
+            github.call('POST',root+'/issues/'+str(n)+'/comments',
+                        {'body':marker+'\n\`\`\`json\n'+receipt+'\n\`\`\`'})
+        journal.published(n)
+
+
+def main():
+    p=argparse.ArgumentParser()
+    p.add_argument('--policy',required=True)
+    p.add_argument('--state-dir',required=True)
+    p.add_argument('--once',action='store_true')
+    a=p.parse_args()
+    os.umask(0o077)
+    policy=validate_policy(parse(private_file(a.policy)))
+    if socket.gethostname()!=policy['hostname']:
+        raise SystemExit('HOLD: wrong host')
+    root=Path(a.state_dir)
+    root.mkdir(mode=0o700,parents=True,exist_ok=True)
+    st=root.lstat()
+    if not stat.S_ISDIR(st.st_mode) or st.st_uid!=os.getuid() or st.st_mode&0o077:
+        raise SystemExit('HOLD: state directory must be private and owned by worker')
+    with (root/'worker.lock').open('a') as lock:
+        fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
+        journal=Journal(root/'jobs.sqlite')
+        github=API('https://api.github.com',private_file(policy['github_token_file']).strip())
+        lab=API('http://127.0.0.1:'+str(policy['kingdom_port']),private_file(policy['kingdom_token_file']).strip())
+        while True:
+            try:
+                poll(github,lab,policy,journal)
+            except Exception:
+                print('HOLD: mailbox transport or receipt publication unavailable',flush=True)
+                if a.once:
+                    raise SystemExit(2)
+            if a.once:
+                break
+            time.sleep(60)
+
+
+if __name__=='__main__':
+    main()
