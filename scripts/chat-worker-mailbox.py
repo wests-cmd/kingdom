@@ -265,6 +265,64 @@ def idle_for_dispatch(lab,journal):
     return True
 
 
+def process_evidence(task, target, recipe):
+    """Summarize existing Kingdom evidence; never expose stdout or arbitrary metadata.
+
+    This checks the API's recorded verifier result, not an independent execution.
+    A completed task or a zero exit code alone is not a verified test suite.
+    """
+    answer = {'status': safe_status(task), 'task_id': target,
+              'process_evidence': 'not_terminal'}
+    if answer['status'].lower() != 'completed':
+        return answer
+    answer['process_evidence'] = 'missing_or_mismatched'
+    expected = recipe['task']
+    metadata = task.get('metadata')
+    if (task.get('id') != target or task.get('prompt') != expected['prompt']
+            or not isinstance(metadata, dict)
+            or any(metadata.get(key) != value for key, value in expected['metadata'].items())):
+        return answer
+    result = task.get('result')
+    if not isinstance(result, dict):
+        return answer
+    items = result.get('results')
+    plan = result.get('plan')
+    if not isinstance(items, list) or len(items) != 1 or not isinstance(plan, dict):
+        return answer
+    subtasks = plan.get('subtasks')
+    item = items[0]
+    if (plan.get('task_id') != target or not isinstance(subtasks, list)
+            or len(subtasks) != 1 or not isinstance(subtasks[0], dict)
+            or not isinstance(item, dict)):
+        return answer
+    subtask = subtasks[0]
+    knight = item.get('knight')
+    if (not isinstance(knight, str) or not knight
+            or subtask.get('knight') != knight or subtask.get('prompt') != expected['prompt']
+            or item.get('status') != 'completed'):
+        return answer
+    verification = item.get('verification')
+    outcome = item.get('outcome')
+    if (not isinstance(verification, dict) or verification.get('state') != 'VERIFIED'
+            or not isinstance(outcome, dict) or outcome.get('kind') != 'native_tool'
+            or outcome.get('tool') != 'harness.run@1.0.0'):
+        return answer
+    sha = outcome.get('sha256')
+    output = outcome.get('output')
+    if (not isinstance(sha, str) or not re.fullmatch(r'[0-9a-f]{64}', sha)
+            or not isinstance(output, dict) or type(output.get('exit_code')) is not int
+            or output.get('output_truncated') is not False
+            or not isinstance(output.get('output'), str)
+            or len(output['output'].encode()) > 262144
+            or output.get('cwd') != expected['metadata']['tool_parameters']['cwd']):
+        return answer
+    answer.update(process_evidence='recorded_verified_exit' if output['exit_code'] == 0
+                  else 'recorded_nonzero_exit', exit_code=output['exit_code'],
+                  receipt_sha256=sha,
+                  stdout_sha256=hashlib.sha256(output['output'].encode()).hexdigest())
+    return answer
+
+
 def execute(q, policy, lab, journal):
     if q['op']=='probe':
         result=lab.call('GET','/model-lab')
@@ -309,7 +367,7 @@ def execute(q, policy, lab, journal):
     elif not target:
         return {'status':'not_submitted'}
     state=lab.call('GET','/tasks/'+target)
-    return {'status':safe_status(state),'task_id':target}
+    return process_evidence(state, target, r)
 
 
 def queue_issues(github, root):

@@ -1,6 +1,6 @@
 # Shared chat worker mailbox (experimental)
 
-The ChatGPT GitHub connector can create/read issues; it cannot directly SSH into a private computer. This host-local relay lets an already-enrolled Linux Kingdom host poll an **owner-controlled private GitHub repository** for narrow requests. Other project chats use the same queue; no separate agent or public listening port is needed. Use one shared DT1 mailbox, not one queue per project. This is transport only, not a new authority or a replacement for Kingdom, Model Lab or Autonomous Workshop.
+The ChatGPT GitHub connector can create/read issues; it cannot directly SSH into a private computer. This host-local relay lets an already-enrolled Linux Kingdom host poll an **owner-controlled private GitHub repository** for narrow requests. Other project chats use the same queue; no separate agent or public listening port is needed. This is transport only, not a new authority or a replacement for Kingdom, Model Lab or Autonomous Workshop.
 
 **Status:** code candidate; not yet commissioned on physical hardware. Do not call it connected until a fresh round-trip probe receipt is returned by the installed host.
 
