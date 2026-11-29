@@ -5,12 +5,13 @@ from __future__ import annotations
 from collections import deque
 from datetime import datetime, timezone
 from typing import Any
-from uuid import uuid4
+from uuid import NAMESPACE_URL, uuid4, uuid5
 from threading import RLock
 from functools import wraps
 from copy import deepcopy
 
 from backend.storage.repository import task_repo
+from backend.runtime.direct_admission import AdmissionConflict, DirectAdmission
 
 def synchronized(method):
     @wraps(method)
@@ -74,13 +75,41 @@ class TaskManager:
 
     @synchronized
     def create(self, prompt: str, metadata: dict[str, Any] | None = None) -> dict[str, Any]:
+        return self._create(prompt, metadata)[0]
+
+    @synchronized
+    def admit_direct(self, prompt: str, metadata: dict[str, Any],
+                     admission: DirectAdmission) -> tuple[dict[str, Any], bool]:
+        if metadata.get("_mission_step_key"):
+            raise ValueError("Direct admission cannot bind a mission step")
+        return self._create(prompt, metadata, admission)
+
+    @synchronized
+    def retained_admission(self, admission: DirectAdmission) -> dict[str, Any] | None:
+        task = self.repo.get(admission.task_id)
+        if task is None:
+            return None
+        if task.get("idempotency_key") != admission.fingerprint:
+            raise AdmissionConflict("Idempotency key already belongs to another submission")
+        return self._remember_admission(task)
+
+    def _remember_admission(self, task: dict[str, Any]) -> dict[str, Any]:
+        task_id = task["id"]
+        self._tasks[task_id] = task
+        if task["status"].lower() == "queued" and task_id not in self._queue:
+            self._queue.append(task_id)
+        return deepcopy(task)
+
+    def _create(self, prompt: str, metadata: dict[str, Any] | None,
+                admission: DirectAdmission | None = None) -> tuple[dict[str, Any], bool]:
         metadata = deepcopy(metadata or {})
         max_attempts = metadata.get("max_attempts", 1)
         if not isinstance(max_attempts, int) or max_attempts < 1 or max_attempts > 5:
             raise ValueError("max_attempts must be an integer from 1 through 5")
 
-        if metadata.get('_mission_step_key'):
-            from uuid import uuid5, NAMESPACE_URL
+        if admission is not None:
+            task_id = admission.task_id
+        elif metadata.get('_mission_step_key'):
             task_id = str(uuid5(NAMESPACE_URL, 'kingdom-mission:' + metadata['_mission_step_key']))
         else:
             task_id = str(uuid4())
@@ -104,7 +133,16 @@ class TaskManager:
             "version": 1,
             "fencing_token": 0
         }
-        if not self.repo.save(task, create_only=True):
+        if admission is not None:
+            task["idempotency_key"] = admission.fingerprint
+        created = self.repo.save(task, create_only=True)
+        if admission is not None:
+            # The database owns the operation binding and the current receipt.
+            retained = self.retained_admission(admission)
+            if retained is None:
+                raise RuntimeError("Durable task admission could not be read")
+            return retained, created
+        if not created:
             # Another dispatcher may have created, leased, completed or
             # cancelled the deterministic task since this cache was loaded.
             # Never overwrite or re-admit it, even if the local cache is stale.
@@ -123,10 +161,7 @@ class TaskManager:
                     any(original.get(key) != metadata.get(key) for key in bindings)):
                 raise ValueError("Retained task admission conflicts with requested operation")
             task = retained
-        self._tasks[task_id] = task
-        if task["status"].lower() == "queued" and task_id not in self._queue:
-            self._queue.append(task_id)
-        return deepcopy(task)
+        return self._remember_admission(task), created
 
     @synchronized
     def get(self, task_id: str) -> dict[str, Any] | None:

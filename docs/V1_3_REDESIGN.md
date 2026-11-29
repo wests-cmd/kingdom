@@ -29,9 +29,15 @@ Admission exception recovery now uses the same read-only child matching as start
 
 Direct public task admission rejects both internal request-origin metadata and standalone conversation request identifiers. The scoped work projection requires full reciprocal request, project and conversation identity for task links, as it already does for mission and agent links. Older records without full lineage remain visible in the owner-wide projection only; explicit conflicting lineage is unresolved in both views. These changes grant no authority and do not migrate or replay old work. Added regression cases for cross-conversation lineage, legacy records and public admission spoofing.
 
+### Retryable direct tasks and harness jobs
+
+Owner clients can send an optional `idempotency_key` in the JSON body of `POST /tasks` or `POST /harnesses/{id}/jobs`. Use 1–100 characters from letters, digits, underscores, dots, colons or hyphens. Keep the same key and operation parameters when retrying an uncertain submission. A matching retry returns the retained task and its current state, including an existing approval or result. A changed submission with that key returns HTTP 409. Use a fresh key for an intentional new job. The two routes have separate key spaces. Calls without a key retain their existing submission behavior.
+
+The desktop task, desktop action and harness forms reuse the key for an unchanged retry from the same open form. The server persists the binding with the existing task row, so the same client key works across controller restarts. Harness retries retain the original invocation and remain subject to the task's existing authorization and approval checks.
+
 ### Five high-priority redesign tracks (incremental)
 
-- Unified execution: exact lineage and durable direct-client admission remain priorities; do not create a second scheduler or authority.
+- Unified execution: extend the observed admission and recovery evidence across remaining clients and qualify the installed execution lifecycle.
 - Security: verify exact capability, task version, device and approval binding at effect time; protected trust-policy changes require independent review.
 - Distributed scheduling and model integration: model capacity admission now combines candidate and inventory profiles conservatively even when the inventory omits a candidate; malformed capacity bounds are rejected. This is a local inference safeguard, not physical cluster qualification.
 - Autonomous self-building: the proposal guard now rejects malformed truthy authorization flags, unsafe Windows path aliases, case-insensitive duplicates, and protected trust-policy paths. The guard still does not run jobs or prove independent authorization; integration with the existing governed work pipeline remains necessary.
