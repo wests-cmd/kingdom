@@ -29,7 +29,7 @@ def query(op='probe', recipe=None, nonce='1'*32):
 
 
 def issue(q=None, owner=7, number=1):
-    created=dt.datetime.now(dt.timezone.utc).isoformat()
+    created=(dt.datetime.now(dt.timezone.utc)-dt.timedelta(seconds=1)).isoformat()
     return dict(number=number,title=m.PREFIX+' test',state='open',user={'id':owner},
                 created_at=created,updated_at=created,body=json.dumps(q or query()))
 
