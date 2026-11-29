@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "as_of": "2026-11-27",
+  "as_of": "2026-11-29",
   "release_classification": "source-candidate",
   "description": "Open source-level workstreams and independent installed security gates. No row is certified solely by source tests.",
   "items": [
@@ -258,6 +258,15 @@
       "dependencies": [
         "CORE-01"
       ],
+      "source_checkpoint": {
+        "source_sha": "e7f9e8e151bcdd6d5e803213e4715db26ce58d80",
+        "platform": "Windows x64, Python 3.12.14, SQLite WAL",
+        "command": "python -m pytest -q tests/test_direct_admission.py tests/test_work_projection.py tests/test_durable_task_admission.py tests/test_harness_connections.py tests/test_request_bridge.py tests/test_request_recovery.py tests/test_shared_work_integration.py tests/test_execution_policy.py tests/test_completion_evidence.py",
+        "expected": "Authenticated same-intent retries retain an existing execution, approval and result. Competing different intents conflict. One harmless harness child runs after approval.",
+        "actual": "141 passed. A disposable check with the persisted fingerprint comparison removed failed the two-operator-intent race regression as expected.",
+        "remaining": "Collect CI for this candidate and qualify remaining clients, installed recovery, external effect reconciliation and cross-computer authority.",
+        "rollback": "If reverted before deployment, no schema rollback is needed. If deployed, reconcile any previously keyed client submissions before allowing retries against an older runtime."
+      },
       "evidence": []
     },
     {
