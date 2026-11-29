@@ -13,6 +13,7 @@ import re
 import socket
 import sqlite3
 import stat
+import subprocess
 import time
 import urllib.error
 import urllib.request
@@ -74,9 +75,14 @@ def validate_policy(p):
     if not isinstance(p['projects'], dict) or not 1 <= len(p['projects']) <= 64:
         raise ValueError('enroll at least one private project locally')
     for repo, project in p['projects'].items():
-        if not REPO.fullmatch(repo) or not isinstance(project, dict) or set(project) != {'revision','recipes'} or not REV.fullmatch(project['revision']):
+        if not REPO.fullmatch(repo) or not isinstance(project, dict) or set(project) != {'revision','checkout','recipes'} or not REV.fullmatch(project['revision']):
             raise ValueError('invalid project or pinned revision')
+        checkout = project['checkout']
+        if checkout is not None and (not isinstance(checkout,str) or not Path(checkout).is_absolute()):
+            raise ValueError('checkout must be an absolute local path or null')
         recipes = project['recipes']
+        if recipes and checkout is None:
+            raise ValueError('dispatch recipes require a pinned local checkout')
         if not isinstance(recipes, dict) or len(recipes) > 32:
             raise ValueError('invalid recipes')
         for name, r in recipes.items():
@@ -126,7 +132,7 @@ def request(issue, policy, now):
         raise ValueError('invalid request schema')
     if q['worker'] != policy['worker_id']:
         return None
-    if q['op'] not in OPS or not isinstance(q['repo'],str) or not isinstance(q['nonce'],str) or not NONCE.fullmatch(q['nonce']):
+    if not isinstance(q['op'],str) or q['op'] not in OPS or not isinstance(q['repo'],str) or not isinstance(q['nonce'],str) or not NONCE.fullmatch(q['nonce']):
         raise ValueError('invalid request fields')
     project = policy['projects'].get(q['repo'])
     if not project or q['revision'] != project['revision']:
@@ -194,6 +200,8 @@ class Journal:
     def target(self,q):
         r=self.db.execute('SELECT revision,target FROM active WHERE repo=? AND recipe=?',(q['repo'],q['recipe'])).fetchone()
         return r[1] if r and r[0]==q['revision'] else None
+    def active_recipes(self):
+        return self.db.execute('SELECT repo,recipe,revision,target FROM active').fetchall()
     def reserve_recipe(self,q):
         # Reserve BEFORE the network write. If its outcome is ambiguous, do
         # not send another task, even when a fresh issue nonce arrives.
@@ -212,28 +220,80 @@ class Journal:
             self.db.execute("UPDATE jobs SET state='published' WHERE issue=?",(n,))
 
 
+def verify_checkout(project):
+    root=Path(project['checkout']).resolve(strict=True)
+    if not root.is_dir():
+        raise ValueError('enrolled checkout missing')
+    env={'PATH':os.environ.get('PATH','/usr/bin:/bin'),'LANG':'C',
+         'GIT_CONFIG_NOSYSTEM':'1','GIT_CONFIG_GLOBAL':'/dev/null',
+         'GIT_TERMINAL_PROMPT':'0','GIT_OPTIONAL_LOCKS':'0'}
+    cmd=['git','-c','core.fsmonitor=false','-C',str(root)]
+    head=subprocess.check_output(cmd+['rev-parse','HEAD'],env=env,text=True,timeout=10).strip()
+    if head!=project['revision']:
+        raise ValueError('local checkout revision differs from enrollment')
+    status=subprocess.check_output(cmd+['status','--porcelain','--untracked-files=all'],
+                                   env=env,text=True,timeout=10)
+    if status:
+        raise ValueError('local checkout is not clean')
+
+
+def idle_for_dispatch(lab,journal):
+    # The mailbox never admits a second heavy recipe while a prior dispatch
+    # remains active or ambiguous. Existing Kingdom governance is still authoritative
+    # for jobs submitted independently of this mailbox.
+    for repo,recipe,rev,target in journal.active_recipes():
+        if target=='!uncertain':
+            return False
+        if target.startswith('lab:'):
+            s=safe_status(lab.call('GET','/model-lab/'+target[4:])).lower()
+            if s not in {'awaiting_evaluation','evaluated','promoted','withdrawn','hardware_blocked'}:
+                return False
+        else:
+            s=safe_status(lab.call('GET','/tasks/'+target)).lower()
+            if s not in {'completed','succeeded','failed','cancelled','denied'}:
+                return False
+    # Other Model Lab jobs may have been created outside this bridge.
+    labs=lab.call('GET','/model-lab').get('jobs',[])
+    if not isinstance(labs,list) or any(safe_status(j).lower() in {'preparing','evaluating'} for j in labs):
+        return False
+    return True
+
+
 def execute(q, policy, lab, journal):
     if q['op']=='probe':
         result=lab.call('GET','/model-lab')
-        return {'status':'reachable','hardware':hardware(result)}
-    r=policy['projects'][q['repo']]['recipes'][q['recipe']]
+        return {'status':'reachable','hardware':hardware(result),'local_host_check':True}
+    project=policy['projects'][q['repo']]
+    r=project['recipes'][q['recipe']]
+    target=journal.target(q)
+    if q['op']=='dispatch':
+        if target=='!uncertain':
+            return {'status':'HOLD_SUBMISSION_UNCERTAIN'}
+        if target:
+            if target.startswith('lab:'):
+                return {'status':'already_submitted','job_id':target[4:]}
+            return {'status':'already_submitted','task_id':target}
+        verify_checkout(project)
+        if not idle_for_dispatch(lab,journal):
+            return {'status':'HOLD_WORKER_BUSY_OR_UNCERTAIN'}
     if r['kind']=='model_lab':
         path='/model-lab/'+r['job_id']
         state=lab.call('GET',path)
         if digest(state.get('request'))!=r['request_sha256']:
             raise ValueError('local Model Lab request changed')
-        if q['op'] in ('dispatch','refresh'):
-            state=lab.call('POST',path+('/start' if q['op']=='dispatch' else '/refresh'),{})
+        if q['op']=='dispatch':
+            journal.reserve_recipe(q)
+            state=lab.call('POST',path+'/start',{})
+            journal.bind(q,'lab:'+r['job_id'])
+        elif q['op']=='refresh':
+            state=lab.call('POST',path+'/refresh',{})
         return {'status':safe_status(state),'job_id':r['job_id'],
                 'hardware':hardware({'hardware':state.get('hardware_snapshot',{})})}
     if q['op']=='refresh':
         raise ValueError('refresh only applies to model lab')
-    target=journal.target(q)
     if target=='!uncertain':
         return {'status':'HOLD_SUBMISSION_UNCERTAIN'}
     if q['op']=='dispatch':
-        if target:
-            return {'status':'already_submitted','task_id':target}
         journal.reserve_recipe(q)
         state=lab.call('POST','/tasks',r['task'])
         target=state.get('id') or state.get('task_id')
