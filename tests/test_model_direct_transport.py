@@ -20,7 +20,11 @@ def test_legacy_ollama_ignores_proxies_and_refuses_redirects(monkeypatch):
             self.wfile.write(b'{"models":[{"name":"tiny"}]}')
         def do_POST(self):
             calls.append(('POST', self.path))
+            # Drain the request before closing; unread bytes can cause TCP resets on macOS.
+            body = self.rfile.read(int(self.headers['Content-Length']))
+            assert b'fictional fixture' in body
             self.send_response(307)
+            self.send_header('Content-Length', '0')
             self.send_header('Location', 'http://127.0.0.1:1/forbidden')
             self.end_headers()
     server = ThreadingHTTPServer(('127.0.0.1', 0), Handler)
