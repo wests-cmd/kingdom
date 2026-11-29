@@ -294,6 +294,14 @@
         <span class="hw-value" id="hw-mem">Detecting...</span>
       </div>
       <div class="hw-item">
+        <span class="hw-label">Observed memory headroom</span>
+        <span class="hw-value" id="hw-available">Detecting...</span>
+      </div>
+      <div class="hw-item">
+        <span class="hw-label">Local AI trial settings (advice only)</span>
+        <span class="hw-value" id="hw-inference">Detecting...</span>
+      </div>
+      <div class="hw-item">
         <span class="hw-label">GPU</span>
         <span class="hw-value" id="hw-gpu">Detecting...</span>
       </div>
@@ -429,6 +437,13 @@
             document.getElementById('hw-os').innerText = `${report.platform} (${report.arch})`;
             document.getElementById('hw-cpu').innerText = `${report.cpu_cores} Cores`;
             document.getElementById('hw-mem').innerText = `${report.memory_total_gb} GB`;
+            const available = report.memory_available_mib;
+            const kind = report.memory_observation_source === 'linux_memavailable' ? 'available' : 'OS free';
+            document.getElementById('hw-available').innerText = Number.isFinite(available) ? `${available} MiB (${kind})` : 'Unknown';
+            const advice = report.inference_advice;
+            document.getElementById('hw-inference').innerText = advice && advice.context_tokens !== null
+              ? `Benchmark first: ${advice.threads} CPU thread(s), ${advice.context_tokens} context tokens, 1 request. Model fit not verified.`
+              : 'Memory low or unknown: use a qualified remote model or measure before loading locally.';
             document.getElementById('hw-gpu').innerText = report.gpu && report.gpu.present ? report.gpu.name : 'None / Integrated';
             document.getElementById('hw-display').innerText = report.has_display ? 'Available' : 'Headless (No Display)';
 

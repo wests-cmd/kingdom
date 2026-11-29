@@ -4,6 +4,8 @@
  */
 
 const os = require('os');
+const fs = require('fs');
+const { memorySnapshot, inferenceAdvice } = require('./inference-advice');
 
 function detectGpu() {
   try {
@@ -35,16 +37,23 @@ function getHardwareReport() {
   let arch = 'unknown';
   let cpus = [];
   let totalMem = 0;
+  let freeMem = null;
+  let meminfo = null;
 
   try {
     platform = os.platform();
     arch = os.arch();
     cpus = os.cpus() || [];
     totalMem = os.totalmem() || 0;
+    freeMem = os.freemem();
   } catch (err) {
     console.error('[Kingdom Hardware] Failed to gather basic OS metrics:', err);
   }
 
+  if (platform === 'linux') {
+    try { meminfo = fs.readFileSync('/proc/meminfo', 'utf8'); } catch (_) { /* use OS free memory */ }
+  }
+  const memory = memorySnapshot({platform, totalBytes: totalMem, freeBytes: freeMem, meminfo});
   const cpuCores = cpus.length || 1;
   const cpuModel = cpus[0] && cpus[0].model ? cpus[0].model.trim() : 'Unknown CPU';
   const memoryTotalGb = Math.round((totalMem / (1024 * 1024 * 1024)) * 10) / 10;
@@ -57,6 +66,9 @@ function getHardwareReport() {
     cpu_cores: cpuCores,
     cpu_model: cpuModel,
     memory_total_gb: memoryTotalGb,
+    memory_available_mib: memory.availableMiB,
+    memory_observation_source: memory.source,
+    inference_advice: inferenceAdvice({cpuCores, ...memory}),
     gpu: gpuInfo,
     has_display: hasDisplay
   };
