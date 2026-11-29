@@ -155,6 +155,44 @@ class MailboxTests(unittest.TestCase):
             self.assertFalse(gh.comments)
             j.db.close()
 
+    def test_completed_process_evidence_is_bound_and_bounded(self):
+        r=policy()['projects'][PROJECT]['recipes']['smoke']
+        task=dict(id='task-1',prompt=r['task']['prompt'],metadata=r['task']['metadata'],
+                  status='completed',result=dict(plan=dict(task_id='task-1',
+                      subtasks=[dict(knight='local',prompt=r['task']['prompt'])]),
+                      results=[dict(knight='local',status='completed',
+                          verification={'state':'VERIFIED'},
+                          outcome=dict(kind='native_tool',tool='harness.run@1.0.0',
+                                       sha256='c'*64,output=dict(exit_code=0,
+                                       output_truncated=False,output='secret stdout',
+                                       cwd='r3cur')))]))
+        actual=m.process_evidence(task,'task-1',r)
+        self.assertEqual(actual['process_evidence'],'recorded_verified_exit')
+        self.assertEqual(actual['stdout_sha256'],m.hashlib.sha256(b'secret stdout').hexdigest())
+        self.assertNotIn('secret stdout',json.dumps(actual))
+        self.assertEqual(actual['receipt_sha256'],'c'*64)
+        out=task['result']['results'][0]['outcome']['output']
+        out['exit_code']=1
+        self.assertEqual(m.process_evidence(task,'task-1',r)['process_evidence'],'recorded_nonzero_exit')
+        out['exit_code']=True
+        self.assertEqual(m.process_evidence(task,'task-1',r)['process_evidence'],'missing_or_mismatched')
+        out['exit_code']=0
+        out['output_truncated']=True
+        self.assertEqual(m.process_evidence(task,'task-1',r)['process_evidence'],'missing_or_mismatched')
+        out['output_truncated']=False
+        task['result']['results'][0]['verification']['state']='UNVERIFIED'
+        self.assertEqual(m.process_evidence(task,'task-1',r)['process_evidence'],'missing_or_mismatched')
+        task['result']['results'][0]['verification']['state']='VERIFIED'
+        task['prompt']='different task'
+        self.assertEqual(m.process_evidence(task,'task-1',r)['process_evidence'],'missing_or_mismatched')
+
+    def test_completed_status_alone_is_not_evidence(self):
+        r=policy()['projects'][PROJECT]['recipes']['smoke']
+        result=m.process_evidence({'status':'completed','result':None},'task-1',r)
+        self.assertEqual(result['process_evidence'],'missing_or_mismatched')
+        self.assertNotIn('exit_code',result)
+        self.assertEqual(m.process_evidence({'status':'running'},'task-1',r)['process_evidence'],'not_terminal')
+
     def test_wrong_host_cannot_poll(self):
         with tempfile.TemporaryDirectory() as d:
             j=m.Journal(Path(d)/'journal.sqlite')
