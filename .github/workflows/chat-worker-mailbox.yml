@@ -1,0 +1,23 @@
+name: Chat worker mailbox tests
+on:
+  pull_request:
+    paths:
+      - scripts/chat-worker-mailbox.py
+      - scripts/enroll-chat-worker.py
+      - tests/test_chat_worker_mailbox.py
+      - .github/workflows/chat-worker-mailbox.yml
+permissions:
+  contents: read
+jobs:
+  unit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Compile the worker and enrollment helper
+        run: python -m py_compile scripts/chat-worker-mailbox.py scripts/enroll-chat-worker.py
+      - name: Run offline mailbox regressions
+        run: python -m unittest discover -s tests -p test_chat_worker_mailbox.py -v
