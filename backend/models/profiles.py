@@ -9,6 +9,24 @@ from urllib.parse import urlsplit
 from cryptography.fernet import Fernet
 
 
+def validate_model_endpoint(endpoint):
+    """Apply the owner-configured transport boundary before any model network I/O."""
+    if not isinstance(endpoint, str) or any(ord(c) <= 32 or ord(c) == 127 or c == '\\' for c in endpoint):
+        raise ValueError('Use a valid model server URL without embedded credentials')
+    try:
+        parts = urlsplit(endpoint)
+        port = parts.port
+    except ValueError:
+        raise ValueError('Use a valid model server URL without embedded credentials') from None
+    if (parts.scheme not in {'http', 'https'} or not parts.hostname
+            or parts.username is not None or parts.password is not None
+            or '?' in endpoint or '#' in endpoint or port == 0):
+        raise ValueError('Use a model server URL without embedded credentials')
+    if parts.scheme == 'http' and parts.hostname not in {'localhost', '127.0.0.1', '::1'}:
+        raise ValueError('Remote model servers require HTTPS')
+    return parts
+
+
 def model_tls_context(config):
     certificate = config.get('ca_certificate', '')
     return ssl.create_default_context(cadata=certificate) if certificate else True
@@ -39,11 +57,7 @@ class ModelProfiles:
         if config.get('hosting', 'auto') not in {'auto', 'local', 'cloud'}:
             raise ValueError('Choose local or cloud model hosting')
         if not re.fullmatch(r'[a-z][a-z0-9_-]{0,63}', ident): raise ValueError('Invalid model profile name')
-        parts = urlsplit(config['endpoint'])
-        if parts.scheme not in {'http', 'https'} or not parts.hostname or parts.username or parts.password or parts.query or parts.fragment:
-            raise ValueError('Use a model server URL without embedded credentials')
-        if parts.scheme == 'http' and parts.hostname not in {'localhost', '127.0.0.1', '::1'}:
-            raise ValueError('Remote model servers require HTTPS')
+        parts = validate_model_endpoint(config['endpoint'])
         certificate = config.get('ca_certificate', '')
         if not isinstance(certificate, str) or len(certificate) > 32000:
             raise ValueError('Invalid model server CA certificate')

@@ -50,3 +50,42 @@ def test_legacy_ollama_ignores_proxies_and_refuses_redirects(monkeypatch):
         server.shutdown()
         server.server_close()
         thread.join(2)
+
+
+@pytest.mark.parametrize('endpoint', [
+    'http://192.0.2.2:11434', 'http://model.example', 'ftp://model.example',
+    'https://user:pass@model.example', 'https://@model.example',
+    'https://model.example?token=fictional', 'https://model.example#fragment',
+    'https://model.example:65536', 'https://model.example\\\\bad',
+])
+def test_legacy_endpoints_reject_before_network(endpoint, monkeypatch):
+    from backend.models.service import ModelService
+
+    def forbidden(*args, **kwargs):
+        pytest.fail('Unsafe endpoint must not open a network client')
+
+    monkeypatch.setattr(httpx, 'AsyncClient', forbidden)
+    monkeypatch.setenv('KINGDOM_OPENAI_COMPATIBLE_URL', endpoint)
+    monkeypatch.setenv('KINGDOM_OPENAI_COMPATIBLE_API_KEY', 'fictional-key')
+
+    async def run():
+        client = OllamaClient(endpoint)
+        assert await client.health() == {'available': False, 'models': []}
+        with pytest.raises(ValueError):
+            await client.generate('tiny', 'fixture')
+        with pytest.raises(ValueError):
+            async for _ in client.stream('tiny', 'fixture'):
+                pytest.fail('Unsafe endpoint must not stream')
+        with pytest.raises(ValueError):
+            await ModelService()._generate_openai_compatible('tiny', 'fixture')
+
+    asyncio.run(run())
+
+
+@pytest.mark.parametrize('endpoint', [
+    'http://127.0.0.1:11434', 'http://[::1]:11434', 'http://localhost:11434',
+    'https://model.example/v1',
+])
+def test_owner_model_endpoint_transport_compatibility(endpoint):
+    from backend.models.profiles import validate_model_endpoint
+    assert validate_model_endpoint(endpoint).hostname
