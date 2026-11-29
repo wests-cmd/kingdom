@@ -61,10 +61,12 @@ def private_file(path):
 
 
 def validate_policy(p):
-    if not isinstance(p, dict) or set(p) != {'owner_id','hostname','kingdom_port','github_token_file','kingdom_token_file','projects'}:
+    if not isinstance(p, dict) or set(p) != {'owner_id','worker_id','hostname','kingdom_port','github_token_file','kingdom_token_file','projects'}:
         raise ValueError('invalid local policy fields')
     if type(p['owner_id']) is not int or p['owner_id'] <= 0:
         raise ValueError('invalid owner identity')
+    if not isinstance(p['worker_id'],str) or not ID.fullmatch(p['worker_id']):
+        raise ValueError('invalid worker alias')
     if not isinstance(p['hostname'], str) or not p['hostname'] or len(p['hostname']) > 253:
         raise ValueError('invalid enrolled host')
     if type(p['kingdom_port']) is not int or not 1 <= p['kingdom_port'] <= 65535:
@@ -122,7 +124,7 @@ def request(issue, policy, now):
     q = parse(body)
     if not isinstance(q,dict) or set(q) != {'v','worker','repo','revision','op','recipe','nonce'} or type(q['v']) is not int or q['v'] != 1:
         raise ValueError('invalid request schema')
-    if q['worker'] != policy['hostname']:
+    if q['worker'] != policy['worker_id']:
         return None
     if q['op'] not in OPS or not isinstance(q['repo'],str) or not isinstance(q['nonce'],str) or not NONCE.fullmatch(q['nonce']):
         raise ValueError('invalid request fields')
@@ -192,9 +194,14 @@ class Journal:
     def target(self,q):
         r=self.db.execute('SELECT revision,target FROM active WHERE repo=? AND recipe=?',(q['repo'],q['recipe'])).fetchone()
         return r[1] if r and r[0]==q['revision'] else None
+    def reserve_recipe(self,q):
+        # Reserve BEFORE the network write. If its outcome is ambiguous, do
+        # not send another task, even when a fresh issue nonce arrives.
+        with self.db:
+            self.db.execute('INSERT INTO active VALUES(?,?,?,?)',(q['repo'],q['recipe'],q['revision'],'!uncertain'))
     def bind(self,q,target):
         with self.db:
-            self.db.execute('INSERT INTO active VALUES(?,?,?,?)',(q['repo'],q['recipe'],q['revision'],target))
+            self.db.execute("UPDATE active SET target=? WHERE repo=? AND recipe=? AND revision=? AND target='!uncertain'",(target,q['repo'],q['recipe'],q['revision']))
     def finish(self,n,receipt):
         with self.db:
             self.db.execute("UPDATE jobs SET state='ready',receipt=? WHERE issue=?",(json.dumps(receipt,sort_keys=True),n))
@@ -222,9 +229,12 @@ def execute(q, policy, lab, journal):
     if q['op']=='refresh':
         raise ValueError('refresh only applies to model lab')
     target=journal.target(q)
+    if target=='!uncertain':
+        return {'status':'HOLD_SUBMISSION_UNCERTAIN'}
     if q['op']=='dispatch':
         if target:
             return {'status':'already_submitted','task_id':target}
+        journal.reserve_recipe(q)
         state=lab.call('POST','/tasks',r['task'])
         target=state.get('id') or state.get('task_id')
         if not isinstance(target,str) or not ID.fullmatch(target):
@@ -258,12 +268,12 @@ def poll(github,lab,policy,journal):
         except Exception:
             # A transport failure may have followed a side effect; no automatic replay.
             result={'status':'HOLD_REVIEW_REQUIRED'}
-        journal.finish(n,dict(v=1,worker=policy['hostname'],repo=q['repo'],revision=q['revision'],
-                              nonce=q['nonce'],request_sha256=digest(q),result=result))
+        journal.finish(n,dict(v=1,worker=policy['worker_id'],repo=q['repo'],revision=q['revision'],
+                              nonce=q['nonce'],request_sha256=digest(q),policy_recipe_sha256=(digest(policy['projects'][q['repo']]['recipes'][q['recipe']]) if q['recipe'] is not None else None),result=result))
         break  # at most one newly admitted request per poll
     for n,nonce,dig,repo,state,receipt in journal.pending():
         if state=='uncertain':
-            receipt=json.dumps(dict(v=1,worker=policy['hostname'],repo=repo,nonce=nonce,
+            receipt=json.dumps(dict(v=1,worker=policy['worker_id'],repo=repo,nonce=nonce,
                                     request_sha256=dig,result={'status':'HOLD_INTERRUPTED_NO_REPLAY'}))
         marker='KINGDOM-RECEIPT/v1 '+dig
         # A duplicate comment is possible if GitHub accepted a write but lost the
@@ -271,7 +281,7 @@ def poll(github,lab,policy,journal):
         comments=github.call('GET',root+'/issues/'+str(n)+'/comments?per_page=100')
         if not any(c.get('user',{}).get('id')==policy['owner_id'] and c.get('body','').startswith(marker+'\n') for c in comments):
             github.call('POST',root+'/issues/'+str(n)+'/comments',
-                        {'body':marker+'\n\`\`\`json\n'+receipt+'\n\`\`\`'})
+                        {'body':marker+'\n'+receipt})
         journal.published(n)
 
 
