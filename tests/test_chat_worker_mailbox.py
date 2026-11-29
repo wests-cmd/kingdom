@@ -60,7 +60,9 @@ class FakeGitHub:
         if path=='/repos/example/private-queue':
             return dict(private=True,owner={'id':7},full_name='example/private-queue')
         if '/issues?' in path:
-            return self.items
+            page=int(path.split('&page=')[-1]) if '&page=' in path else 1
+            ordered=sorted(self.items,key=lambda x:x['number'])
+            return ordered[(page-1)*100:page*100]
         n=int(path.split('/')[-2])
         if method=='GET':
             return self.comments.get(n,[])
@@ -126,6 +128,62 @@ class MailboxTests(unittest.TestCase):
             self.assertEqual(m.execute(query('dispatch','other','2'*32),p,lab,j)['status'],'HOLD_WORKER_BUSY_OR_UNCERTAIN')
             self.assertEqual(lab.calls.count(('POST','/tasks')),1)
             j.db.close()
+
+
+    @patch.object(m.socket,'gethostname',return_value='dt1')
+    @patch.object(m,'verify_checkout')
+    def test_fifo_waits_without_consuming_then_resumes_after_restart(self,check,host):
+        with tempfile.TemporaryDirectory() as d:
+            path=Path(d)/'journal.sqlite'
+            j=m.Journal(path); lab=FakeLab(); p=policy()
+            for name in ('second','third'):
+                p['projects'][PROJECT]['recipes'][name]=p['projects'][PROJECT]['recipes']['smoke']
+            items=[issue(query('dispatch','third','3'*32),number=3),
+                   issue(query('dispatch','smoke','1'*32),number=1),
+                   issue(query('dispatch','second','2'*32),number=2),
+                   issue(query('probe',None,'4'*32),number=4)]
+            gh=FakeGitHub(items)
+            m.poll(gh,lab,p,j)
+            self.assertTrue(j.seen(1))
+            m.poll(gh,lab,p,j)
+            self.assertTrue(j.seen(4))  # probe may pass a blocked dispatch
+            self.assertFalse(j.seen(2))
+            self.assertFalse(j.seen(3))
+            self.assertEqual(lab.calls.count(('POST','/tasks')),1)
+            j.db.close()
+            j=m.Journal(path)
+            lab.status='completed'
+            m.poll(gh,lab,p,j)
+            self.assertTrue(j.seen(2))
+            self.assertFalse(j.seen(3))
+            self.assertEqual(lab.calls.count(('POST','/tasks')),2)
+            j.db.close()
+
+    @patch.object(m.socket,'gethostname',return_value='dt1')
+    @patch.object(m,'verify_checkout')
+    def test_cancelled_waiting_issue_never_dispatches(self,check,host):
+        with tempfile.TemporaryDirectory() as d:
+            j=m.Journal(Path(d)/'journal.sqlite'); lab=FakeLab(); p=policy()
+            p['projects'][PROJECT]['recipes']['second']=p['projects'][PROJECT]['recipes']['smoke']
+            first=issue(query('dispatch','smoke'),number=1)
+            second=issue(query('dispatch','second','2'*32),number=2)
+            gh=FakeGitHub([first,second])
+            m.poll(gh,lab,p,j)
+            m.poll(gh,lab,p,j)
+            self.assertFalse(j.seen(2))
+            second['state']='closed'
+            lab.status='completed'
+            m.poll(gh,lab,p,j)
+            self.assertEqual(lab.calls.count(('POST','/tasks')),1)
+            self.assertFalse(j.seen(2))
+            j.db.close()
+
+    def test_queue_pages_keep_oldest_first_and_fail_closed_at_limit(self):
+        gh=FakeGitHub([issue(number=n) for n in range(1,102)])
+        self.assertEqual([i['number'] for i in m.queue_issues(gh,'/repos/example/private-queue')],list(range(1,102)))
+        with patch.object(m,'QUEUE_MAX_PAGES',1):
+            with self.assertRaisesRegex(RuntimeError,'HOLD_QUEUE_SCAN_LIMIT'):
+                m.queue_issues(gh,'/repos/example/private-queue')
 
     @patch.object(m.socket,'gethostname',return_value='dt1')
     def test_probe_roundtrip_and_no_secrets(self,host):
