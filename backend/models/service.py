@@ -80,6 +80,8 @@ class ModelService:
             candidates = [candidate]
         async with capacity.acquire(candidates, server_profiles=configured) as selected:
             profile = profiles.get(selected['id'], credential=True)
+            from backend.models.profile_fence import require_current_profile
+            require_current_profile(selected, profile, automatic=ident == 'auto')
             result = await self._generate_connection(prompt, profile, images)
             if ident == 'auto':
                 from backend.models.selection import selection_reason
@@ -184,6 +186,8 @@ class ModelService:
             candidates=ranked
         async with capacity.acquire(candidates, server_profiles=configured) as selected:
             profile = profiles.get(selected['id'], credential=True)
+            from backend.models.profile_fence import require_current_profile
+            require_current_profile(selected, profile, automatic=automatic)
             if '_kingdom_profile_revision' in request and (
                     profile.get('updated_at')!=request['_kingdom_profile_revision'] or profile.get('disabled')):
                 raise ValueError('The approved model connection changed; review a new request')

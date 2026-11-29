@@ -142,3 +142,30 @@ async def test_measured_preference_applies_only_to_eligible_automatic_text_chat(
         assert explicit['kingdom_profile']=='slow'
         assert (await service.generate('question',profile='slow'))['profile']=='slow'
         assert all('_kingdom_prefer_measured' not in call for call in calls)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('mode', ['generate', 'chat'])
+async def test_profile_replacement_after_slot_selection_never_receives_prompt(profiles, monkeypatch, mode):
+    from contextlib import asynccontextmanager
+    from backend.models.capacity import capacity
+
+    with server() as (endpoint, calls):
+        save(profiles, 'candidate', endpoint)
+        original = capacity.acquire
+
+        @asynccontextmanager
+        async def replace_after_acquire(*args, **kwargs):
+            async with original(*args, **kwargs) as selected:
+                save(profiles, 'candidate', endpoint, model='replaced')
+                yield selected
+
+        monkeypatch.setattr(capacity, 'acquire', replace_after_acquire)
+        service = ModelService()
+        with pytest.raises(ValueError, match='changed'):
+            if mode == 'generate':
+                await service.generate('private fixture')
+            else:
+                await service.chat('auto', {'messages': [{'role': 'user', 'content': 'private fixture'}]})
+        assert not calls
+        assert capacity.status(profiles.list())[0]['active'] == 0

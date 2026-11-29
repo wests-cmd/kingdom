@@ -12,3 +12,5 @@ Next integration gates:
 - Standalone clients keep their own adapters and do not require Kingdom. Reuse versioned contracts only after compatibility tests.
 
 Run `node --test desktop/inference-advice.test.js`. CI already discovers desktop/*.test.js. These synthetic tests do not certify physical devices or model execution.
+
+ModelService now re-reads and validates the selected profile revision after acquiring shared model capacity and before forwarding a prompt. A disabled, replaced or changed profile requires a new request; explicit trial profiles remain allowed. This is a configuration fence, not a remote-host or installed-model digest attestation.
