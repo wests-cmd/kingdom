@@ -18,7 +18,6 @@ import time
 import urllib.error
 import urllib.request
 
-QUEUE = 'wests-cmd/kingdom'
 PREFIX = '[KINGDOM-JOB/v1]'
 MAX_BODY = 8192
 MAX_RESPONSE = 4 * 1024 * 1024
@@ -62,10 +61,12 @@ def private_file(path):
 
 
 def validate_policy(p):
-    if not isinstance(p, dict) or set(p) != {'owner_id','worker_id','hostname','kingdom_port','github_token_file','kingdom_token_file','projects'}:
+    if not isinstance(p, dict) or set(p) != {'owner_id','queue_repo','worker_id','hostname','kingdom_port','github_token_file','kingdom_token_file','projects'}:
         raise ValueError('invalid local policy fields')
     if type(p['owner_id']) is not int or p['owner_id'] <= 0:
         raise ValueError('invalid owner identity')
+    if not isinstance(p['queue_repo'],str) or not REPO.fullmatch(p['queue_repo']):
+        raise ValueError('invalid private queue repository')
     if not isinstance(p['worker_id'],str) or not ID.fullmatch(p['worker_id']):
         raise ValueError('invalid worker alias')
     if not isinstance(p['hostname'], str) or not p['hostname'] or len(p['hostname']) > 253:
@@ -119,6 +120,9 @@ def request(issue, policy, now):
     if 'pull_request' in issue or issue.get('state') != 'open' or not issue.get('title','').startswith(PREFIX):
         return None
     if issue.get('user',{}).get('id') != policy['owner_id']:
+        return None
+    # Fail closed on edited issue bodies (including pre-admission comments/labels).
+    if issue.get('updated_at') != issue.get('created_at'):
         return None
     body = issue.get('body')
     if not isinstance(body,str) or len(body.encode()) > MAX_BODY:
@@ -309,7 +313,10 @@ def execute(q, policy, lab, journal):
 def poll(github,lab,policy,journal):
     if socket.gethostname()!=policy['hostname']:
         raise RuntimeError('local enrolled host mismatch')
-    root='/repos/'+QUEUE
+    root='/repos/'+policy['queue_repo']
+    meta=github.call('GET',root)
+    if meta.get('private') is not True or meta.get('owner',{}).get('id')!=policy['owner_id'] or meta.get('full_name','').lower()!=policy['queue_repo'].lower():
+        raise PermissionError('queue must be the enrolled owner-controlled private repository')
     issues=github.call('GET',root+'/issues?state=open&sort=created&direction=desc&per_page=100')
     if not isinstance(issues,list):
         raise ValueError('invalid queue response')
@@ -339,7 +346,7 @@ def poll(github,lab,policy,journal):
         # A duplicate comment is possible if GitHub accepted a write but lost the
         # response and the comment is outside this first page. Never repeats a job.
         comments=github.call('GET',root+'/issues/'+str(n)+'/comments?per_page=100')
-        if not any(c.get('user',{}).get('id')==policy['owner_id'] and c.get('body','').startswith(marker+'\n') for c in comments):
+        if not any(c.get('user',{}).get('id')==policy['owner_id'] and c.get('body','')==marker+'\n'+receipt for c in comments):
             github.call('POST',root+'/issues/'+str(n)+'/comments',
                         {'body':marker+'\n'+receipt})
         journal.published(n)
