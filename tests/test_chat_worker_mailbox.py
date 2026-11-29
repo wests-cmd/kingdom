@@ -11,11 +11,11 @@ spec = importlib.util.spec_from_file_location('mailbox', SCRIPT)
 m = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(m)
 REV = 'a' * 40
-PROJECT = 'wests-cmd/R3cur-models'
+PROJECT = 'example/project'
 
 
 def policy():
-    return dict(owner_id=7, worker_id='DT1', hostname='dt1', kingdom_port=8000,
+    return dict(owner_id=7, queue_repo='example/private-queue', worker_id='DT1', hostname='dt1', kingdom_port=8000,
                 github_token_file='/private/gh', kingdom_token_file='/private/lab',
                 projects={PROJECT:dict(revision=REV,checkout='/local/repo',recipes={
                     'smoke':dict(kind='harness',task=dict(prompt='Reviewed test',
@@ -29,8 +29,9 @@ def query(op='probe', recipe=None, nonce='1'*32):
 
 
 def issue(q=None, owner=7, number=1):
+    created=dt.datetime.now(dt.timezone.utc).isoformat()
     return dict(number=number,title=m.PREFIX+' test',state='open',user={'id':owner},
-                created_at=dt.datetime.now(dt.timezone.utc).isoformat(),body=json.dumps(q or query()))
+                created_at=created,updated_at=created,body=json.dumps(q or query()))
 
 
 class FakeLab:
@@ -56,6 +57,8 @@ class FakeGitHub:
         self.items=items
         self.comments={}
     def call(self,method,path,data=None):
+        if path=='/repos/example/private-queue':
+            return dict(private=True,owner={'id':7},full_name='example/private-queue')
         if '/issues?' in path:
             return self.items
         n=int(path.split('/')[-2])
@@ -78,7 +81,7 @@ class MailboxTests(unittest.TestCase):
             q=query(); q.update(changes)
             with self.assertRaises(ValueError):
                 m.request(issue(q),p,now)
-        old=issue(); old['created_at']=(now-dt.timedelta(days=2)).isoformat()
+        old=issue(); old['created_at']=(now-dt.timedelta(days=2)).isoformat(); old['updated_at']=old['created_at']
         with self.assertRaises(ValueError):
             m.request(old,p,now)
 
@@ -139,6 +142,17 @@ class MailboxTests(unittest.TestCase):
             self.assertEqual(data['result']['hardware'],{'ram_gb':4,'vram_gb':0,'disk_gb':25})
             self.assertEqual(data['request_sha256'],m.digest(query()))
             self.assertEqual(data['worker'],'DT1')
+            j.db.close()
+
+    @patch.object(m.socket,'gethostname',return_value='dt1')
+    def test_public_queue_rejected_before_poll(self,host):
+        with tempfile.TemporaryDirectory() as d:
+            j=m.Journal(Path(d)/'journal.sqlite')
+            gh=FakeGitHub([issue()])
+            with patch.object(gh,'call',return_value={'private':False,'owner':{'id':7},'full_name':'example/private-queue'}):
+                with self.assertRaises(PermissionError):
+                    m.poll(gh,FakeLab(),policy(),j)
+            self.assertFalse(gh.comments)
             j.db.close()
 
     def test_wrong_host_cannot_poll(self):
