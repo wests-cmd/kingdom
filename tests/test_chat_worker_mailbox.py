@@ -193,6 +193,19 @@ class MailboxTests(unittest.TestCase):
         self.assertNotIn('exit_code',result)
         self.assertEqual(m.process_evidence({'status':'running'},'task-1',r)['process_evidence'],'not_terminal')
 
+    def test_process_evidence_terminal_and_approval_states(self):
+        r=policy()['projects'][PROJECT]['recipes']['smoke']
+        for state, expected in [('FAILED','terminal_without_success'),
+                                ('cancelled','terminal_without_success'),
+                                ('denied','terminal_without_success'),
+                                ('WAITING_APPROVAL','approval_required'),
+                                ('running','not_terminal'),
+                                ('unexpected','unknown_state')]:
+            with self.subTest(state=state):
+                actual=m.process_evidence({'status':state},'task-1',r)
+                self.assertEqual(actual['process_evidence'],expected)
+                self.assertNotIn('exit_code',actual)
+
     def test_wrong_host_cannot_poll(self):
         with tempfile.TemporaryDirectory() as d:
             j=m.Journal(Path(d)/'journal.sqlite')
