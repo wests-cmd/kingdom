@@ -54,3 +54,25 @@ def test_release_records_reject_missing_mock_failed_and_stale_tiers():
 def test_duplicate_json_keys_are_not_accepted():
     payload={"kingdom_profile":"lab","choices":[{"finish_reason":"stop","message":{"content":'{"status":"wrong","status":"ready","count":3}'}}]}
     assert not grade("json",{"status":"ready","count":3},payload,"lab")
+
+
+def test_live_model_lab_rejects_untracked_source_files(monkeypatch, tmp_path):
+    import scripts.model_matrix as lab
+
+    commands = []
+
+    def check_output(command, text):
+        commands.append(command)
+        if "rev-parse" in command:
+            return "a" * 40
+        if "status" in command:
+            return "?? backend/injected_provider.py\n"
+        raise AssertionError(f"Unexpected git command: {command}")
+
+    monkeypatch.setattr(lab, "ROOT", tmp_path)
+    monkeypatch.setattr(lab.subprocess, "check_output", check_output)
+
+    with pytest.raises(ValueError, match="clean tracked and untracked"):
+        lab.source_revision()
+
+    assert commands[1][-1] == "--untracked-files=all"

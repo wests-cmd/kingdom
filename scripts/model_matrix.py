@@ -24,8 +24,11 @@ from scripts.validate_version import get_authoritative_version
 
 def source_revision():
     commit=subprocess.check_output(["git","-C",str(ROOT),"rev-parse","HEAD"],text=True).strip()
-    if subprocess.check_output(["git","-C",str(ROOT),"status","--porcelain","--untracked-files=no"],text=True).strip():
-        raise ValueError("Use a clean tracked source checkout; evidence must bind to the tested revision")
+    status=subprocess.check_output(
+        ["git","-C",str(ROOT),"status","--porcelain","--untracked-files=all"],text=True
+    )
+    if status.strip():
+        raise ValueError("Use a clean tracked and untracked source checkout; evidence must bind to the tested revision")
     return commit,get_authoritative_version(str(ROOT))
 
 
