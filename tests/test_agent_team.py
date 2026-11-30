@@ -53,7 +53,7 @@ class FakeEngine:
         self.events = SimpleNamespace(publish=lambda *args, **kwargs: None)
 
     def cancel_task(self, ident):
-        self.tasks.rows[ident]["status"] = "cancelled"
+        self.tasks.rows[ident]["status"] = "cancellation_requested"
 
 
 def service(tmp_path, monkeypatch):
@@ -84,11 +84,11 @@ def review(verdict="PASS", findings=None):
     })
 
 
-def create(service, key="team-1", max_attempts=3):
+def create(service, key="team-1", max_attempts=1):
     return service.create(
         idempotency_key=key, objective="Fix the demonstrated regression and add a focused test.",
         cwd="projects/demo", implementer_id="codex-work", reviewer_id="claude-review",
-        max_attempts=max_attempts,
+        max_attempts=max_attempts, usage_confirmed=True, owner_id="test-owner",
     )
 
 
@@ -213,11 +213,13 @@ def test_team_idempotency_and_provider_separation(tmp_path, monkeypatch):
         team.create(
             idempotency_key="stable-key", objective="Different objective",
             cwd="projects/demo", implementer_id="codex-work", reviewer_id="claude-review",
+            usage_confirmed=True, owner_id="test-owner",
         )
     with pytest.raises(ValueError):
         team.create(
             idempotency_key="same-provider", objective="Review this",
             cwd="projects/demo", implementer_id="codex-work", reviewer_id="codex-review",
+            usage_confirmed=True, owner_id="test-owner",
         )
 
 
@@ -246,3 +248,41 @@ def test_agent_team_api_requires_existing_usage_confirmation():
         CreateTeam(**values)
     request = CreateTeam(**values, usage_confirmed=True)
     assert request.usage_confirmed is True
+
+
+
+def test_only_one_active_engineering_team_is_allowed(tmp_path, monkeypatch):
+    team, engine, _ = service(tmp_path, monkeypatch)
+    first = create(team, key="one")
+    with pytest.raises(ValueError, match="One engineering team is already active"):
+        create(team, key="two")
+
+    complete(engine, first["implementation_task_id"], "Implementation finished.")
+    team.tick()
+    first = team.get(first["id"])
+    complete(engine, first["review_task_id"], review("PASS"))
+    team.tick()
+    assert team.get(first["id"])["status"] == "needs_independent_tests"
+    second = create(team, key="two")
+    assert second["status"] == "implementation_queued"
+
+
+def test_cancel_does_not_claim_termination_without_task_confirmation(tmp_path, monkeypatch):
+    team, engine, _ = service(tmp_path, monkeypatch)
+    run = create(team)
+    engine.tasks.rows[run["implementation_task_id"]]["status"] = "running"
+    stopped = team.cancel(run["id"])
+    assert stopped["status"] == "needs_owner_review"
+    assert "termination" in stopped["last_error"].lower()
+
+
+def test_receipt_must_match_the_admitted_profile_revision(tmp_path, monkeypatch):
+    team, engine, _ = service(tmp_path, monkeypatch)
+    run = create(team)
+    task = engine.tasks.rows[run["implementation_task_id"]]
+    task["metadata"]["harness_revision"] = "different-profile-revision"
+    complete(engine, run["implementation_task_id"], "Implementation finished.")
+    team.tick()
+    state = team.get(run["id"])
+    assert state["status"] == "needs_owner_review"
+    assert state["review_task_id"] is None

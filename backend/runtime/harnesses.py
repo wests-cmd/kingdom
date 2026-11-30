@@ -45,19 +45,33 @@ def validate_config(config):
             'read_only': ['exec', '--sandbox', 'read-only', '--ask-for-approval', 'never'],
             'workspace_write': ['exec', '--sandbox', 'workspace-write', '--ask-for-approval', 'never'],
         }
-        if config.execution_mode not in expected or not _contains_sequence(config.argv[1:], expected[config.execution_mode]):
-            raise ValueError('Codex profiles require an explicit read-only or workspace-write sandbox and noninteractive approval policy')
+        if config.execution_mode == 'custom':
+            # Keep older standalone profiles usable, but do not expose them as team roles.
+            legacy_safe = (
+                _contains_sequence(config.argv[1:], ['exec', '--sandbox', 'read-only'])
+                or _contains_sequence(config.argv[1:], ['exec', '--sandbox', 'workspace-write'])
+            )
+            if not legacy_safe:
+                raise ValueError('Legacy Codex profiles must retain a provider sandbox')
+        elif config.execution_mode not in expected or not _contains_sequence(config.argv[1:], expected[config.execution_mode]):
+            raise ValueError('Codex team profiles require an explicit sandbox and noninteractive approval policy')
     elif config.kind == 'claude':
         expected = {
             'read_only': ['-p', '--permission-mode', 'plan'],
             'workspace_write': ['-p', '--permission-mode', 'acceptEdits'],
         }
-        if config.execution_mode not in expected or not _contains_sequence(config.argv[1:], expected[config.execution_mode]):
-            raise ValueError('Claude profiles require an explicit plan or acceptEdits permission mode')
+        if config.execution_mode == 'custom':
+            # Existing non-team Claude profiles remain usable; team roles need explicit modes.
+            if '-p' not in config.argv[1:]:
+                raise ValueError('Legacy Claude profiles must use print mode')
+        elif config.execution_mode not in expected or not _contains_sequence(config.argv[1:], expected[config.execution_mode]):
+            raise ValueError('Claude team profiles require an explicit plan or acceptEdits permission mode')
     elif config.execution_mode != 'custom':
         raise ValueError('Only Codex and Claude profiles support declared team permission modes')
 
-    if any(flag in config.argv for flag in ('--dangerously-bypass-approvals-and-sandbox', '--yolo', 'danger-full-access')):
+    dangerous = ('--dangerously-bypass-approvals-and-sandbox', '--dangerously-skip-permissions',
+                 '--yolo', 'danger-full-access')
+    if any(marker in arg for arg in config.argv for marker in dangerous):
         raise ValueError('Dangerous full-access CLI modes are not supported by Kingdom team profiles')
     validate_environment(config.environment)
     return config

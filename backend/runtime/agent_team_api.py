@@ -25,7 +25,7 @@ class CreateTeam(BaseModel):
     cwd: str = Field(default="projects/default", min_length=1, max_length=300)
     implementer_id: str = Field(pattern=r"^[a-z][a-z0-9_-]{0,63}$")
     reviewer_id: str = Field(pattern=r"^[a-z][a-z0-9_-]{0,63}$")
-    max_attempts: int = Field(default=3, ge=1, le=3)
+    max_attempts: int = Field(default=1, ge=1, le=3)
     usage_confirmed: bool
 
 
@@ -44,11 +44,11 @@ def listing():
 
 
 @router.post("", status_code=201)
-def create(request: CreateTeam):
+def create(request: CreateTeam, principal=Depends(require_owner)):
     if request.usage_confirmed is not True:
         raise HTTPException(400, "Confirm that both CLIs use existing included account usage; Kingdom will not purchase credits.")
     values = request.model_dump(exclude={"usage_confirmed"})
-    return boundary(lambda: service().create(**values))
+    return boundary(lambda: service().create(**values, usage_confirmed=True, owner_id=principal.identity_id))
 
 
 @router.post("/{ident}/cancel")

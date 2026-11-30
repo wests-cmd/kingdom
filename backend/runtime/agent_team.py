@@ -110,7 +110,15 @@ class AgentTeamService:
         return state
 
     def create(self, *, idempotency_key, objective, cwd, implementer_id,
-               reviewer_id, max_attempts=3):
+               reviewer_id, max_attempts=1, usage_confirmed=False, owner_id="owner"):
+        if usage_confirmed is not True:
+            raise ValueError("Confirm that both provider CLIs use existing included account usage; no credits will be purchased")
+        if not isinstance(owner_id, str) or not re.fullmatch(r"[A-Za-z0-9_.:-]{1,128}", owner_id):
+            raise ValueError("Invalid owner identity")
+        from backend.cluster.task_leasing import TaskLeaseManager
+        with self.db.get_connection() as conn:
+            if TaskLeaseManager.stopped(conn):
+                raise ValueError("Owner emergency stop is latched; no new agent team can be started")
         if not isinstance(idempotency_key, str) or not re.fullmatch(r"[A-Za-z0-9_.:-]{1,100}", idempotency_key):
             raise ValueError("Supply a bounded idempotency key")
         if not isinstance(objective, str) or not objective.strip() or len(objective) > 4000 or "\x00" in objective:
@@ -134,10 +142,11 @@ class AgentTeamService:
             "objective": objective.strip(), "cwd": cwd,
             "implementer_id": implementer_id, "implementer_revision": implementer["revision"],
             "reviewer_id": reviewer_id, "reviewer_revision": reviewer["revision"],
-            "max_attempts": max_attempts,
+            "max_attempts": max_attempts, "owner_id": owner_id,
+            "usage_confirmed": usage_confirmed,
         }
         digest = hashlib.sha256(json.dumps(intent, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
-        ident = uuid5(NAMESPACE_URL, "kingdom-agent-team:owner:" + idempotency_key).hex
+        ident = uuid5(NAMESPACE_URL, "kingdom-agent-team:" + owner_id + ":" + idempotency_key).hex
         with self._lock, self.db.get_connection() as conn:
             conn.execute("BEGIN IMMEDIATE")
             existing = conn.execute("SELECT state_json FROM agent_team_runs WHERE idempotency_key=?",
@@ -148,9 +157,14 @@ class AgentTeamService:
                     raise ValueError("Idempotency key already belongs to a different team request")
                 conn.commit()
                 return state
+            active_rows = conn.execute("SELECT state_json FROM agent_team_runs").fetchall()
+            if any(json.loads(row[0]).get("status") in self.ACTIVE for row in active_rows):
+                raise ValueError("One engineering team is already active. Finish or stop it before starting another.")
             now = time.time()
             state = {
                 "id": ident, "idempotency_key": idempotency_key, "input_sha256": digest,
+                "owner_id": owner_id, "usage_confirmed": True,
+                "usage_policy": "existing_included_usage_only",
                 "objective": objective.strip(), "workspace": cwd,
                 "implementer_id": implementer_id, "implementer_kind": implementer["kind"],
                 "implementer_revision": implementer["revision"],
@@ -173,7 +187,7 @@ class AgentTeamService:
     def _submit(self, state, profile_id, profile_revision, stage, prompt):
         key = f"agent-team:{state['id']}:{stage}:{state['attempt']}"
         admission = DirectAdmission.bind(
-            "owner", "harness", key, harness=profile_id, prompt=prompt,
+            state["owner_id"], "harness", key, harness=profile_id, prompt=prompt,
             cwd=state["workspace"], harness_revision=profile_revision,
         )
         return self.harness.submit(
@@ -223,9 +237,6 @@ class AgentTeamService:
 
     def _dispatch_implementation(self, state):
         try:
-            profile = self._profile(self.harness.get(state["implementer_id"]), "workspace_write")
-            if profile["revision"] != state["implementer_revision"]:
-                raise ValueError("Implementer profile changed")
             task = self._submit(state, state["implementer_id"], state["implementer_revision"],
                                 "implementation", self._implementation_prompt(state))
         except Exception:
@@ -239,9 +250,6 @@ class AgentTeamService:
 
     def _dispatch_review(self, state):
         try:
-            profile = self._profile(self.harness.get(state["reviewer_id"]), "read_only")
-            if profile["revision"] != state["reviewer_revision"]:
-                raise ValueError("Reviewer profile changed")
             task = self._submit(state, state["reviewer_id"], state["reviewer_revision"],
                                 "review", self._review_prompt(state))
         except Exception:
@@ -377,6 +385,10 @@ class AgentTeamService:
             self._advance_task(state, state.get("review_task_id"), "review")
 
     def tick(self):
+        from backend.cluster.task_leasing import TaskLeaseManager
+        with self.db.get_connection() as conn:
+            if TaskLeaseManager.stopped(conn):
+                return self.list()
         with self._lock:
             for state in self.list():
                 if state["status"] in self.ACTIVE:
@@ -396,15 +408,25 @@ class AgentTeamService:
             state = self.get(ident)
             if state["status"] in self.TERMINAL:
                 return state
+            uncertain = False
             for task_id in (state.get("implementation_task_id"), state.get("review_task_id")):
-                if task_id:
-                    try:
+                if not task_id:
+                    continue
+                try:
+                    task = self.engine.tasks.get(task_id)
+                    status = str(task.get("status", "")).lower() if task else "missing"
+                    if status in {"queued", "leased", "running", "waiting_approval", "authorized", "approved"}:
+                        self.engine.cancel_task(task_id)
                         task = self.engine.tasks.get(task_id)
-                        if task and str(task.get("status", "")).lower() in {"queued", "leased", "running", "waiting_approval", "authorized", "approved"}:
-                            self.engine.cancel_task(task_id)
-                    except Exception:
-                        pass
-            state["status"] = "cancelled"
-            state["last_error"] = "Stopped by the owner. Any in-flight external process must be reconciled from its task receipt."
+                        status = str(task.get("status", "")).lower() if task else "missing"
+                    if status not in {"cancelled", "failed"}:
+                        uncertain = True
+                except Exception:
+                    uncertain = True
+            state["status"] = "needs_owner_review" if uncertain else "cancelled"
+            state["last_error"] = (
+                "Stop was requested, but task termination or workspace effects are not fully confirmed. Inspect retained task receipts before restarting."
+                if uncertain else "Stopped by the owner; queued tasks were confirmed cancelled."
+            )
             self._save(state, state["revision"])
             return state

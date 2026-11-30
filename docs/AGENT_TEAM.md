@@ -36,16 +36,20 @@ quotas and plan limits still apply.
   provider in read-only/plan mode to inspect the actual working-tree diff.
 - A strict JSON review report is validated. Critical/high findings force a
   repair request even if the reviewer labels the result PASS.
+- Only one team run can be active at a time. The default is one implementation
+  attempt; the owner may explicitly select up to three attempts.
 - CHANGES_REQUESTED can trigger another implementation/review cycle, bounded
-  to the owner-selected one-to-three attempts.
+  to the owner-selected attempt limit.
 - A reviewer PASS ends at **needs_independent_tests**. It is not a test pass,
   merge approval, release approval, or deployment authorization.
 
-The coordinator persists task IDs and stage checkpoints. Restart recovery uses
+The coordinator persists the owner identity, existing-usage confirmation, task IDs, and stage checkpoints. Restart recovery uses
 the same direct-admission identity for each stage, preventing duplicate task
 submission when a process stops between queue admission and checkpoint save.
 Failed, uncertain, malformed, or missing evidence is held for owner review;
-the coordinator does not replay an uncertain side effect.
+the coordinator does not replay an uncertain side effect. A latched emergency
+stop pauses team advancement. A stop request is not reported as successful
+until task termination can be confirmed.
 
 ## Permission and evidence boundaries
 

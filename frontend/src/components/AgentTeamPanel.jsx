@@ -31,7 +31,7 @@ export default function AgentTeamPanel({profiles=[]}){
  const runs=data?.runs||[]
  return <section className="panel">
   <h2>Run a Codex + Claude engineering team</h2>
-  <p>Kingdom queues the workspace-editing agent, then automatically sends the resulting working tree to a different provider in read-only review mode. Review findings can trigger up to three bounded repair attempts.</p>
+  <p>Kingdom queues the workspace-editing agent, then automatically sends the resulting working tree to a different provider in read-only review mode. Review findings can trigger another implementation/review cycle, up to the selected attempt limit.</p>
   {error&&<p role="alert">{error}</p>}
   {implementers.length===0||reviewers.length===0?
    <p>Connect both Codex and Claude above. Save one workspace-write profile and one read-only profile for each provider.</p>:
@@ -44,7 +44,7 @@ export default function AgentTeamPanel({profiles=[]}){
     <label>Maximum implementation attempts<select value={maxAttempts} onChange={e=>setMaxAttempts(Number(e.target.value))}><option value={1}>1 attempt</option><option value={2}>2 attempts</option><option value={3}>3 attempts</option></select></label>
     <button disabled={busy||!objective.trim()||!selectedImplementer||!selectedReviewer||!usageConfirmed}>{busy?'Queueing…':'Start engineering team'}</button>
    </form>}
-  <p className="muted">Kingdom retains task identities and execution receipts. A reviewer PASS is not test acceptance: independent project tests and owner review are still required. This workflow cannot merge, publish, or deploy.</p>
+  <p className="muted">Only one engineering team can be active at a time. Kingdom retains task identities and execution receipts. A reviewer PASS is not test acceptance: independent project tests and owner review are still required. This workflow cannot merge, publish, or deploy.</p>
   <h3>Team runs</h3>
   {runs.length===0?<p>No team runs yet.</p>:runs.map(run=><article className="record-detail" key={run.id}>
    <h4>{run.objective}</h4>
