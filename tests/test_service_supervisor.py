@@ -141,6 +141,9 @@ def test_claimed_task_not_stranded_if_running_event_fails():
         def counts(self):
             return {"queued": 1}
 
+        def wake_resource_waiters(self):
+            return None
+
         def claim_next(self):
             return {"id": "claimed-task", "status": "running", "attempt": 1,
                     "max_attempts": 1, "metadata": {"actor": "system"}}
@@ -176,5 +179,78 @@ def test_claimed_task_not_stranded_if_running_event_fails():
         assert tasks.retry_calls == 1
         assert events.successes == ["task.failed"]
         assert fail_records[0]["status"] == "failed"
+
+    asyncio.run(run())
+
+
+
+def test_local_resource_slot_database_calls_do_not_block_scheduler_loop():
+    import asyncio
+    import threading
+    import time
+
+    from backend.runtime.engine import RuntimeEngine
+
+    observed = []
+    task = {
+        "id": "heavy-task",
+        "status": "running",
+        "attempt": 1,
+        "max_attempts": 1,
+        "metadata": {"tool": "process.run@1.0.0", "capability": "process.execute"},
+    }
+
+    class Admission:
+        def acquire(self, task_id, holder_id):
+            observed.append(("acquire", threading.get_ident()))
+            time.sleep(0.15)
+            return {
+                "required": True,
+                "acquired": False,
+                "created": False,
+                "reason": "slot_busy",
+                "holder_task_id": "other-heavy-task",
+            }
+
+    class Tasks:
+        resource_admission = Admission()
+
+        def counts(self):
+            return {"queued": 1}
+
+        def wake_resource_waiters(self):
+            observed.append(("wake", threading.get_ident()))
+            time.sleep(0.15)
+
+        def claim_next(self):
+            return task
+
+        def transition_task(self, task_id, status, updates):
+            observed.append(("transition", threading.get_ident()))
+            time.sleep(0.15)
+            return {"id": task_id, "status": status.lower(), **updates}
+
+    engine = SimpleNamespace(
+        scheduler=SimpleNamespace(_interval_seconds=0.1),
+        execution_policy=SimpleNamespace(get=lambda: {"level": 4}),
+        recover_remote_tasks=lambda: None,
+        missions=SimpleNamespace(advance_all=lambda: None),
+        tasks=Tasks(),
+        events=SimpleNamespace(publish=lambda *_args, **_kwargs: None),
+        authorize_task=lambda _task: {"authorized": True},
+        swarm=SimpleNamespace(),
+        memory=SimpleNamespace(record_task=lambda _row: None),
+        dlq=SimpleNamespace(push=lambda **_kwargs: None),
+    )
+
+    async def run():
+        loop_thread = threading.get_ident()
+        work = asyncio.create_task(RuntimeEngine._process_next_task(engine))
+        started = time.monotonic()
+        await asyncio.sleep(0.05)
+        assert time.monotonic() - started < 0.12
+        await asyncio.wait_for(work, timeout=2)
+        assert {name for name, _thread_id in observed} == {"wake", "acquire", "transition"}
+        assert all(thread_id != loop_thread for _name, thread_id in observed)
 
     asyncio.run(run())
