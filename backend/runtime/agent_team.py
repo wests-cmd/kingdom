@@ -166,8 +166,9 @@ class AgentTeamService:
             conn.execute("INSERT INTO agent_team_runs VALUES(?,?,?)",
                          (ident, idempotency_key, json.dumps(state, sort_keys=True)))
             conn.commit()
-        self._dispatch_implementation(state)
-        return self.get(ident)
+        with self._lock:
+            self._dispatch_implementation(state)
+            return self.get(ident)
 
     def _submit(self, state, profile_id, profile_revision, stage, prompt):
         key = f"agent-team:{state['id']}:{stage}:{state['attempt']}"
@@ -252,7 +253,12 @@ class AgentTeamService:
         self._save(state, state["revision"])
 
     @staticmethod
-    def _verified_harness_output(task):
+    def _verified_harness_output(task, expected_harness_id, expected_revision):
+        metadata = task.get("metadata")
+        if (not isinstance(metadata, dict) or metadata.get("tool") != "harness.run@1.0.0"
+                or metadata.get("harness_id") != expected_harness_id
+                or metadata.get("harness_revision") != expected_revision):
+            return None
         result = task.get("result")
         results = result.get("results") if isinstance(result, dict) else None
         if not isinstance(results, list) or len(results) != 1:
@@ -306,8 +312,14 @@ class AgentTeamService:
                 state["status"] = desired
                 self._save(state, state["revision"])
             return
-        if status == "waiting_approval":
+        if status in {"waiting_approval", "validating", "waiting_authorization"}:
             desired = f"{stage}_waiting_approval"
+            if state["status"] != desired:
+                state["status"] = desired
+                self._save(state, state["revision"])
+            return
+        if status in {"authorized", "approved"}:
+            desired = f"{stage}_queued"
             if state["status"] != desired:
                 state["status"] = desired
                 self._save(state, state["revision"])
@@ -316,7 +328,9 @@ class AgentTeamService:
             self._hold(state, f"{stage.title()} task did not complete successfully. Inspect its retained task receipt and recovery state.")
             return
 
-        output = self._verified_harness_output(task)
+        profile_id = state["implementer_id"] if stage == "implementation" else state["reviewer_id"]
+        profile_revision = state["implementer_revision"] if stage == "implementation" else state["reviewer_revision"]
+        output = self._verified_harness_output(task, profile_id, profile_revision)
         if output is None or output["exit_code"] != 0:
             self._hold(state, f"{stage.title()} has no successful verified harness receipt. Inspect the task result; no automatic replay was attempted.")
             return
@@ -386,7 +400,7 @@ class AgentTeamService:
                 if task_id:
                     try:
                         task = self.engine.tasks.get(task_id)
-                        if task and str(task.get("status", "")).lower() in {"queued", "leased", "running", "waiting_approval"}:
+                        if task and str(task.get("status", "")).lower() in {"queued", "leased", "running", "waiting_approval", "authorized", "approved"}:
                             self.engine.cancel_task(task_id)
                     except Exception:
                         pass

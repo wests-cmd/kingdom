@@ -38,7 +38,9 @@ class FakeHarness:
         task_id = admission.task_id
         if task_id not in self.engine.tasks.rows:
             task = {"id": task_id, "status": "queued", "metadata": {
-                "harness_id": ident, "prompt": prompt, "cwd": cwd,
+                "tool": "harness.run@1.0.0", "harness_id": ident,
+                "harness_revision": self.profiles[ident]["revision"],
+                "prompt": prompt, "cwd": cwd,
             }}
             self.engine.tasks.rows[task_id] = task
             self.submissions.append((ident, prompt, cwd, task_id))
@@ -227,3 +229,20 @@ def test_failed_implementation_is_not_replayed_automatically(tmp_path, monkeypat
     run = team.get(run["id"])
     assert run["status"] == "needs_owner_review"
     assert len(harness.submissions) == 1
+
+
+
+def test_agent_team_api_requires_existing_usage_confirmation():
+    from pydantic import ValidationError
+    from backend.runtime.agent_team_api import CreateTeam
+
+    values = {
+        "idempotency_key": "api-team-1",
+        "objective": "Implement one bounded repair.",
+        "implementer_id": "codex-work",
+        "reviewer_id": "claude-review",
+    }
+    with pytest.raises(ValidationError):
+        CreateTeam(**values)
+    request = CreateTeam(**values, usage_confirmed=True)
+    assert request.usage_confirmed is True
