@@ -1,6 +1,6 @@
 import json
 import unittest
-from backend.integrations.scoped_mcp import Bridge, connector_contract, LocalAPI
+from backend.integrations.scoped_mcp import Bridge, connector_contract, LocalAPI, VERSION, parse_line
 
 
 class FixtureAPI:
@@ -16,6 +16,9 @@ class TestScopedMCP(unittest.TestCase):
         self.api = FixtureAPI()
         self.bridge = Bridge(self.api)
     def request(self, method, params=None):
+        if method == "initialize" and params is None:
+            params = {"protocolVersion": VERSION, "capabilities": {},
+                      "clientInfo": {"name": "fixture-client", "version": "1.0"}}
         return self.bridge.handle({"jsonrpc":"2.0","id":1,"method":method,"params":params or {}})
     def call(self, name, args=None):
         return self.request("tools/call", {"name":name,"arguments":args or {}})["result"]
@@ -71,3 +74,32 @@ class TestScopedMCP(unittest.TestCase):
             with self.assertRaises(ValueError): LocalAPI(url,"not-read")
         self.assertEqual(connector_contract()["client_connection"],"unknown")
         self.assertFalse(connector_contract()["browser_control"])
+
+
+    def test_initialize_requires_supported_protocol_and_client_metadata(self):
+        bridge = Bridge(self.api)
+        bad = bridge.handle({"jsonrpc":"2.0","id":1,"method":"initialize","params":{
+            "protocolVersion":"2024-11-05","capabilities":{},
+            "clientInfo":{"name":"fixture","version":"1.0"}}})
+        self.assertIn("error", bad)
+        self.assertFalse(bridge.initialized)
+        missing = bridge.handle({"jsonrpc":"2.0","id":2,"method":"initialize","params":{
+            "protocolVersion":VERSION,"capabilities":{}}})
+        self.assertIn("error", missing)
+        self.assertFalse(bridge.initialized)
+
+    def test_shutdown_then_exit_stops_accepting_tools(self):
+        self.request("initialize")
+        shutdown = self.request("shutdown")
+        self.assertEqual(shutdown["result"], {})
+        self.assertTrue(self.bridge.shutdown_requested)
+        rejected = self.request("tools/list")
+        self.assertIn("error", rejected)
+        self.assertIsNone(self.bridge.handle({"jsonrpc":"2.0","method":"notifications/exit"}))
+        self.assertTrue(self.bridge.exiting)
+
+    def test_deeply_nested_stdio_json_is_reported_as_parse_error(self):
+        self.request("initialize")
+        raw = '{"jsonrpc":"2.0","id":1,"method":"ping","params":' + ('[' * 10000) + '0' + (']' * 10000) + '}'
+        answer = parse_line(raw, self.bridge)
+        self.assertEqual(answer["error"]["code"], -32700)

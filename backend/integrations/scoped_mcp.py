@@ -108,6 +108,8 @@ class Bridge:
             raise ValueError("Mutation disabled until scoped client identity and independent owner approval are verified")
         self.allow_workspace_list = False
         self.initialized = False
+        self.shutdown_requested = False
+        self.exiting = False
 
     def invoke(self, name, args):
         if not isinstance(args, dict):
@@ -132,11 +134,21 @@ class Bridge:
         if "id" not in msg:
             if method == "notifications/initialized" and self.initialized:
                 return None
+            if method == "notifications/exit":
+                self.exiting = True
+                return None
             return None  # Notifications never execute tools.
         response = {"jsonrpc": "2.0", "id": ident}
         if type(ident) not in {int, str} or not isinstance(params, dict):
             return {**response, "error": {"code": -32600, "message": "Invalid Request"}}
         if method == "initialize":
+            client = params.get("clientInfo")
+            if (self.initialized or params.get("protocolVersion") != VERSION
+                    or not isinstance(params.get("capabilities"), dict)
+                    or not isinstance(client, dict)
+                    or not isinstance(client.get("name"), str) or not client["name"]
+                    or not isinstance(client.get("version"), str) or not client["version"]):
+                return {**response, "error": {"code": -32600, "message": "Unsupported or invalid initialization"}}
             self.initialized = True
             result = {"protocolVersion": VERSION, "capabilities": {"tools": {}},
                       "serverInfo": {"name": "Kingdom scoped local connector", "version": "0.1.0"}}
@@ -144,6 +156,11 @@ class Bridge:
             result = {}
         elif not self.initialized:
             return {**response, "error": {"code": -32002, "message": "Initialize first"}}
+        elif self.shutdown_requested:
+            return {**response, "error": {"code": -32000, "message": "Server is shutting down"}}
+        elif method == "shutdown":
+            self.shutdown_requested = True
+            result = {}
         elif method == "tools/list":
             result = {"tools": TOOLS[:2]}
         elif method == "tools/call":
@@ -158,6 +175,14 @@ class Bridge:
         return {**response, "result": result}
 
 
+def parse_line(raw, bridge):
+    """Parse one bounded stdio frame without letting pathological nesting kill the process."""
+    try:
+        return bridge.handle(json.loads(raw))
+    except (ValueError, UnicodeError, RecursionError):
+        return {"jsonrpc": "2.0", "id": None, "error": {"code": -32700, "message": "Parse error"}}
+
+
 def main():
     api = LocalAPI(os.environ["KINGDOM_CONNECTOR_URL"], os.environ["KINGDOM_CONNECTOR_TOKEN_FILE"])
     bridge = Bridge(api, os.getenv("KINGDOM_CONNECTOR_WORKSPACE_LIST") == "1")
@@ -167,13 +192,11 @@ def main():
             break
         if len(line) > MAX_BYTES:
             break  # Never interpret the tail of an oversized request.
-        try:
-            msg = json.loads(line)
-            answer = bridge.handle(msg)
-        except (ValueError, UnicodeError):
-            answer = {"jsonrpc": "2.0", "id": None, "error": {"code": -32700, "message": "Parse error"}}
+        answer = parse_line(line, bridge)
         if answer is not None:
             print(json.dumps(answer, separators=(",", ":")), flush=True)
+        if bridge.exiting:
+            break
 
 
 if __name__ == "__main__":
