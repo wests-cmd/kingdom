@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "as_of": "2026-11-27",
+  "as_of": "2026-11-29",
   "release_classification": "source-candidate",
   "description": "Open source-level workstreams and independent installed security gates. No row is certified solely by source tests.",
   "items": [
@@ -302,6 +302,15 @@
         "COHERENCE-01",
         "COHERENCE-02"
       ],
+      "source_checkpoint": {
+        "source_sha": "15fbc08a5c124a2b5d236e59cedb22ddb83e525b",
+        "platform": "Windows x64, Python 3.12.14, SQLite and loopback HTTP",
+        "command": "python -m pytest -q tests/test_embedding_knowledge.py tests/test_model_direct_transport.py tests/test_auto_model_selection.py tests/test_model_profile_fence.py tests/test_model_capacity_inventory.py tests/test_model_offloading.py tests/test_approved_model_proxy.py tests/test_completion_evidence.py",
+        "expected": "Knowledge operations contact the initial model profile directly, enforce URL policy on retained profiles, and stop if the revision changes before an embedding request.",
+        "actual": "112 passed and one opt-in installed model test skipped. All seven new regressions failed against their respective baselines and passed with the fix. The replacement and retained invalid destinations received zero requests. An unfinished document left no stored chunks, and the Discord fixture preserved the completed document.",
+        "remaining": "Collect exact-head CI, installed model evidence and native platform acceptance. Discord preview confirms the profile name, and import binds a revision when the request begins.",
+        "rollback": "No stored schema or profile migration. Reverting restores the previous embedding transport and profile handling."
+      },
       "evidence": []
     },
     {
