@@ -1,4 +1,5 @@
 """Owner enrollment plus signed, permission-free membership synchronization."""
+import asyncio
 import ssl
 import sqlite3
 import hashlib
@@ -219,16 +220,22 @@ def mesh_status():
 async def sync_mesh():
     from backend.cluster.transport import RPCSecureTransport
     from backend.api import handle_cluster_rpc, RPCMessageRequest
-    mesh = membership()
-    config = mesh.config()
+
+    # PeerConnections invokes this coroutine from the application event loop.
+    # Membership and registry are synchronous SQLite facades; a busy WAL must
+    # never stall HTTP, heartbeat, or reconnect processing on that loop.
+    mesh = await asyncio.to_thread(membership)
+    config = await asyncio.to_thread(mesh.config)
     if not config or config['authority_id'] == mesh.identity.node_id:
         return
-    authority = mesh.registry.get_node(config['authority_id'])
+    authority = await asyncio.to_thread(mesh.registry.get_node, config['authority_id'])
     if not authority or authority.node_state not in {'APPROVED', 'CONNECTED', 'DISCONNECTED', 'RECONNECTING'}:
         return
     address = endpoint(authority.connection_metadata['kingdom_endpoint'])
     proof = RPCSecureTransport(mesh.identity).create_signed_message(authority.node_id, 'mesh_roster_request', {})
-    async with httpx.AsyncClient(timeout=10, follow_redirects=False, trust_env=False, verify=mesh_tls()) as client:
+    ca = config.get('ca_pem')
+    tls = ssl.create_default_context(cadata=ca) if ca else True
+    async with httpx.AsyncClient(timeout=10, follow_redirects=False, trust_env=False, verify=tls) as client:
         response = await client.post(address + '/nodes/rpc', json=proof)
         response.raise_for_status()
         if len(response.content) > 131072:
@@ -236,7 +243,7 @@ async def sync_mesh():
         reply = response.json()
     if reply.get('sender_id') != authority.node_id or reply.get('msg_type') != 'mesh_roster_response':
         raise ValueError('Unexpected membership response')
-    return handle_cluster_rpc(RPCMessageRequest.model_validate(reply))
+    return await asyncio.to_thread(handle_cluster_rpc, RPCMessageRequest.model_validate(reply))
 
 
 @router.post('/sync')

@@ -43,8 +43,20 @@ class PeerAnalysis:
         return ('compute' in node.granted_capabilities and node.health=='healthy'
                 and 0<=time.time()-node.last_heartbeat<=45 and (deadline is None or deadline>time.time()))
 
+    def _load_receipt(self, key):
+        with self.db.get_connection() as conn:
+            row=conn.execute('SELECT digest,payload_json FROM peer_analysis_receipts WHERE key=?',(key,)).fetchone()
+        return (row[0], row[1]) if row else None
+
+    def _save_receipt(self, key, digest, payload_json, updated_at):
+        with self.db.get_connection() as conn:
+            conn.execute('INSERT INTO peer_analysis_receipts VALUES(?,?,?,?)',(key,digest,payload_json,updated_at))
+            # Retain at most 1000 recent pure-analysis receipts.
+            conn.execute('DELETE FROM peer_analysis_receipts WHERE key NOT IN (SELECT key FROM peer_analysis_receipts ORDER BY updated_at DESC LIMIT 1000)')
+            conn.commit()
+
     async def tick(self, peer_id):
-        if self.lock.locked() or not self.allowed(peer_id):return {'status':'held'}
+        if self.lock.locked() or not await asyncio.to_thread(self.allowed, peer_id):return {'status':'held'}
         from backend.cluster.local_load import local_load_metrics
         from backend.cluster.power_policy import power_budget
         load=await asyncio.to_thread(local_load_metrics)
@@ -54,14 +66,14 @@ class PeerAnalysis:
             transport=RPCSecureTransport(self.identity)
             async def send(kind,payload):
                 return await self.exchange(peer_id,transport.create_signed_message(peer_id,kind,payload))
-            if not self.allowed(peer_id):return {'status':'held'}
+            if not await asyncio.to_thread(self.allowed, peer_id):return {'status':'held'}
             reply=await send('task_poll',{'node_id':self.identity.node_id,'supported_tools':sorted(TOOLS),'require_running':True})
             tasks=reply.get('tasks')
             if reply.get('status')!='ok' or not isinstance(tasks,list) or len(tasks)>1:
                 raise ValueError('Invalid peer analysis poll response')
             if not tasks:return {'status':'idle'}
             task=tasks[0];validate(task,self.identity.node_id)
-            if not self.allowed(peer_id):return {'status':'held'}
+            if not await asyncio.to_thread(self.allowed, peer_id):return {'status':'held'}
             if reply.get('analysis_lease') is not None:
                 # Updated peers share one durable execution claim whether work
                 # arrives by worker polling or controller-initiated exchange.
@@ -78,8 +90,7 @@ class PeerAnalysis:
                 return {'status': 'verified' if payload['status'] == 'completed' else 'failed', 'task_id': task['id']}
             key=hashlib.sha256(json.dumps([peer_id,task['id'],task['lease_id'],task['fencing_token']]).encode()).hexdigest()
             digest=hashlib.sha256(json.dumps(task,sort_keys=True).encode()).hexdigest()
-            with self.db.get_connection() as conn:
-                prior=conn.execute('SELECT digest,payload_json FROM peer_analysis_receipts WHERE key=?',(key,)).fetchone()
+            prior=await asyncio.to_thread(self._load_receipt,key)
             if prior:
                 if prior[0]!=digest:raise ValueError('Leased task changed after execution')
                 payload=json.loads(prior[1])
@@ -94,10 +105,7 @@ class PeerAnalysis:
                     payload={'status':'failed','error':'Native analysis did not pass local verification'}
                 payload.update(task_id=task['id'],executed_by=self.identity.node_id,
                                lease_id=task['lease_id'],fencing_token=task['fencing_token'])
-                with self.db.get_connection() as conn:
-                    conn.execute('INSERT INTO peer_analysis_receipts VALUES(?,?,?,?)',(key,digest,json.dumps(payload),time.time()))
-                    # Retain at most 1000 recent pure-analysis receipts.
-                    conn.execute('DELETE FROM peer_analysis_receipts WHERE key NOT IN (SELECT key FROM peer_analysis_receipts ORDER BY updated_at DESC LIMIT 1000)');conn.commit()
+                await asyncio.to_thread(self._save_receipt,key,digest,json.dumps(payload),time.time())
             result=await send('task_result',payload)
             completed=result.get('completed',{})
             verified=(completed.get('result') or {}).get('verification',{}).get('state')=='VERIFIED'
