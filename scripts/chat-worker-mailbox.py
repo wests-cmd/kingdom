@@ -21,6 +21,8 @@ import urllib.request
 PREFIX = '[KINGDOM-JOB/v1]'
 MAX_BODY = 8192
 MAX_RESPONSE = 4 * 1024 * 1024
+QUEUE_PAGE_SIZE = 100
+QUEUE_MAX_PAGES = 10
 ID = re.compile(r'[A-Za-z0-9_-]{1,100}')
 REV = re.compile(r'[0-9a-f]{40}')
 REPO = re.compile(r'[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+')
@@ -378,6 +380,21 @@ def execute(q, policy, lab, journal):
     return process_evidence(state, target, r)
 
 
+def queue_issues(github, root):
+    """Bounded oldest-first scan; do not silently ignore older queued requests."""
+    items = []
+    for page in range(1, QUEUE_MAX_PAGES + 1):
+        batch = github.call('GET', root + '/issues?state=open&sort=created&direction=asc&per_page='
+                            + str(QUEUE_PAGE_SIZE) + '&page=' + str(page))
+        if not isinstance(batch, list) or len(batch) > QUEUE_PAGE_SIZE:
+            raise ValueError('invalid queue page')
+        items.extend(batch)
+        if len(batch) < QUEUE_PAGE_SIZE:
+            return sorted(items, key=lambda i: i['number'])
+    # Refuse admission if the bounded scan cannot establish the complete queue.
+    raise RuntimeError('HOLD_QUEUE_SCAN_LIMIT')
+
+
 def poll(github,lab,policy,journal):
     if socket.gethostname()!=policy['hostname']:
         raise RuntimeError('local enrolled host mismatch')
@@ -385,18 +402,32 @@ def poll(github,lab,policy,journal):
     meta=github.call('GET',root)
     if meta.get('private') is not True or meta.get('owner',{}).get('id')!=policy['owner_id'] or meta.get('full_name','').lower()!=policy['queue_repo'].lower():
         raise PermissionError('queue must be the enrolled owner-controlled private repository')
-    issues=github.call('GET',root+'/issues?state=open&sort=created&direction=desc&per_page=100')
-    if not isinstance(issues,list):
-        raise ValueError('invalid queue response')
-    for issue in reversed(issues):
+    # Open, unchanged owner-created issues are durable waiting records.
+    # Busy dispatches are not claimed or marked seen; keep their FIFO position.
+    # Read-only probes/status may pass a waiting dispatch, but no later new
+    # dispatch may jump ahead of the oldest waiting job.
+    issues=queue_issues(github,root)
+    dispatch_waiting=False
+    for issue in issues:
         try:
             n=issue['number']
             if type(n) is not int or n<1 or journal.seen(n):
                 continue
             q=request(issue,policy,dt.datetime.now(dt.timezone.utc))
-            if q is None or not journal.claim(n,q):
+            if q is None:
                 continue
         except (ValueError,TypeError,KeyError):
+            continue
+        if q['op']=='dispatch' and not journal.target(q):
+            if dispatch_waiting:
+                continue
+            if not idle_for_dispatch(lab,journal):
+                dispatch_waiting=True
+                continue
+        # Refresh may perform work; never permit it to bypass a waiting or active job.
+        if q['op']=='refresh' and (dispatch_waiting or not idle_for_dispatch(lab,journal)):
+            continue
+        if not journal.claim(n,q):
             continue
         try:
             result=execute(q,policy,lab,journal)
