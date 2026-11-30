@@ -135,14 +135,15 @@ async def reconnect(node_id:str):
     if node.node_state not in {'APPROVED','CONNECTED','DISCONNECTED','RECONNECTING'}:raise HTTPException(409,'Peer is not approved for reconnection')
     try:
         address=endpoint((node.connection_metadata or {})['kingdom_endpoint'])
-        local=KingdomIdentity.get_or_create()
+        local=await asyncio.to_thread(KingdomIdentity.get_or_create)
         from backend.cluster.mesh_api import mesh_tls
         tls=await asyncio.to_thread(mesh_tls)
         async with httpx.AsyncClient(timeout=15,follow_redirects=False,trust_env=False,verify=tls) as client:
             response=await client.get(address+'/nodes/identity');response.raise_for_status()
             check_identity(response.json(),node.public_identity,local)
             from backend.cluster.apprentice_inventory import local_inventory
-            message=RPCSecureTransport(local).create_signed_message(node_id,'heartbeat',{'node_id':local.node_id,'apprentice_inventory':local_inventory(),'load_metrics':local_load_metrics(),'native_analysis_return':True})
+            inventory, load_metrics = await asyncio.gather(asyncio.to_thread(local_inventory), asyncio.to_thread(local_load_metrics))
+            message=RPCSecureTransport(local).create_signed_message(node_id,'heartbeat',{'node_id':local.node_id,'apprentice_inventory':inventory,'load_metrics':load_metrics,'native_analysis_return':True})
             response=await client.post(address+'/nodes/rpc',json=message);response.raise_for_status()
             result=response.json()
             if result.get('status')!='ok' or result.get('ping',{}).get('success') is not True:
@@ -153,7 +154,7 @@ async def reconnect(node_id:str):
             check_inventory_receipt(proof, node_id, message['msg_id'])
             # The existing handler verifies the signature, target, replay ledger
             # and current authorization before updating heartbeat state.
-            handle_cluster_rpc(RPCMessageRequest.model_validate(proof))
+            await asyncio.to_thread(handle_cluster_rpc, RPCMessageRequest.model_validate(proof))
         else: raise ValueError('Peer did not return a signed inventory proof')
         return {'peer':node_id,'connected':True,'mutual_identity_accepted':True}
     except (ValueError,KeyError) as e:raise HTTPException(409,str(e)) from e

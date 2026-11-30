@@ -243,7 +243,7 @@ async def sync_mesh():
         reply = response.json()
     if reply.get('sender_id') != authority.node_id or reply.get('msg_type') != 'mesh_roster_response':
         raise ValueError('Unexpected membership response')
-    return handle_cluster_rpc(RPCMessageRequest.model_validate(reply))
+    return await asyncio.to_thread(handle_cluster_rpc, RPCMessageRequest.model_validate(reply))
 
 
 @router.post('/sync')

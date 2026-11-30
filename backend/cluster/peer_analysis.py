@@ -73,7 +73,7 @@ class PeerAnalysis:
                 raise ValueError('Invalid peer analysis poll response')
             if not tasks:return {'status':'idle'}
             task=tasks[0];validate(task,self.identity.node_id)
-            if not self.allowed(peer_id):return {'status':'held'}
+            if not await asyncio.to_thread(self.allowed, peer_id):return {'status':'held'}
             if reply.get('analysis_lease') is not None:
                 # Updated peers share one durable execution claim whether work
                 # arrives by worker polling or controller-initiated exchange.
