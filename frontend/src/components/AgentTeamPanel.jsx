@@ -11,6 +11,7 @@ export default function AgentTeamPanel({profiles=[]}){
  const [implementerId,setImplementerId]=useState('')
  const [reviewerId,setReviewerId]=useState('')
  const [maxAttempts,setMaxAttempts]=useState(3)
+ const [usageConfirmed,setUsageConfirmed]=useState(false)
  const [busy,setBusy]=useState(false)
  const [error,setError]=useState('')
  const implementers=profiles.filter(p=>['codex','claude'].includes(p.kind)&&p.execution_mode==='workspace_write')
@@ -22,7 +23,7 @@ export default function AgentTeamPanel({profiles=[]}){
   e.preventDefault()
   await perform(async()=>{
    const key=globalThis.crypto?.randomUUID?.()||`team-${Date.now()}-${Math.random().toString(16).slice(2)}`
-   await api.post('/agent-teams',{idempotency_key:key,objective,cwd,implementer_id:selectedImplementer.id,reviewer_id:selectedReviewer.id,max_attempts:Number(maxAttempts)})
+   await api.post('/agent-teams',{idempotency_key:key,objective,cwd,implementer_id:selectedImplementer.id,reviewer_id:selectedReviewer.id,max_attempts:Number(maxAttempts),usage_confirmed:usageConfirmed})
    setObjective('')
    await refresh()
   })
@@ -39,8 +40,9 @@ export default function AgentTeamPanel({profiles=[]}){
     <label>Project folder<input required maxLength={300} value={cwd} onChange={e=>setCwd(e.target.value)}/></label>
     <label>Implementation engineer<select value={selectedImplementer?.id||''} onChange={e=>setImplementerId(e.target.value)}>{implementers.map(p=><option key={p.id} value={p.id}>{p.name} · {p.kind}</option>)}</select></label>
     <label>Independent reviewer<select value={selectedReviewer?.id||''} onChange={e=>setReviewerId(e.target.value)}>{reviewers.map(p=><option key={p.id} value={p.id}>{p.name} · {p.kind}</option>)}</select></label>
+    <label><input type="checkbox" required checked={usageConfirmed} onChange={e=>setUsageConfirmed(e.target.checked)}/>I confirm both CLI accounts will use existing included subscription/free-tier usage, not pay-as-you-go API keys. Kingdom will not purchase credits.</label>
     <label>Maximum implementation attempts<select value={maxAttempts} onChange={e=>setMaxAttempts(Number(e.target.value))}><option value={1}>1 attempt</option><option value={2}>2 attempts</option><option value={3}>3 attempts</option></select></label>
-    <button disabled={busy||!objective.trim()||!selectedImplementer||!selectedReviewer}>{busy?'Queueing…':'Start engineering team'}</button>
+    <button disabled={busy||!objective.trim()||!selectedImplementer||!selectedReviewer||!usageConfirmed}>{busy?'Queueing…':'Start engineering team'}</button>
    </form>}
   <p className="muted">Kingdom retains task identities and execution receipts. A reviewer PASS is not test acceptance: independent project tests and owner review are still required. This workflow cannot merge, publish, or deploy.</p>
   <h3>Team runs</h3>
