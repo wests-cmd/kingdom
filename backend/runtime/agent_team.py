@@ -144,15 +144,19 @@ class AgentTeamService:
         return head
 
     @staticmethod
-    def _test_runner_command():
-        if getattr(sys, "frozen", False):
-            suffix = ".exe" if sys.platform == "win32" else ""
-            runner = Path(sys.executable).with_name("kingdom-test-runner" + suffix)
+    def _test_runner_command(*, frozen=None, platform=None, executable=None):
+        frozen = getattr(sys, "frozen", False) if frozen is None else frozen
+        platform = sys.platform if platform is None else platform
+        executable = sys.executable if executable is None else executable
+        if frozen:
+            suffix = ".exe" if platform == "win32" else ""
+            runner = Path(executable).with_name("kingdom-test-runner" + suffix)
             if not runner.is_file():
                 raise ValueError("Packaged Kingdom test runner is missing beside the backend executable")
             return [str(runner)]
-        self._test_runner_command()
-        return [sys.executable, "-m", "backend.runtime.project_test_runner"]
+        if importlib.util.find_spec("pytest") is None:
+            raise ValueError("Install pytest in the Kingdom backend Python environment before starting this team")
+        return [executable, "-m", "backend.runtime.project_test_runner"]
 
     def create(self, *, idempotency_key, objective, cwd, implementer_id,
                reviewer_id, max_attempts=1, usage_confirmed=False, owner_id="owner"):
@@ -178,8 +182,7 @@ class AgentTeamService:
         )
         if not all(path.is_file() for path in required_qa_files):
             raise ValueError("This Agent Team QA profile currently requires a Kingdom repository checkout")
-        if importlib.util.find_spec("pytest") is None:
-            raise ValueError("Install pytest in the Kingdom backend Python environment before starting this team")
+        self._test_runner_command()
         if type(max_attempts) is not int or not 1 <= max_attempts <= 3:
             raise ValueError("Use one to three implementation attempts")
         if not isinstance(implementer_id, str) or not re.fullmatch(r"[a-z][a-z0-9_-]{0,63}", implementer_id):

@@ -468,29 +468,26 @@ def test_project_test_runner_is_packaged_as_runtime_dependency():
     assert "pytest==9.1.1" not in development_requirements
 
 
-def test_source_runtime_uses_project_test_runner_module(monkeypatch):
-    monkeypatch.delattr(sys, "frozen", raising=False)
-    command = AgentTeamService._test_runner_command()
+def test_source_runtime_uses_project_test_runner_module():
+    command = AgentTeamService._test_runner_command(frozen=False)
     assert command == [sys.executable, "-m", "backend.runtime.project_test_runner"]
 
 
-def test_frozen_runtime_uses_sibling_project_test_runner(monkeypatch, tmp_path):
+def test_frozen_runtime_uses_sibling_project_test_runner(tmp_path):
     backend = tmp_path / "kingdom-backend"
     runner = tmp_path / "kingdom-test-runner"
     backend.write_text("backend")
     runner.write_text("runner")
-    monkeypatch.setattr(sys, "frozen", True, raising=False)
-    monkeypatch.setattr(sys, "platform", "linux")
-    monkeypatch.setattr(sys, "executable", str(backend))
-    assert AgentTeamService._test_runner_command() == [str(runner)]
+    assert AgentTeamService._test_runner_command(
+        frozen=True, platform="linux", executable=str(backend)
+    ) == [str(runner)]
 
 
-def test_frozen_windows_runtime_uses_exe_test_runner(monkeypatch, tmp_path):
+def test_frozen_windows_runtime_uses_exe_test_runner(tmp_path):
     backend = tmp_path / "kingdom-backend.exe"
     runner = tmp_path / "kingdom-test-runner.exe"
     backend.write_text("backend")
     runner.write_text("runner")
-    monkeypatch.setattr(sys, "frozen", True, raising=False)
-    monkeypatch.setattr(sys, "platform", "win32")
-    monkeypatch.setattr(sys, "executable", str(backend))
-    assert AgentTeamService._test_runner_command() == [str(runner)]
+    assert AgentTeamService._test_runner_command(
+        frozen=True, platform="win32", executable=str(backend)
+    ) == [str(runner)]
