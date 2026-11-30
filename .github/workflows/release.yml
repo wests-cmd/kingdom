@@ -26,7 +26,7 @@ permissions:
 
 concurrency:
   group: native-release-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
   identity:
@@ -185,6 +185,8 @@ jobs:
           python scripts/release_artifacts.py verify --version "$RELEASE_VERSION" --commit '${{ github.sha }}'
           cd release_staging
           sha256sum -c SHA256SUMS
+      - name: Require release-ready P0/P1 ledger and dependencies
+        run: python scripts/check_completion_evidence.py --require-public-ready
       - name: Require exact-main live model evidence for v1.3.0 onward
         env:
           GH_TOKEN: ${{ github.token }}
@@ -211,19 +213,16 @@ jobs:
           set -euo pipefail
           gh api 'repos/'"$GH_REPO"'/git/ref/heads/main' --jq .object.sha | grep -Fx "$RELEASE_COMMIT"
           python scripts/validate_version.py --release-identity > verified-identity.txt
-          if gh release view "$RELEASE_TAG" --json isDraft --jq .isDraft > existing-release.txt 2>/dev/null; then
-            if [ "$(cat existing-release.txt)" != true ]; then
-              echo "A published $RELEASE_TAG already exists; refusing to replace stable assets."
-              exit 1
-            fi
-            gh release delete "$RELEASE_TAG" --yes
+          if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
+            echo "A draft or published release already exists for $RELEASE_TAG; refusing to delete or replace it."
+            exit 1
           fi
           if gh api "repos/$GH_REPO/git/ref/tags/$RELEASE_TAG" > existing-tag.json 2>/dev/null; then
             python -c 'import json,os; t=json.load(open("existing-tag.json"))["object"]; assert t["type"] == "commit" and t["sha"] == os.environ["RELEASE_COMMIT"], "Existing tag targets different source"'
           else
             gh api --method POST 'repos/'"$GH_REPO"'/git/refs' -f ref="refs/tags/$RELEASE_TAG" -f sha="$RELEASE_COMMIT"
           fi
-          gh release create "$RELEASE_TAG" release_staging/* --verify-tag --target "$RELEASE_COMMIT" --title "Kingdom v1TAS ($RELEASE_TAG)" --notes-file "$RELEASE_NOTES" --draft
+          gh release create "$RELEASE_TAG" release_staging/* --verify-tag --target "$RELEASE_COMMIT" --title "Kingdom $RELEASE_TAG" --notes-file "$RELEASE_NOTES" --draft
           gh release download "$RELEASE_TAG" --dir release_download
           diff -u release_staging/SHA256SUMS release_download/SHA256SUMS
           cd release_download
