@@ -4,7 +4,10 @@ Never execute GitHub-supplied commands, change approvals or return arbitrary log
 """
 import argparse
 import datetime as dt
-import fcntl
+try:
+    import fcntl
+except ImportError:  # Keep policy/evidence helpers importable on Windows test runners.
+    fcntl = None
 import hashlib
 import json
 import os
@@ -421,6 +424,8 @@ def poll(github,lab,policy,journal):
 
 
 def main():
+    if fcntl is None:
+        raise SystemExit('HOLD: chat worker mailbox requires POSIX fcntl locking')
     p=argparse.ArgumentParser()
     p.add_argument('--policy',required=True)
     p.add_argument('--state-dir',required=True)
