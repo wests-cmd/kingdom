@@ -139,9 +139,6 @@ class HarnessService:
         work = workspace_path(cwd, create_root=False)
         argv = [prompt if arg == '{prompt}' else str(work) if arg == '{workspace}' else arg for arg in config.argv]
         metadata = {
-            # A harness invocation is one atomic CLI process, never a set of
-            # line-split swarm subtasks. This keeps side effects and receipts 1:1.
-            'subtasks': [prompt],
             'actor': 'owner', 'tool': 'harness.run@1.0.0',
             'harness_id': ident, 'harness_revision': profile['revision'],
             'harness_kind': config.kind, 'harness_execution_mode': config.execution_mode,
