@@ -8,6 +8,15 @@ const INTENT_HASH = /^[a-f0-9]{64}$/
 const ADMISSION_KEY = /^[A-Za-z0-9_.:-]{1,100}$/
 const inFlightByStorage = new WeakMap()
 
+function canonicalJson(value) {
+  if (Array.isArray(value)) return `[${value.map(canonicalJson).join(',')}]`
+  if (value && typeof value === 'object') {
+    return `{${Object.keys(value).sort().map(key =>
+      `${JSON.stringify(key)}:${canonicalJson(value[key])}`).join(',')}}`
+  }
+  return JSON.stringify(value)
+}
+
 export async function hashSubmissionIntent(value, cryptoProvider = globalThis.crypto) {
   if (!cryptoProvider?.subtle?.digest || typeof TextEncoder === 'undefined') {
     throw new Error('Secure retry identity is unavailable. No task was sent; reload Tasks before retrying.')
@@ -80,12 +89,21 @@ export function createRetryableSubmission({
     }
 
     let serialized
+    let submissionPath
+    let submissionBody
     try {
-      serialized = JSON.stringify([path, body])
+      // Snapshot exactly the JSON that will be sent before the async digest.
+      // Sort object keys recursively so equivalent payloads keep one retry key.
+      const snapshot = JSON.parse(JSON.stringify([path, body]))
+      if (!Array.isArray(snapshot) || snapshot.length !== 2 ||
+          typeof snapshot[0] !== 'string' || !snapshot[1] ||
+          typeof snapshot[1] !== 'object' || Array.isArray(snapshot[1])) {
+        throw new Error('invalid JSON submission')
+      }
+      submissionPath = snapshot[0]
+      submissionBody = snapshot[1]
+      serialized = canonicalJson(snapshot)
     } catch {
-      throw new Error('Task submission could not be fingerprinted safely. No task was sent.')
-    }
-    if (typeof serialized !== 'string') {
       throw new Error('Task submission could not be fingerprinted safely. No task was sent.')
     }
 
@@ -118,7 +136,11 @@ export function createRetryableSubmission({
 
       // Keep the record on every ambiguous failure. A reload in this tab will
       // retry with the same key, and the server returns the original durable task.
-      const response = await post(path, { ...body, idempotency_key: submission.key })
+      const response = await post(submissionPath, { ...submissionBody, idempotency_key: submission.key })
+      const receiptId = response?.data?.id
+      if (typeof receiptId !== 'string' || !receiptId.trim()) {
+        throw new Error('Task service returned no durable receipt. Retry identity retained; inspect Tasks before retrying.')
+      }
 
       // Once the server has returned the task receipt, the next deliberate
       // submission of the same intent receives a fresh key.

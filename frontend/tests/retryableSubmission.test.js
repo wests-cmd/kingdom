@@ -122,3 +122,67 @@ test('concurrent same-intent submissions share one in-flight request', async () 
   assert.equal(first.data.id, second.data.id)
   assert.equal(storage.getItem(RETRY_STORAGE_KEY), null)
 })
+
+
+test('reordered nested JSON keys reuse the same retry identity after remount', async () => {
+  const storage = memoryStorage()
+  const calls = []
+  let first = true
+  const post = async (path, body) => {
+    calls.push({ path, body })
+    if (first) {
+      first = false
+      throw new Error('response lost')
+    }
+    return { data: { id: 'task-retained' } }
+  }
+  const deps = dependencies(storage, post)
+  const original = { prompt: 'same intent', metadata: { tool: 'text.analyze@1.0.0', options: { z: 2, a: 1 } } }
+  const reordered = { metadata: { options: { a: 1, z: 2 }, tool: 'text.analyze@1.0.0' }, prompt: 'same intent' }
+
+  await assert.rejects(createRetryableSubmission(deps)('/tasks', original), /response lost/)
+  await createRetryableSubmission(deps)('/tasks', reordered)
+  assert.equal(calls[0].body.idempotency_key, calls[1].body.idempotency_key)
+})
+
+test('request body is the exact snapshot used to create the retry fingerprint', async () => {
+  const storage = memoryStorage()
+  const calls = []
+  const post = async (path, body) => {
+    calls.push({ path, body })
+    return { data: { id: 'task-snapshot' } }
+  }
+  let releaseHash
+  const hashGate = new Promise(resolve => { releaseHash = resolve })
+  const deps = dependencies(storage, post)
+  deps.hash = async value => {
+    await hashGate
+    return hash(value)
+  }
+  const body = { prompt: 'before digest' }
+  const pending = createRetryableSubmission(deps)('/tasks', body)
+  body.prompt = 'mutated during digest'
+  releaseHash()
+  await pending
+  assert.equal(calls[0].body.prompt, 'before digest')
+})
+
+test('a response without a durable task receipt keeps the retry key for recovery', async () => {
+  const storage = memoryStorage()
+  const calls = []
+  const post = async (path, body) => {
+    calls.push({ path, key: body.idempotency_key })
+    return calls.length === 1
+      ? { data: { status: 'accepted-without-id' } }
+      : { data: { id: 'task-recovered' } }
+  }
+  const deps = dependencies(storage, post)
+  const body = { prompt: 'possibly committed' }
+
+  await assert.rejects(createRetryableSubmission(deps)('/tasks', body), /no durable receipt/)
+  assert.ok(storage.getItem(RETRY_STORAGE_KEY))
+  const response = await createRetryableSubmission(deps)('/tasks', body)
+  assert.equal(response.data.id, 'task-recovered')
+  assert.equal(calls[0].key, calls[1].key)
+  assert.equal(storage.getItem(RETRY_STORAGE_KEY), null)
+})
