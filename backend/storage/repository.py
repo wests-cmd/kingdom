@@ -219,7 +219,7 @@ class KnightRepository:
             if row is None:
                 conn.commit()
                 return None
-            stored_state = row["node_state"] or "CONNECTED"
+            stored_state = row["node_state"]
             current_state = stored_state if stored_state in valid_transitions else "CONNECTED"
             if (new_state != current_state
                     and new_state not in valid_transitions.get(current_state, ())
@@ -236,7 +236,7 @@ class KnightRepository:
                 assignments.append("granted_capabilities_json='[]'")
             updated = conn.execute(
                 f"UPDATE knights SET {', '.join(assignments)} "
-                "WHERE id=? AND node_state=?",
+                "WHERE id=? AND node_state IS ?",
                 (*values, node_id, stored_state),
             )
             if updated.rowcount != 1:
