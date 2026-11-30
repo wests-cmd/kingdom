@@ -324,3 +324,74 @@ def test_reconnect_offloads_local_reports_and_rpc_acceptance(monkeypatch):
 
     monkeypatch.setattr(api, 'handle_cluster_rpc', slow_accept)
     _assert_event_loop_responsive(federation_api.reconnect('peer'), observed_threads)
+
+
+def test_sync_mesh_uses_one_owner_selected_tls_snapshot(monkeypatch):
+    from backend import api
+    from backend.cluster import transport
+
+    loop_thread = threading.get_ident()
+    config_threads = []
+    config_calls = []
+    client_options = {}
+    accepted = []
+    authority = SimpleNamespace(
+        node_id='controller',
+        node_state='CONNECTED',
+        connection_metadata={'kingdom_endpoint': 'https://peer.example'},
+    )
+
+    def read_config():
+        config_calls.append(True)
+        config_threads.append(threading.get_ident())
+        return {'authority_id': 'controller', 'ca_pem': ''}
+
+    mesh = SimpleNamespace(
+        identity=SimpleNamespace(node_id='worker'),
+        config=read_config,
+        registry=SimpleNamespace(get_node=lambda _node_id: authority),
+    )
+    monkeypatch.setattr(mesh_api, 'membership', lambda: mesh)
+    monkeypatch.setattr(mesh_api, 'endpoint', lambda value: value)
+    monkeypatch.setattr(
+        mesh_api, 'mesh_tls',
+        lambda: (_ for _ in ()).throw(AssertionError('TLS config must use the same owner-selected snapshot')),
+    )
+
+    class SignedTransport:
+        def __init__(self, _identity):
+            pass
+        def create_signed_message(self, *_args):
+            return {'msg_id': 'mesh-request'}
+
+    class Response:
+        content = b'{}'
+        def raise_for_status(self):
+            pass
+        def json(self):
+            return {'sender_id': 'controller', 'msg_type': 'mesh_roster_response'}
+
+    class Client:
+        def __init__(self, *_args, **kwargs):
+            client_options.update(kwargs)
+        async def __aenter__(self):
+            return self
+        async def __aexit__(self, *_args):
+            pass
+        async def post(self, *_args, **_kwargs):
+            return Response()
+
+    monkeypatch.setattr(transport, 'RPCSecureTransport', SignedTransport)
+    monkeypatch.setattr(mesh_api.httpx, 'AsyncClient', Client)
+    monkeypatch.setattr(api, 'RPCMessageRequest', SimpleNamespace(model_validate=lambda value: value))
+    monkeypatch.setattr(api, 'handle_cluster_rpc', lambda request: accepted.append(request) or {'status': 'accepted'})
+
+    result = asyncio.run(mesh_api.sync_mesh())
+
+    assert result == {'status': 'accepted'}
+    assert len(config_calls) == 1
+    assert config_threads and config_threads[0] != loop_thread
+    assert client_options['verify'] is True
+    assert client_options['follow_redirects'] is False
+    assert client_options['trust_env'] is False
+    assert accepted
