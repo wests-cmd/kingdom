@@ -2,12 +2,9 @@ import React, {useState} from 'react'
 import api from '../api'
 import useLiveData from '../hooks/useLiveData'
 import {scrubText} from './common/TaskResult'
+import {requestErrorMessage as messageFor} from '../common/requestErrorMessage'
 
 const inputStyle = {width:'100%', boxSizing:'border-box'}
-const messageFor = error => {
-  const detail = error.response?.data?.detail
-  return typeof detail === 'string' ? detail : Array.isArray(detail) ? detail.map(item=>item.msg).join('; ') : 'The request failed. Check the connection and try again.'
-}
 const stageNames = {proposed:'Review the staged recipe',reviewed:'Ready to submit build',waiting_build:'Build task pending',built:'Build verified; test next',waiting_test:'Test task pending',ready:'Tests passed; registration needs your decision',registered:'Connection registered',disabled:'Preparation disabled',failed:'Needs review'}
 
 export default function ToolWorkshop(){
