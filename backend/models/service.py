@@ -91,6 +91,7 @@ class ModelService:
     async def _generate_connection(self, prompt, profile, images):
         from backend.runtime.attachments import compact_text
         from backend.models.profiles import model_tls_context
+        from backend.models.capacity import require_local_headroom
         import base64
         ident = profile['id']
         if images and not profile.get('vision'):
@@ -115,6 +116,7 @@ class ModelService:
             if 'max_output_tokens' in profile: body['max_tokens'] = profile['max_output_tokens']
             path = '/chat/completions'
         async with httpx.AsyncClient(timeout=profile.get('timeout_seconds', 120), follow_redirects=False, verify=model_tls_context(profile)) as client:
+            require_local_headroom(profile)
             response = await client.post(profile['endpoint'] + path, headers=headers, json=body)
             response.raise_for_status(); payload = response.json()
         if profile['provider'] == 'ollama':
@@ -148,7 +150,7 @@ class ModelService:
         """Forward a complete chat/tool conversation to one owner-approved computer."""
         from backend.models.profiles import ModelProfiles
         from backend.models.profiles import model_tls_context
-        from backend.models.capacity import capacity
+        from backend.models.capacity import capacity, require_local_headroom
         from backend.storage.db import db
         profiles = ModelProfiles(db)
         configured = profiles.list()
@@ -214,6 +216,7 @@ class ModelService:
                 path = '/chat/completions'
             headers = {'Authorization': 'Bearer ' + profile['api_key']} if profile['api_key'] else {}
             async with httpx.AsyncClient(timeout=profile.get('timeout_seconds', 120), follow_redirects=False, verify=model_tls_context(profile)) as client:
+                require_local_headroom(profile)
                 response = await client.post(profile['endpoint'] + path, json=body, headers=headers)
                 response.raise_for_status()
                 payload = response.json()

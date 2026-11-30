@@ -64,12 +64,155 @@ def profiles(monkeypatch, tmp_path):
     database = Database(tmp_path / 'models.db')
     monkeypatch.setattr('backend.storage.db.db', database)
     monkeypatch.setattr('backend.models.capacity.capacity', ModelCapacity())
+    # HTTP fixtures do not load a model; admission cases override these metrics.
+    memory_snapshot(monkeypatch)
     return ModelProfiles(database)
 
 
 def save(profiles, name, endpoint, **kwargs):
     return profiles.save(name, {'provider': 'ollama', 'endpoint': endpoint, 'model': name,
                                'variant': 'standard', 'pool_group': 'chat', 'max_parallel': 1, **kwargs})
+
+
+def memory_snapshot(monkeypatch, total=4*2**30, available=2*2**30, swap_total=2**30, swap_used=0):
+    import psutil
+    from types import SimpleNamespace
+    monkeypatch.setattr(psutil, 'virtual_memory', lambda: SimpleNamespace(total=total, available=available))
+    monkeypatch.setattr(psutil, 'swap_memory', lambda: SimpleNamespace(total=swap_total, used=swap_used))
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('method', ['chat', 'generate'])
+@pytest.mark.parametrize('snapshot,code', [
+    ({'available': 750*2**20, 'swap_used': 2**30}, 'model_resource_pressure'),
+    ({'total': 32*2**30, 'available': 4*2**30}, 'model_resource_pressure'),
+    ({'total': 5*2**30, 'available': 1100*2**20, 'swap_used': 2**30}, 'model_resource_pressure'),
+    ({'available': -1}, 'model_resource_unavailable'),
+    ({'available': float('nan')}, 'model_resource_unavailable'),
+    ({'swap_used': 2**31}, 'model_resource_unavailable'),
+])
+async def test_local_memory_admission_blocks_post_and_releases_slot(profiles, monkeypatch, method, snapshot, code):
+    from backend.models.capacity import capacity
+    from backend.runtime.agent_activity import AgentRejection
+    memory_snapshot(monkeypatch, **snapshot)
+    with model_server() as (endpoint, state):
+        save(profiles, 'local', endpoint)
+        service = ModelService()
+        async def request():
+            if method == 'chat':
+                return await service.chat('local', {'messages': [{'role': 'user', 'content': 'Hello'}]})
+            return await service.generate('Hello', profile='local')
+        with pytest.raises(AgentRejection) as failure:
+            await request()
+        assert failure.value.code == code
+        assert state['bodies'] == [] and service.usage['requests'] == 0
+        assert capacity.status(profiles.list())[0]['active'] == 0
+        # A later explicit attempt can proceed after actual headroom recovers.
+        memory_snapshot(monkeypatch)
+        await request()
+        assert len(state['bodies']) == 1 and capacity.status(profiles.list())[0]['active'] == 0
+
+
+@pytest.mark.asyncio
+async def test_unavailable_local_memory_measurement_fails_closed(profiles, monkeypatch):
+    import psutil
+    from backend.runtime.agent_activity import AgentRejection
+    def unavailable():
+        raise OSError('private-measurement-details')
+    monkeypatch.setattr(psutil, 'virtual_memory', unavailable)
+    with model_server() as (endpoint, state):
+        save(profiles, 'local', endpoint)
+        with pytest.raises(AgentRejection) as failure:
+            await ModelService().chat('local', {'messages': [{'role': 'user', 'content': 'Hello'}]})
+        assert failure.value.code == 'model_resource_unavailable'
+        assert 'private-measurement-details' not in str(failure.value)
+        assert state['bodies'] == []
+
+
+@pytest.mark.asyncio
+async def test_resource_pressure_never_silently_selects_another_pool_profile(profiles, monkeypatch):
+    from backend.models.capacity import capacity
+    from backend.runtime.agent_activity import AgentRejection
+    memory_snapshot(monkeypatch, available=750*2**20)
+    with model_server() as (endpoint, state):
+        save(profiles, 'a-local', endpoint, hosting='local')
+        save(profiles, 'z-relay', endpoint, hosting='cloud')
+        with pytest.raises(AgentRejection) as failure:
+            await ModelService().chat('pool:chat', {'messages': [{'role': 'user', 'content': 'Hello'}]})
+        assert failure.value.code == 'model_resource_pressure'
+        assert state['bodies'] == []
+        assert all(row['active'] == 0 for row in capacity.status(profiles.list()))
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('available,admitted', [(2**30-1,False), (2**30,True)])
+async def test_local_headroom_minimum_boundary(profiles, monkeypatch, available, admitted):
+    from backend.runtime.agent_activity import AgentRejection
+    memory_snapshot(monkeypatch, available=available)
+    with model_server() as (endpoint, state):
+        save(profiles, 'local', endpoint)
+        if admitted:
+            await ModelService().chat('local', {'messages': [{'role': 'user', 'content': 'Hello'}]})
+        else:
+            with pytest.raises(AgentRejection):
+                await ModelService().chat('local', {'messages': [{'role': 'user', 'content': 'Hello'}]})
+        assert len(state['bodies']) == int(admitted)
+
+
+@pytest.mark.asyncio
+async def test_local_profile_memory_rejection_is_durable_and_request_cannot_override_hosting(profiles, monkeypatch):
+    from types import SimpleNamespace
+    from backend.runtime.agent_activity import AgentRejection
+    from backend.runtime.request_service import RequestService
+    memory_snapshot(monkeypatch, available=750*2**20, swap_used=2**30)
+    with model_server() as (endpoint, state):
+        save(profiles, 'local', endpoint, provider='openai_compatible', hosting='local')
+        models = ModelService()
+        # Caller-supplied chat data cannot replace the owner-configured hosting.
+        with pytest.raises(AgentRejection):
+            await models.chat('local', {'messages': [{'role': 'user', 'content': 'Hello'}], 'hosting': 'cloud'})
+        engine, agents = SimpleNamespace(), SimpleNamespace()
+        service = RequestService(profiles.db, engine, models, agents)
+        saved = service.create({'idempotency_key':'memory', 'session_scope':'chat', 'project_scope':'projects/a',
+            'prompt':'Hello', 'mode':'quick', 'model_profile':'local', 'allow_process':False})
+        with pytest.raises(AgentRejection):
+            await service.run(saved['id'])
+        failed = RequestService(profiles.db, engine, models, agents).get(saved['id'])
+        assert failed['status'] == 'failed' and failed['error_code'] == 'model_resource_pressure'
+        assert 'No inference request was sent' in failed['error']
+        assert await service.run(saved['id']) == failed
+        assert state['bodies'] == []
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('provider,hosting', [('ollama','cloud'), ('openai_compatible','cloud'), ('openai_compatible','auto')])
+async def test_loopback_relay_keeps_existing_hosting_classification(profiles, monkeypatch, provider, hosting):
+    import psutil
+    def must_not_measure():
+        raise AssertionError('Controller RAM is not remote model host evidence')
+    monkeypatch.setattr(psutil, 'virtual_memory', must_not_measure)
+    with model_server() as (endpoint, state):
+        save(profiles, 'relay', endpoint, provider=provider, hosting=hosting)
+        await ModelService().chat('relay', {'messages': [{'role': 'user', 'content': 'Hello'}]})
+        assert len(state['bodies']) == 1
+
+
+@pytest.mark.asyncio
+async def test_nonloopback_model_never_uses_controller_ram_for_remote_admission(profiles, monkeypatch):
+    import psutil
+    def must_not_measure():
+        raise AssertionError('Controller RAM is not remote model host evidence')
+    monkeypatch.setattr(psutil, 'virtual_memory', must_not_measure)
+    calls = []
+    def respond(request):
+        calls.append(str(request.url))
+        return httpx.Response(200, json={'choices':[{'message':{'content':'READY'}}]})
+    client = httpx.AsyncClient
+    monkeypatch.setattr(httpx, 'AsyncClient', lambda **kwargs: client(transport=httpx.MockTransport(respond), **kwargs))
+    save(profiles, 'remote', 'https://knight.example.invalid', provider='openai_compatible', hosting='local')
+    result = await ModelService().chat('remote', {'messages': [{'role': 'user', 'content': 'Hello'}]})
+    assert result['choices'][0]['message']['content'] == 'READY'
+    assert calls == ['https://knight.example.invalid/chat/completions']
 
 
 @pytest.mark.asyncio

@@ -5,6 +5,33 @@ from threading import Lock
 from time import monotonic
 
 
+def require_local_headroom(profile):
+    """Reject gross host pressure before configured local inference, not model-fit proof.
+
+    Hosting is read from the saved owner profile, never the model request. A
+    loopback relay explicitly hosted in the cloud is not local inference. Remote
+    model hosts need their own authenticated measurements, not this host's RAM.
+    """
+    from urllib.parse import urlsplit
+    from backend.models.planner_routing import hosting
+    if (urlsplit(profile['endpoint']).hostname not in {'localhost', '127.0.0.1', '::1'}
+            or hosting(profile) != 'local'):
+        return
+    from backend.runtime.agent_activity import AgentRejection
+    try:
+        import psutil
+        memory, swap = psutil.virtual_memory(), psutil.swap_memory()
+        total, available, swap_total, swap_used = memory.total, memory.available, swap.total, swap.used
+        if (any(type(value) is not int for value in (total, available, swap_total, swap_used))
+                or total <= 0 or not 0 <= available <= total or not 0 <= swap_used <= swap_total):
+            raise ValueError('Invalid resource measurement')
+    except (ImportError, OSError, RuntimeError, AttributeError, TypeError, ValueError):
+        raise AgentRejection('model_resource_unavailable') from None
+    if (available < 2**30 or available * 5 < total
+            or (swap_total and swap_used * 10 >= swap_total * 9 and available * 4 < total)):
+        raise AgentRejection('model_resource_pressure')
+
+
 class ModelCapacity:
     def __init__(self):
         self._lock = Lock()
