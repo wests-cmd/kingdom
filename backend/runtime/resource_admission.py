@@ -26,6 +26,8 @@ HEAVY_TOOLS = frozenset({
 
 def requires_heavy_slot(task_or_metadata: dict) -> bool:
     """Classify from trusted persisted task metadata, never a queue-supplied flag."""
+    if not isinstance(task_or_metadata, dict):
+        return True
     metadata = task_or_metadata.get("metadata", task_or_metadata)
     if not isinstance(metadata, dict):
         return True  # malformed metadata fails closed
@@ -122,6 +124,10 @@ class FleetResourceAdmission:
             try:
                 metadata = json.loads(task["metadata_json"] or "{}")
             except (TypeError, ValueError):
+                conn.commit()
+                return {"required": True, "acquired": False, "created": False,
+                        "reason": "task_metadata_invalid"}
+            if not isinstance(metadata, dict):
                 conn.commit()
                 return {"required": True, "acquired": False, "created": False,
                         "reason": "task_metadata_invalid"}
