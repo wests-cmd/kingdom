@@ -1,0 +1,71 @@
+# Codex + Claude agent team
+
+Kingdom can coordinate an installed Codex CLI and Claude Code CLI as two distinct
+engineering workers. This feature uses the existing governed harness task path;
+it does not copy provider credentials into Kingdom or replace the native model
+runtime.
+
+## Setup
+
+1. Install and sign in to Codex CLI and Claude Code on the computer running the
+   Kingdom backend. Kingdom does not install either CLI.
+2. Open **Workbench → Delegate to an installed harness**.
+3. Find the provider presets and save:
+   - one Codex or Claude **workspace-write** profile for implementation;
+   - the other provider's **read-only** profile for independent review.
+4. Use a dedicated project directory inside the Kingdom workspace. Keep the
+   repository's protected instructions and test fixtures under version control.
+5. Start Runtime and grant the local Apprentice the existing **process.execute**
+   capability. Each task still follows Kingdom's normal authorization and
+   approval policy.
+
+The profiles use the provider CLI's existing local sign-in. Provider account
+quotas, plan limits, and any provider-side usage charges still apply. Kingdom
+does not add API keys or buy credits.
+
+## Execution loop
+
+- Kingdom records an idempotent team run and submits one implementation task.
+- The implementer works in the selected workspace using the provider's
+  workspace-write or acceptEdits mode.
+- After a successful, receipt-verified harness task, Kingdom queues the other
+  provider in read-only/plan mode to inspect the actual working-tree diff.
+- A strict JSON review report is validated. Critical/high findings force a
+  repair request even if the reviewer labels the result PASS.
+- CHANGES_REQUESTED can trigger another implementation/review cycle, bounded
+  to the owner-selected one-to-three attempts.
+- A reviewer PASS ends at **needs_independent_tests**. It is not a test pass,
+  merge approval, release approval, or deployment authorization.
+
+The coordinator persists task IDs and stage checkpoints. Restart recovery uses
+the same direct-admission identity for each stage, preventing duplicate task
+submission when a process stops between queue admission and checkpoint save.
+Failed, uncertain, malformed, or missing evidence is held for owner review;
+the coordinator does not replay an uncertain side effect.
+
+## Permission and evidence boundaries
+
+- Codex profiles use codex exec with sandbox read-only for review and
+  sandbox workspace-write for implementation, with noninteractive approval
+  set to never so out-of-sandbox requests fail rather than prompt indefinitely.
+- Claude Code profiles use permission-mode plan for review and
+  permission-mode acceptEdits for implementation.
+- These are provider CLI permission modes, **not an operating-system sandbox**.
+  External CLIs run as the Kingdom host user. Use a dedicated, backed-up
+  workspace or a disposable VM/container for untrusted repositories.
+- Kingdom still checks the existing process.execute grant and task approval,
+  records an execution receipt, and verifies the receipt before advancing.
+- The reviewer output is an opinion and is treated as untrusted data. It cannot
+  grant permissions, change the objective, approve its own work, or authorize
+  external effects.
+- Independent project tests, source diff review, and owner acceptance remain
+  mandatory. No automatic commit, push, merge, publish, or deploy is performed.
+
+## Current limitations
+
+This is a local CLI team, not a cloud Codex/Claude API integration. Both
+executables must be installed and authenticated on the Kingdom host. The team
+does not distribute one CLI session across multiple computers; remote placement
+continues to use the existing Knight task/lease system. The CI suite uses
+disposable fake CLI task receipts and does not prove the user's installed
+provider sessions or a physical-machine sandbox.
