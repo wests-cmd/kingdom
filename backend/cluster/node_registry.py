@@ -244,38 +244,59 @@ class NodeRegistry:
         new_state: NodeState,
         reason: str = "",
         admin_override: bool = False,
-        actor: str = "system"
+        actor: str = "system",
+        *,
+        persist_event: bool = True,
     ) -> Optional[Dict[str, Any]]:
-        node = self.repo.get(node_id)
-        if not node:
-            return None
+        state_val = new_state if isinstance(new_state, NodeState) else NodeState(new_state)
+        transitions = {
+            state.value: {candidate.value for candidate in allowed}
+            for state, allowed in VALID_TRANSITIONS.items()
+        }
+        if hasattr(self.repo, "transition_state"):
+            transition = self.repo.transition_state(
+                node_id, state_val.value, transitions, admin_override
+            )
+            if transition is None:
+                return None
+            node, current_state_str = transition
+        else:
+            # Preserve the in-memory repository adapter used by isolated tests.
+            node = self.repo.get(node_id)
+            if not node:
+                return None
+            current_state_str = node.get("node_state", NodeState.CONNECTED.value)
+            try:
+                current_state = NodeState(current_state_str)
+            except ValueError:
+                current_state = NodeState.CONNECTED
+            if state_val != current_state and state_val not in VALID_TRANSITIONS.get(current_state, []):
+                if not admin_override:
+                    raise ValueError(
+                        f"Invalid node state transition from '{current_state.value}' to '{state_val.value}'."
+                    )
+            node["node_state"] = state_val.value
+            node["status"] = state_val.value
+            node["updated_at"] = time.time()
+            if state_val in [NodeState.REVOKED, NodeState.QUARANTINED]:
+                node["health"] = "unhealthy"
+            if state_val in [NodeState.REVOKED, NodeState.QUARANTINED, NodeState.REJECTED]:
+                node["granted_capabilities"] = []
+            self.repo.save(node)
 
-        current_state_str = node.get("node_state", NodeState.CONNECTED.value)
-        try:
-            current_state = NodeState(current_state_str)
-        except ValueError:
-            current_state = NodeState.CONNECTED
-
-        if new_state != current_state and new_state not in VALID_TRANSITIONS.get(current_state, []):
-            if not admin_override:
-                raise ValueError(f"Invalid node state transition from '{current_state.value}' to '{new_state.value}'.")
-
-        node["node_state"] = new_state.value
-        node["status"] = new_state.value
-        node["updated_at"] = time.time()
-
-        if new_state in [NodeState.REVOKED, NodeState.QUARANTINED]:
-            node["health"] = "unhealthy"
-
-        self.repo.save(node)
-        event_bus.publish("cluster.node_state_changed", {
-            "node_id": node_id,
-            "old_state": current_state.value,
-            "new_state": new_state.value,
-            "reason": reason,
-            "admin_override": admin_override,
-            "actor": actor
-        }, source="node_registry")
+        event_bus.publish(
+            "cluster.node_state_changed",
+            {
+                "node_id": node_id,
+                "old_state": current_state_str,
+                "new_state": state_val.value,
+                "reason": reason,
+                "admin_override": admin_override,
+                "actor": actor,
+            },
+            source="node_registry",
+            persist=persist_event,
+        )
         return node
 
     def get_node(self, node_id: str) -> Optional[NodeInfo]:

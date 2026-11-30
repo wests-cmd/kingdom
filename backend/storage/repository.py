@@ -211,6 +211,41 @@ class KnightRepository:
             ))
             conn.commit()
 
+    def transition_state(self, node_id, new_state, valid_transitions, admin_override=False):
+        """Atomically transition a Knight without replaying a stale full-row snapshot."""
+        with self.db.get_connection() as conn:
+            conn.execute("BEGIN IMMEDIATE")
+            row = conn.execute("SELECT node_state FROM knights WHERE id=?", (node_id,)).fetchone()
+            if row is None:
+                conn.commit()
+                return None
+            stored_state = row["node_state"]
+            current_state = stored_state if stored_state in valid_transitions else "CONNECTED"
+            if (new_state != current_state
+                    and new_state not in valid_transitions.get(current_state, ())
+                    and not admin_override):
+                raise ValueError(
+                    f"Invalid node state transition from '{current_state}' to '{new_state}'."
+                )
+
+            assignments = ["node_state=?", "status=?", "updated_at=?"]
+            values = [new_state, new_state, time.time()]
+            if new_state in {"REVOKED", "QUARANTINED"}:
+                assignments.append("health='unhealthy'")
+            if new_state in {"REVOKED", "QUARANTINED", "REJECTED"}:
+                assignments.append("granted_capabilities_json='[]'")
+            updated = conn.execute(
+                f"UPDATE knights SET {', '.join(assignments)} "
+                "WHERE id=? AND node_state IS ?",
+                (*values, node_id, stored_state),
+            )
+            if updated.rowcount != 1:
+                conn.rollback()
+                return None
+            saved = conn.execute("SELECT * FROM knights WHERE id=?", (node_id,)).fetchone()
+            conn.commit()
+            return self._row_to_dict(saved), current_state
+
     def refresh_heartbeat(
         self, node_id, *, now, health, load_metrics=None,
         apprentice_inventory=None, native_analysis_return=None,

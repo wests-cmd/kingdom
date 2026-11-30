@@ -14,7 +14,7 @@ def client(tmp_path, monkeypatch):
         yield c
 
 def test_direct_open_by_default_and_owner_session(client):
-    assert client.post('/auth/local/status').json()=={'passcode_enabled':False}
+    assert client.post('/auth/local/status').json()=={'passcode_enabled':False,'passcode_saved':False}
     result=client.post('/auth/local/session',json={})
     assert result.status_code==200
     assert 'HttpOnly' in result.headers['set-cookie']
@@ -47,3 +47,29 @@ def test_passcode_required_and_rate_limited(client):
     for _ in range(5):
         assert client.post('/auth/local/session',json={'passcode':'incorrect'}).status_code==401
     assert client.post('/auth/local/session',json={'passcode':'chosen-code'}).status_code==429
+
+
+def test_save_is_not_activation_and_disable_retains_saved_passcode(client):
+    assert client.post('/auth/local/session',json={}).status_code==200
+    result=client.put('/auth/local/passcode/save',json={'new_passcode':'chosen-code'})
+    assert result.json()=={'passcode_enabled':False,'passcode_saved':True}
+    assert local_access.record() is None
+    client.post('/auth/local/lock')
+    assert client.post('/auth/local/session',json={}).status_code==200
+    assert client.put('/auth/local/passcode',json={'enabled':True,'current_passcode':'wrong'}).status_code==422
+    assert client.put('/auth/local/passcode',json={'enabled':True,'current_passcode':'chosen-code'}).json()=={'passcode_enabled':True,'passcode_saved':True}
+    client.post('/auth/local/lock')
+    assert client.post('/auth/local/session',json={}).status_code==401
+    assert client.post('/auth/local/session',json={'passcode':'chosen-code'}).status_code==200
+    assert client.put('/auth/local/passcode',json={'enabled':False,'current_passcode':'chosen-code'}).json()=={'passcode_enabled':False,'passcode_saved':True}
+    assert local_access.record() is None
+    client.post('/auth/local/lock')
+    assert client.post('/auth/local/session',json={}).status_code==200
+
+
+def test_saving_cannot_disable_active_lock_or_bypass_owner(client):
+    assert client.put('/auth/local/passcode/save',json={'new_passcode':'chosen-code'}).status_code==401
+    client.post('/auth/local/session',json={})
+    client.put('/auth/local/passcode',json={'enabled':True,'new_passcode':'chosen-code'})
+    assert client.put('/auth/local/passcode/save',json={'new_passcode':'replacement'}).status_code==409
+    assert client.post('/auth/local/status').json()['passcode_enabled'] is True

@@ -75,7 +75,7 @@ def _proof(proof: object, label: str, errors: list[str]) -> None:
             errors.append(f"{label}.observed_at must be ISO 8601")
 
 
-def validate(ledger: object) -> list[str]:
+def validate(ledger: object, *, require_public_ready: bool = False) -> list[str]:
     """Return all schema/consistency errors rather than raising or claiming proof."""
     errors: list[str] = []
     if not isinstance(ledger, dict):
@@ -86,6 +86,8 @@ def validate(ledger: object) -> list[str]:
     classification = ledger.get("release_classification")
     if classification not in RELEASE_CLASSES:
         errors.append(f"unknown release_classification: {classification!r}")
+    if require_public_ready and classification not in {"public-ready", "security-ready"}:
+        errors.append("stable publication requires public-ready or security-ready release classification")
     if not _string(ledger.get("description")):
         errors.append("description must be nonempty")
     items = ledger.get("items")
@@ -187,6 +189,8 @@ def validate(ledger: object) -> list[str]:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--file", type=Path, default=DEFAULT_LEDGER)
+    parser.add_argument("--require-public-ready", action="store_true",
+                        help="Fail unless the ledger permits public stable release promotion")
     args = parser.parse_args(argv)
     try:
         with args.file.open(encoding="utf-8") as stream:
@@ -194,7 +198,7 @@ def main(argv: list[str] | None = None) -> int:
     except (OSError, ValueError) as exc:
         print(f"COMPLETION LEDGER FAIL: {exc}", file=sys.stderr)
         return 1
-    errors = validate(ledger)
+    errors = validate(ledger, require_public_ready=args.require_public_ready)
     if errors:
         for error in errors:
             print(f"COMPLETION LEDGER FAIL: {error}", file=sys.stderr)

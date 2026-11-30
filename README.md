@@ -1,21 +1,45 @@
 # Kingdom
 
+Kingdom is a standalone, local-first AI command center and governed distributed runtime. Use your own models, tools and approved Knight computers without needing a browser for the native desktop application.
+
 ## Install Kingdom — no terminal needed
 
-**Choose your computer and click its installer.** This is the complete native desktop app; you do **not** need to clone the repository, install Python/Node/Docker, or choose **Code → Download ZIP**.
+**Stable — v1.2.11 (published November 26, 2026).** Choose your computer. These are the actual published installers, not source ZIPs or backend-only files.
 
-| Computer | Download Kingdom v1.2.9 (published) |
+| Computer | Stable download |
 | --- | --- |
-| Windows 64-bit (Intel/AMD) | **[Download Windows installer (.exe)](https://github.com/wests-cmd/kingdom/releases/download/v1.2.9/Kingdom-Setup-1.2.9.exe)** |
-| Intel Mac (not Apple Silicon) | **[Download macOS installer (.dmg)](https://github.com/wests-cmd/kingdom/releases/download/v1.2.9/Kingdom-1.2.9.dmg)** |
-| Linux 64-bit (Intel/AMD) | **[Download Linux AppImage](https://github.com/wests-cmd/kingdom/releases/download/v1.2.9/Kingdom-1.2.9.AppImage)** |
-| Debian/Ubuntu 64-bit | **[Download Debian package (.deb)](https://github.com/wests-cmd/kingdom/releases/download/v1.2.9/kingdom-desktop_1.2.9_amd64.deb)** |
+| Windows 64-bit (Intel/AMD) | **[Windows installer (.exe)](https://github.com/wests-cmd/kingdom/releases/download/v1.2.11/Kingdom-Setup-1.2.11.exe)** |
+| Intel Mac (not Apple Silicon) | **[macOS installer (.dmg)](https://github.com/wests-cmd/kingdom/releases/download/v1.2.11/Kingdom-1.2.11.dmg)** |
+| Linux 64-bit (Intel/AMD) | **[Linux AppImage](https://github.com/wests-cmd/kingdom/releases/download/v1.2.11/Kingdom-1.2.11.AppImage)** |
+| Debian/Ubuntu 64-bit (Intel/AMD) | **[Debian package (.deb)](https://github.com/wests-cmd/kingdom/releases/download/v1.2.11/kingdom-desktop_1.2.11_amd64.deb)** |
 
-**Source vs installed app:** Published v1.2.9 includes the Quick Kingdom assistant and instant shortcuts. The new [Command Center](docs/COMMAND_CENTER.md) is a v1.2.10 source candidate, not included in the published v1.2.9 installers. A source merge never changes an installed copy.
+[Latest stable release](https://github.com/wests-cmd/kingdom/releases/latest) · [SHA256SUMS](https://github.com/wests-cmd/kingdom/releases/download/v1.2.11/SHA256SUMS) · [Release manifest](https://github.com/wests-cmd/kingdom/releases/download/v1.2.11/release-manifest.json)
 
-**After downloading:** open the package, follow your operating system's normal install steps, then launch **Kingdom**. Follow guided setup, choose a profile, select **Runtime → Start Runtime**, and try **Tasks → Analyze text**. That first built-in task does not need an external AI model. Check its status and result.
+Install and launch Kingdom. On its own computer the opening passcode is optional, off by default; no owner code needs to be created for ordinary local use. Start Runtime and try built-in text analysis without an external model. For remote computers or phones, use authorized device pairing. Windows and Intel macOS installers are unsigned, and the Mac package is not notarized; do not bypass operating-system security warnings. No published Apple Silicon, Android APK or iOS IPA is currently supplied.
 
-These Windows/macOS packages are **unsigned**, and macOS is **not notarized**. Respect your operating system's security warnings; do not turn off security protections to force installation. Apple Silicon, Android APK and iOS IPA release packages are not supplied. [See all current release assets](https://github.com/wests-cmd/kingdom/releases/latest) and [troubleshooting steps](docs/GETTING_STARTED_VIDEO.md).
+## Try the next Kingdom — v1.3.0 development preview
+
+The next runtime is a **development preview**, not the stable release. Draft [PR #200](https://github.com/wests-cmd/kingdom/pull/200) is still under review; the published stable remains **v1.2.11**. The links below are temporary, opt-in CI artifacts—not a GitHub Release, not a durable preview channel, and not discoverable by the stable updater.
+
+**Exact source and CI evidence**
+
+- PR head: `1461a24264eff1a96078112f1320f2d252bc71a3`.
+- Commit recorded in all three platform manifests: `7532e53d21573b8a8abe03ff9e532734f3ebe845` (the GitHub merge-build commit containing that PR head and the then-current `main`).
+- [Backend/frontend CI](https://github.com/wests-cmd/kingdom/actions/runs/46473457533), [documentation navigation](https://github.com/wests-cmd/kingdom/actions/runs/46473457764), [mobile companion](https://github.com/wests-cmd/kingdom/actions/runs/46473457722), and [native installer verification](https://github.com/wests-cmd/kingdom/actions/runs/46473458146) all passed for that source.
+- The ZIP archives and every file listed in their platform manifest were SHA-256 checked. Each archive contains its `*-manifest.json`; the installer hashes below are taken from those manifests.
+- **Artifact retention ends December 30, 2026 (UTC).** Recheck the run and artifact page before downloading; expired CI artifacts cannot be recovered from these links.
+
+| Computer | Temporary CI artifact | Installer(s) and SHA-256 | ZIP SHA-256 | Manifest |
+| --- | --- | --- | --- | --- |
+| Windows 64-bit x86_64 | [Download ZIP](https://github.com/wests-cmd/kingdom/actions/runs/46473458146/artifacts/15404943091) | `Kingdom-Setup-1.3.0.exe` — `31ecc956eb917eff2ac91b64054abf0763ddab14f1016cc049032a1e6e3ed568` | `3fa51e618d0c6306df299d5a4509b6dd207c5f1b0cb4bfbf9b84c8cdd39f6b67` | `windows-manifest.json` |
+| Intel macOS x86_64 | [Download ZIP](https://github.com/wests-cmd/kingdom/actions/runs/46473458146/artifacts/15406795961) | `Kingdom-1.3.0.dmg` — `85254367115f2f8e51c49aba4e2026d45f5ea879d6467b15b9547bf5fcd4603a` | `34be6a8ae210b0ae2b0a9bc09f140b2a4dc0fecb332a1c1f254064f89e869a6a` | `macos-manifest.json` |
+| Linux 64-bit x86_64 | [Download ZIP](https://github.com/wests-cmd/kingdom/actions/runs/46473458146/artifacts/15404758262) | `Kingdom-1.3.0.AppImage` — `2aa7f9cf0fdfac31c302977653eb563b8bc6742e1e4cceba091b555edc04c09c`; `kingdom-desktop_1.3.0_amd64.deb` — `435c4f643fa3bd4afa8ae0723d050e22493136b91b33c8968512c5b44aef3732` | `f6a02660dd1769746608ba5875d09be5851a106d565f2642502b8d694a3703a5` | `linux-manifest.json` |
+
+After downloading, verify the ZIP hash, extract the matching installer, then verify its file hash against the table and included platform manifest. Do not run the backend-only executable as the desktop installer. Windows and macOS installers are unsigned; the Intel Mac package is not notarized. No Apple Silicon, Android APK or iOS IPA is supplied.
+
+The native workflow built and exercised installers on GitHub-hosted x86_64 runners. It recorded the dashboard, optional passcode default/settings and update UI, but this is **not** a physical install on Laptop 1, Laptop 2 or DT1, not multi-computer acceptance, not real small/medium/large model qualification, and not installed-security certification. Use a disposable test environment or a separate backed-up installation; do not overwrite a working stable installation.
+
+The stable updater is verified to read only GitHub's `/releases/latest` endpoint and reject draft/prerelease releases; it cannot install these temporary CI artifacts. A separately identified, durable opt-in preview channel has **not** been published. Promotion requires exact-source regression, comparative improvement, real small/medium/large model evidence, installed and security acceptance; v1.2.11 and its existing assets remain the rollback baseline. See [release process](docs/RELEASE_PROCESS.md) and [current native build history](https://github.com/wests-cmd/kingdom/actions/workflows/release.yml).
 
 ## Watch: Download and use Kingdom (beginner video)
 
@@ -33,11 +57,9 @@ plan → place → execute → verify → remember → adapt. A connected comput
 AI answer is not proof that a task completed.
 
 **Current stable native downloads:** [Latest published Kingdom release](https://github.com/wests-cmd/kingdom/releases/latest).
-The pinned installer links above point to v1.2.9; if a newer release is shown
-above, use its assets and matching SHA-256 checksums. Source branches and
-installed applications can differ.
+The installer links above were verified against published v1.2.11 assets. Source branches, preview artifacts and installed applications are distinct.
 
-**Security status:** v1.2.9 includes the prior compromise gate and final Docker-image dependency audit. These checks do not establish physical
+**Security status:** Published v1.2.11 is the stable download baseline. Source and packaging checks do not certify all installed security gates. These checks do not establish physical
 multi-computer security acceptance or OS signing. See [open security acceptance](https://github.com/wests-cmd/kingdom/issues/172).
 
 <img src="frontend/public/branding/kingdom-icon.png" alt="Kingdom crowned K" width="72">
@@ -46,7 +68,7 @@ multi-computer security acceptance or OS signing. See [open security acceptance]
 
 The **four matching, one-click downloads are at the top of this README**. Open the selected package; native releases include the backend runtime. Do not download the source ZIP or a backend-only executable when you want the desktop app.
 
-For integrity checks, use the [v1.2.9 SHA256SUMS](https://github.com/wests-cmd/kingdom/releases/download/v1.2.9/SHA256SUMS) and [release manifest](https://github.com/wests-cmd/kingdom/releases/download/v1.2.9/release-manifest.json). The macOS package targets **Intel**; Windows/macOS are unsigned, and the Mac package is not notarized. These packages are not ARM64 or mobile releases. If app-control blocks the install, do not bypass protections: see [beginner troubleshooting](docs/GETTING_STARTED_VIDEO.md) or [report a problem](https://github.com/wests-cmd/kingdom/issues).
+For integrity checks, use the [v1.2.11 SHA256SUMS](https://github.com/wests-cmd/kingdom/releases/download/v1.2.11/SHA256SUMS) and [release manifest](https://github.com/wests-cmd/kingdom/releases/download/v1.2.11/release-manifest.json). The macOS package targets **Intel**; Windows/macOS are unsigned, and the Mac package is not notarized. These packages are not ARM64 or mobile releases. If app-control blocks the install, do not bypass protections: see [beginner troubleshooting](docs/GETTING_STARTED_VIDEO.md) or [report a problem](https://github.com/wests-cmd/kingdom/issues).
 
 You can test built-in text analysis without a model. For model-generated answers, configure and test a supported provider under **Routing**. An optional local opening passcode starts disabled; pairing and owner access require separate authorization. [Mission guide](docs/MISSION_WORKSPACE.md).
 

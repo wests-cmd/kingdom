@@ -47,14 +47,14 @@ class CapabilityAuthorizer:
 
     @staticmethod
     def revoke_node(node_id: str, reason: str = "Admin revocation") -> Optional[Dict[str, Any]]:
-        node = node_registry.get_node(node_id)
-        if not node:
+        # State and grants are cleared in one SQLite transaction. Dispatch the
+        # state-change notification to live clients, then persist one durable
+        # revocation event rather than opening multiple event-store writes.
+        updated = node_registry.update_node_state(
+            node_id, NodeState.REVOKED, reason=reason, persist_event=False
+        )
+        if not updated:
             return None
-
-        node.granted_capabilities = []
-        node_registry.repo.save(node.to_dict())
-        updated = node_registry.update_node_state(node_id, NodeState.REVOKED, reason=reason)
-
         event_bus.publish("cluster.node_revoked", {
             "node_id": node_id,
             "reason": reason

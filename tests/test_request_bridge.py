@@ -47,6 +47,99 @@ def test_failed_request_diagnostic_excludes_exception_secrets(tmp_path,failure):
     assert 'private-provider-key' not in str(failed)
 
 
+@pytest.mark.parametrize('kind,status,code,phrase', [
+    ('ReadTimeout', None, 'model_timeout', 'timed out'),
+    ('ConnectTimeout', None, 'model_timeout', 'timed out'),
+    ('ConnectError', None, 'model_transport_error', 'connection'),
+    ('RemoteProtocolError', None, 'model_transport_error', 'connection'),
+    ('HTTPStatusError', 401, 'model_access_rejected', 'credentials'),
+    ('HTTPStatusError', 403, 'model_access_rejected', 'credentials'),
+    ('HTTPStatusError', 402, 'model_quota_exhausted', 'quota'),
+    ('HTTPStatusError', 408, 'model_timeout', 'timed out'),
+    ('HTTPStatusError', 429, 'model_rate_limited', 'rate limit'),
+    ('HTTPStatusError', 500, 'model_service_unavailable', 'unavailable'),
+    ('HTTPStatusError', 502, 'model_service_unavailable', 'unavailable'),
+    ('HTTPStatusError', 503, 'model_service_unavailable', 'unavailable'),
+    ('HTTPStatusError', 504, 'model_timeout', 'timed out'),
+    ('HTTPStatusError', 422, 'model_request_rejected', 'rejected'),
+])
+def test_provider_failure_diagnostic_survives_restart_without_leaking_or_replaying(
+        tmp_path, kind, status, code, phrase):
+    import httpx
+    service, models, agents = setup(tmp_path)
+    _chat_profiles(service)
+    request = httpx.Request('POST', 'https://private-provider.invalid/chat?token=private-provider-key',
+                            headers={'Authorization': 'Bearer private-provider-key'})
+    options = {'request': request}
+    if status:
+        options['response'] = httpx.Response(status, request=request, text='private-provider-body')
+    failure = getattr(httpx, kind)('private-provider-key', **options)
+
+    async def fail(*args):
+        models.calls += 1
+        raise failure
+
+    models.chat = fail
+    data = dict(body(), mode='quick', model_profile='primary', fallback_profile='fallback')
+    ident = service.create(data)['id']
+    with pytest.raises(type(failure)) as caught:
+        asyncio.run(service.run(ident))
+    assert caught.value is failure
+    restarted = RequestService(service.db, service.engine, models, agents)
+    failed = restarted.get(ident)
+    assert failed['status'] == 'failed'
+    assert failed['error_code'] == code
+    assert phrase in failed['error'].lower()
+    assert 'no automatic retry or model substitution' in failed['error'].lower()
+    assert not any(secret in str(failed) for secret in (
+        'private-provider-key', 'private-provider.invalid', 'private-provider-body'))
+    assert not failed['evidence']
+    assert asyncio.run(restarted.run(ident)) == failed
+    assert models.calls == 1 and agents.created == 0
+
+
+def test_real_provider_http_failure_persists_safe_diagnostic(tmp_path, monkeypatch):
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+    import threading
+    import httpx
+    from backend.models.profiles import ModelProfiles
+    from backend.models.service import ModelService
+
+    calls = []
+
+    class Handler(BaseHTTPRequestHandler):
+        def log_message(self, *_):
+            pass
+
+        def do_POST(self):
+            self.rfile.read(int(self.headers['Content-Length']))
+            calls.append(self.path)
+            self.send_response(503)
+            self.end_headers()
+            self.wfile.write(b'private-provider-body')
+
+    service, _, agents = setup(tmp_path)
+    monkeypatch.setattr('backend.storage.db.db', service.db)
+    instance = ThreadingHTTPServer(('127.0.0.1', 0), Handler)
+    thread = threading.Thread(target=instance.serve_forever, daemon=True)
+    thread.start()
+    try:
+        ModelProfiles(service.db).save('local-fixture', {
+            'provider': 'ollama', 'endpoint': f'http://127.0.0.1:{instance.server_port}',
+            'model': 'fixture', 'variant': 'standard'}, api_key='private-provider-key')
+        service.models = ModelService()
+        data = dict(body(), mode='quick', model_profile='local-fixture')
+        ident = service.create(data)['id']
+        with pytest.raises(httpx.HTTPStatusError):
+            asyncio.run(service.run(ident))
+        failed = RequestService(service.db, service.engine, service.models, agents).get(ident)
+        assert failed['status'] == 'failed' and failed['error_code'] == 'model_service_unavailable'
+        assert not any(secret in str(failed) for secret in ('private-provider-body', 'private-provider-key'))
+        assert calls == ['/api/chat'] and agents.created == 0
+    finally:
+        instance.shutdown(); instance.server_close(); thread.join()
+
+
 def test_desktop_request_uses_agent_and_preserves_owner_window(tmp_path):
     service, models, agents=setup(tmp_path)
     options=[]

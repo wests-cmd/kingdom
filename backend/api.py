@@ -4,6 +4,7 @@ from enum import Enum
 from typing import Any, Dict, List, Optional
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
 from backend.security.http_auth import owner_auth, require_owner
+from backend.runtime.direct_admission import AdmissionConflict, AdmissionKey, DirectAdmission
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field, ConfigDict
 
@@ -70,6 +71,7 @@ def establish_owner_session(request: Request, response: Response):
 class TaskRequest(BaseModel):
     prompt: str = Field(min_length=1, max_length=500_000)
     metadata: dict[str, Any] = Field(default_factory=dict)
+    idempotency_key: AdmissionKey | None = None
 
 class ModeRequest(BaseModel):
     mode: str
@@ -503,7 +505,7 @@ def set_mode(request: ModeRequest):
         raise HTTPException(status_code=422, detail=str(exc)) from exc
 
 @router.post("/tasks", status_code=status.HTTP_201_CREATED)
-def create_task(request: TaskRequest):
+def create_task(request: TaskRequest, principal=Depends(require_owner)):
     if any(key.startswith('_mission') or key == 'mission_id' for key in request.metadata):
         raise HTTPException(400, 'Mission control fields belong to the reviewed mission planner')
     if request.metadata.get("actor_id", "owner") != "owner" or request.metadata.get("actor", "owner") != "owner":
@@ -511,14 +513,26 @@ def create_task(request: TaskRequest):
     metadata = dict(request.metadata)
     if {'request_origin', 'conversation_request_id'} & metadata.keys():
         raise HTTPException(400, 'Internal request lineage cannot be supplied as task metadata')
+    metadata["actor_id"] = "owner"
+    metadata["actor"] = "owner"
+    admission = None
+    if request.idempotency_key is not None:
+        try:
+            admission = DirectAdmission.bind(principal.identity_id, "task",
+                                             request.idempotency_key, prompt=request.prompt, metadata=metadata)
+            retained = engine.tasks.retained_admission(admission)
+        except AdmissionConflict as exc:
+            raise HTTPException(409, str(exc)) from exc
+        except ValueError as exc:
+            raise HTTPException(400, "Task parameters must be valid JSON values") from exc
+        if retained is not None:
+            return retained
     if 'project_test' in metadata:
         from backend.runtime.project_tests import validate_metadata
         try:
             validate_metadata(metadata)
         except (ValueError, TypeError) as exc:
             raise HTTPException(400, str(exc)) from exc
-    metadata["actor_id"] = "owner"
-    metadata["actor"] = "owner"
     attachments = metadata.get('attachment_ids', [])
     if not isinstance(attachments, list) or len(attachments) > 20 or not all(isinstance(item, str) for item in attachments):
         raise HTTPException(400, 'Use at most 20 valid attachment identifiers')
@@ -528,7 +542,11 @@ def create_task(request: TaskRequest):
             for ident in attachments: AttachmentStore(db).get(ident)
         except (KeyError, ValueError) as error: raise HTTPException(400, 'Attachment not found') from error
     try:
+        if admission is not None:
+            return engine.submit_task(request.prompt, metadata, admission=admission)
         return engine.submit_task(request.prompt, metadata)
+    except AdmissionConflict as exc:
+        raise HTTPException(409, str(exc)) from exc
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 

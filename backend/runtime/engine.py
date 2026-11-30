@@ -9,6 +9,7 @@ from backend.events.event_bus import EventBus
 from backend.intelligence.ai_map import AIMap
 from backend.memory.service import MemoryService
 from backend.models.service import ModelService
+from backend.runtime.direct_admission import DirectAdmission
 from backend.runtime.modes import MODES
 from backend.runtime.policy import ExecutionPolicy
 from backend.runtime.scheduler import Scheduler
@@ -234,7 +235,8 @@ class RuntimeEngine:
     def get_task(self, task_id: str) -> dict[str, Any] | None:
         return self.tasks.get(task_id)
 
-    def submit_task(self, prompt: str, metadata: dict[str, Any] | None = None) -> dict[str, Any]:
+    def submit_task(self, prompt: str, metadata: dict[str, Any] | None = None, *,
+                    admission: DirectAdmission | None = None) -> dict[str, Any]:
         meta = metadata or {}
         from backend.runtime.computer_tools import TOOL_CAPABILITIES
         from backend.runtime.bounded_function_tests import TOOL as FUNCTION_TOOL
@@ -280,8 +282,11 @@ class RuntimeEngine:
             )
             raise ValueError(f"Task rejected by security firewall: {exc}") from exc
 
-        task = self.tasks.create(prompt, meta)
-        if task["status"].lower() == "queued":
+        if admission is None:
+            task, publish_queued = self.tasks.create(prompt, meta), True
+        else:
+            task, publish_queued = self.tasks.admit_direct(prompt, meta, admission)
+        if publish_queued and task["status"].lower() == "queued":
             self.events.publish("task.queued", task)
         return task
 
