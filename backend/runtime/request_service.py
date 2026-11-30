@@ -511,10 +511,33 @@ class RequestService:
             error_class = next(cls.__name__ for cls in type(error).__mro__
                                if cls.__module__ == 'builtins' and issubclass(cls, Exception))
             from backend.runtime.agent_activity import AgentRejection
+            import httpx
             diagnostic = (str(error) if isinstance(error, AgentRejection)
                           else 'Request timed out.' if isinstance(error, TimeoutError)
                           else f'Request failed ({error_class}).')
             details = {'error_code': error.code} if isinstance(error, AgentRejection) else {}
+            code = None
+            if isinstance(error, httpx.TimeoutException):
+                code = 'model_timeout'
+            elif isinstance(error, httpx.TransportError):
+                code = 'model_transport_error'
+            elif isinstance(error, httpx.HTTPStatusError):
+                code = {401:'model_access_rejected', 403:'model_access_rejected',
+                        402:'model_quota_exhausted', 408:'model_timeout', 429:'model_rate_limited',
+                        500:'model_service_unavailable', 502:'model_service_unavailable',
+                        503:'model_service_unavailable', 504:'model_timeout'}.get(
+                            error.response.status_code, 'model_request_rejected')
+            if code:
+                diagnostic = {
+                    'model_timeout': 'The model connection timed out. Check its availability and configured timeout before another attempt.',
+                    'model_transport_error': 'The model connection failed. Check the configured server and network before another attempt.',
+                    'model_access_rejected': 'The model provider rejected access. Review the configured credentials and permissions.',
+                    'model_quota_exhausted': 'The model provider reported unavailable quota. Review the existing provider allowance.',
+                    'model_rate_limited': 'The model provider reported a rate limit. Wait for its allowance to recover before another attempt.',
+                    'model_service_unavailable': 'The model provider is unavailable. Check its service health before another attempt.',
+                    'model_request_rejected': 'The model provider rejected the request. Review its supported model and request settings.',
+                }[code] + ' No automatic retry or model substitution was started for this failure.'
+                details = {'error_code': code}
             await asyncio.to_thread(self.record_request_failure, ident,
                                     {'error_class':error_class,'error':diagnostic, **details})
             raise
