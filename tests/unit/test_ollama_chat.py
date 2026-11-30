@@ -1,9 +1,46 @@
 import json
 import pytest
-from backend.models.ollama_chat import request_body, response_payload
+from backend.models.ollama_chat import request_body, response_payload, NativeChatProtocolError
 
 
 PROFILE = {'model': 'configured', 'num_ctx': 4096, 'ollama_think': False}
+
+
+@pytest.mark.parametrize('call', [None, 17, [], {'function': None}, {'function': []}])
+def test_malformed_provider_calls_fail_with_safe_protocol_diagnostic(call):
+    payload = response()
+    payload['message']['tool_calls'] = [call]
+    with pytest.raises(NativeChatProtocolError, match='invalid'):
+        response_payload(PROFILE, payload, request())
+
+
+@pytest.mark.parametrize('value', [float('nan'), float('inf'), float('-inf')])
+def test_nonfinite_provider_arguments_cannot_become_executable_json(value):
+    payload = response()
+    payload['message']['tool_calls'][0]['function']['arguments'] = {'nested': [value]}
+    with pytest.raises(NativeChatProtocolError, match='invalid'):
+        response_payload(PROFILE, payload, request())
+
+
+def test_deeply_nested_provider_arguments_fail_with_safe_protocol_diagnostic():
+    payload = response()
+    nested = {}
+    current = nested
+    for _ in range(2000):
+        child = {}
+        current['next'] = child
+        current = child
+    payload['message']['tool_calls'][0]['function']['arguments'] = nested
+    with pytest.raises(NativeChatProtocolError, match='invalid'):
+        response_payload(PROFILE, payload, request())
+
+
+@pytest.mark.parametrize('value', [False, 0, '', {}])
+def test_falsey_non_list_calls_are_not_silently_treated_as_empty(value):
+    payload = response()
+    payload['message']['tool_calls'] = value
+    with pytest.raises(NativeChatProtocolError, match='invalid'):
+        response_payload(PROFILE, payload, request())
 
 
 def test_structured_output_schema_is_transported_without_granting_tools():
