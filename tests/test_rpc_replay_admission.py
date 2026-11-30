@@ -79,3 +79,19 @@ def test_concurrent_duplicate_rpc_id_is_accepted_exactly_once(tmp_path, monkeypa
 
     assert sum(result["valid"] is True for result in results) == 1
     assert sum(result["valid"] is False for result in results) == 1
+
+
+def test_unavailable_replay_ledger_fails_closed_without_claiming_replay(tmp_path, monkeypatch):
+    database, identity = rpc_environment(tmp_path, monkeypatch)
+    message = signed_heartbeat(identity, "ledger-unavailable-message")
+
+    def unavailable_connection():
+        raise OSError("database unavailable")
+
+    monkeypatch.setattr(database, "get_connection", unavailable_connection)
+    result = verify(message, identity)
+
+    assert result["valid"] is False
+    assert "ledger" in result["error"].lower()
+    assert "unavailable" in result["error"].lower()
+    assert "replay attack" not in result["error"].lower()
