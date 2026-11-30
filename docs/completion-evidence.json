@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "as_of": "2026-11-29",
+  "as_of": "2026-11-30",
   "release_classification": "source-candidate",
   "description": "Open source-level workstreams and independent installed security gates. No row is certified solely by source tests.",
   "items": [
@@ -168,7 +168,16 @@
       "dependencies": [
         "SEC-08"
       ],
-      "evidence": []
+      "evidence": [],
+      "source_checkpoint": {
+        "source_sha": "7532e53d21573b8a8abe03ff9e532734f3ebe845",
+        "platform": "GitHub-hosted Windows x86_64, Intel macOS x86_64, and Linux x86_64 native release runners",
+        "command": "Backend/frontend CI 46473457533; documentation 46473457764; mobile 46473457722; native release 46473458146; downloaded all three ZIP artifacts and checked archive SHA-256 plus every platform-manifest file size/hash.",
+        "expected": "Build one exact-source v1.3.0 candidate for each supported x86_64 desktop platform, run native installer/dashboard smoke, and retain verifiable platform manifests without publishing or changing stable assets.",
+        "actual": "All four exact PR-head workflows passed at head 1461a24264eff1a96078112f1320f2d252bc71a3. Each archive manifest records merge-build commit 7532e53d21573b8a8abe03ff9e532734f3ebe845. All three ZIP hashes matched GitHub artifact metadata and every listed file matched its manifest size and SHA-256. Windows installer, Intel macOS DMG, Linux AppImage and Debian package are present. Artifacts expire 2026-12-30 UTC. README preview links were added in documentation-only commit 1976548316cd232b599486e5ef785497193a7909; no exact-head docs workflow for that README commit is visible yet.",
+        "remaining": "No physical installed-machine upgrade/rollback was run. Hosted-runner smoke does not satisfy physical Laptop 1/Laptop 2/DT1 or multi-computer acceptance, small/medium/large model evidence, installed-security gates, or a durable isolated opt-in preview channel. Keep v1.2.11 assets and updater unchanged; recheck artifact expiry before download.",
+        "rollback": "No release, tag, stable installer or installed data was changed. The temporary artifacts expire automatically. Remove the preview links with a normal reviewed documentation revert if needed; v1.2.11 remains the stable rollback baseline."
+      }
     },
     {
       "id": "DOC-01",
@@ -205,7 +214,16 @@
       "dependencies": [
         "DB-01"
       ],
-      "evidence": []
+      "evidence": [],
+      "source_checkpoint": {
+        "source_sha": "9c4fbbd3e6fecda8f9d936e818fb7f07c3c80dc1",
+        "platform": "Windows x86_64 GitHub-hosted native release runner, Python 3.12.10",
+        "command": "Verified native release run 46453071779, Windows job 141968648546; failure diagnostics artifact 15393849683.",
+        "expected": "The real multi-process Commander/Knight lifecycle, task execution, restart and revocation complete without a network/API timeout.",
+        "actual": "FAILED on the Windows runner. The retained stack shows the Commander event loop blocked in mesh_api.sync_mesh -> MeshMembership.config -> db.get_connection while the revoke request and stale-heartbeat worker were also waiting on SQLite. This identifies synchronous SQLite work on an async network-refresh path; it does not establish a TLS, firewall or physical-network failure.",
+        "remaining": "Focused candidate PR #216 at commit 48b0feb5a3b1427aa5ad2ddbe550d8ac541a4e1b moves membership/config/peer lookups off the event loop and adds two blocking-read responsiveness tests. Exact-head CI has not yet appeared. Re-run full native Windows process tests and then perform authorized physical multi-computer reconnect/revocation tests; do not mark this gate verified from fake timers or hosted CI alone.",
+        "rollback": "No database schema or data migration. Revert the focused async-storage candidate if regression appears; no stable release or installed device was modified."
+      }
     },
     {
       "id": "UX-01",
