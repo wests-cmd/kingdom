@@ -271,7 +271,17 @@ def process_evidence(task, target, recipe):
     """
     answer = {'status': safe_status(task), 'task_id': target,
               'process_evidence': 'not_terminal'}
-    if answer['status'].lower() != 'completed':
+    state = answer['status'].lower()
+    if state in {'failed', 'cancelled', 'canceled', 'denied'}:
+        answer['process_evidence'] = 'terminal_without_success'
+        return answer
+    if state == 'waiting_approval':
+        answer['process_evidence'] = 'approval_required'
+        return answer
+    if state != 'completed':
+        answer['process_evidence'] = ('not_terminal' if state in
+            {'queued', 'pending', 'running', 'assigned', 'planning', 'executing'}
+            else 'unknown_state')
         return answer
     answer['process_evidence'] = 'missing_or_mismatched'
     expected = recipe['task']
