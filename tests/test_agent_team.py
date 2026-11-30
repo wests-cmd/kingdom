@@ -1,4 +1,5 @@
 import json
+import subprocess
 from types import SimpleNamespace
 
 import pytest
@@ -57,7 +58,16 @@ class FakeEngine:
 
 
 def service(tmp_path, monkeypatch):
-    monkeypatch.setenv("KINGDOM_WORKSPACE", str(tmp_path / "workspace"))
+    workspace = tmp_path / "workspace"
+    project = workspace / "projects" / "demo"
+    project.mkdir(parents=True)
+    subprocess.run(["git", "init"], cwd=project, check=True, capture_output=True, text=True)
+    subprocess.run(
+        ["git", "-c", "user.name=Kingdom Tests", "-c", "user.email=kingdom-tests@example.invalid",
+         "commit", "--allow-empty", "-m", "test baseline"],
+        cwd=project, check=True, capture_output=True, text=True,
+    )
+    monkeypatch.setenv("KINGDOM_WORKSPACE", str(workspace))
     engine = FakeEngine()
     harness = FakeHarness(engine)
     from backend.storage.db import Database
@@ -296,3 +306,12 @@ def test_failed_task_with_partial_workspace_effects_requires_owner_review_on_sto
     stopped = team.cancel(run["id"])
     assert stopped["status"] == "needs_owner_review"
     assert "workspace effects" in stopped["last_error"].lower()
+
+
+
+def test_team_requires_an_existing_clean_git_repository_root(tmp_path, monkeypatch):
+    team, _, _ = service(tmp_path, monkeypatch)
+    dirty_file = tmp_path / "workspace" / "projects" / "demo" / "uncommitted.txt"
+    dirty_file.write_text("owner work must not be overwritten")
+    with pytest.raises(ValueError, match="clean Git working tree"):
+        create(team, key="dirty-workspace")

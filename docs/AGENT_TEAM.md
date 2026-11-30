@@ -13,8 +13,11 @@ runtime.
 3. Find the provider presets and save:
    - one Codex or Claude **workspace-write** profile for implementation;
    - the other provider's **read-only** profile for independent review.
-4. Use a dedicated project directory inside the Kingdom workspace. Keep the
-   repository's protected instructions and test fixtures under version control.
+4. Use an existing, initialized Git repository root inside the Kingdom workspace.
+   It must have an initial commit and a clean working tree. Use a dedicated clone
+   or Git worktree, not your primary working directory; Kingdom does not create
+   isolated Git worktrees automatically yet. The starting HEAD is recorded and
+   used as the independent review baseline.
 5. Start Runtime and grant the local Apprentice the existing **process.execute**
    capability. Each task still follows Kingdom's normal authorization and
    approval policy.

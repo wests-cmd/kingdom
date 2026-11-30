@@ -37,14 +37,14 @@ export default function AgentTeamPanel({profiles=[]}){
    <p>Save one workspace-write profile for one provider and a read-only profile for the other provider.</p>:
    <form onSubmit={create}>
     <label>Engineering objective<textarea required rows={4} maxLength={4000} value={objective} onChange={e=>setObjective(e.target.value)} placeholder="Describe the exact change, expected behavior, and acceptance criteria."/></label>
-    <label>Project folder<input required maxLength={300} value={cwd} onChange={e=>setCwd(e.target.value)}/></label>
+    <label>Project folder (existing clean Git repository root)<input required maxLength={300} value={cwd} onChange={e=>setCwd(e.target.value)} placeholder="projects/kingdom"/></label>
     <label>Implementation engineer<select value={selectedImplementer?.id||''} onChange={e=>setImplementerId(e.target.value)}>{implementers.map(p=><option key={p.id} value={p.id}>{p.name} · {p.kind}</option>)}</select></label>
     <label>Independent reviewer<select value={selectedReviewer?.id||''} onChange={e=>setReviewerId(e.target.value)}>{reviewers.map(p=><option key={p.id} value={p.id}>{p.name} · {p.kind}</option>)}</select></label>
     <label><input type="checkbox" required checked={usageConfirmed} onChange={e=>setUsageConfirmed(e.target.checked)}/>I confirm both CLI accounts will use existing included subscription/free-tier usage, not pay-as-you-go API keys. Kingdom will not purchase credits.</label>
     <label>Maximum implementation attempts<select value={maxAttempts} onChange={e=>setMaxAttempts(Number(e.target.value))}><option value={1}>1 attempt</option><option value={2}>2 attempts</option><option value={3}>3 attempts</option></select></label>
     <button disabled={busy||!objective.trim()||!selectedImplementer||!selectedReviewer||!usageConfirmed}>{busy?'Queueing…':'Start engineering team'}</button>
    </form>}
-  <p className="muted">Only one engineering team can be active at a time. Kingdom retains task identities and execution receipts. A reviewer PASS is not test acceptance: independent project tests and owner review are still required. This workflow cannot merge, publish, or deploy.</p>
+  <p className="muted">Only one engineering team can be active at a time. Kingdom records the starting Git commit and retains task identities and execution receipts. Use a dedicated clean clone or worktree, not your primary working directory. A reviewer PASS is not test acceptance: independent project tests and owner review are still required. This workflow cannot merge, publish, or deploy.</p>
   <h3>Team runs</h3>
   {runs.length===0?<p>No team runs yet.</p>:runs.map(run=><article className="record-detail" key={run.id}>
    <h4>{run.objective}</h4>
