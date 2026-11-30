@@ -49,10 +49,11 @@ class RPCSecureTransport:
         self.identity = node_identity
         self._processed_msg_ids: set = set()
 
-    def _record_processed_msg_id(self, msg_id: str, sender_id: str, timestamp: float):
+    def _record_processed_msg_id(self, msg_id: str, sender_id: str, timestamp: float) -> Optional[bool]:
         # The unique durable insert is the replay authority. A separate SELECT
         # before it adds a read/close cycle, permits races, and lets unauthenticated
         # message IDs probe the replay ledger before their signature is checked.
+        # False means a confirmed duplicate; None means durable admission failed.
         if msg_id in self._processed_msg_ids:
             return False
         try:
@@ -71,7 +72,7 @@ class RPCSecureTransport:
                 self._processed_msg_ids.clear()
             return True
         except Exception:
-            return False
+            return None
 
     def create_signed_message(self, target_id: str, msg_type: str, payload: Dict[str, Any]) -> Dict[str, Any]:
         msg = RPCMessage(sender_id=self.identity.node_id, target_id=target_id, msg_type=msg_type, payload=payload)
@@ -171,8 +172,11 @@ class RPCSecureTransport:
         # Persist replay admission only after the sender's identity and signature
         # have been verified. The insert's primary-key constraint arbitrates
         # concurrent duplicates across independent controller processes.
-        if not self._record_processed_msg_id(msg_id, sender_id, timestamp):
-            return {"valid": False, "error": "Duplicate message or unavailable durable replay ledger"}
+        replay_admitted = self._record_processed_msg_id(msg_id, sender_id, timestamp)
+        if replay_admitted is False:
+            return {"valid": False, "error": "Replay attack detected: duplicate message ID."}
+        if replay_admitted is None:
+            return {"valid": False, "error": "Durable replay ledger unavailable; RPC rejected."}
 
         return {
             "valid": True,
