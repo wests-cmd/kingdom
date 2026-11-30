@@ -75,6 +75,52 @@ class MailboxTests(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, 'requires Linux/POSIX'):
                 m.require_posix_runtime()
 
+
+    @unittest.skipUnless(__import__('os').name == 'posix', 'POSIX no-follow file checks')
+    def test_credentials_lock_and_journal_reject_symlink_fifo_hardlink_and_public_files(self):
+        import os
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            token = root / 'token'
+            token.write_text('x' * 48)
+            token.chmod(0o644)
+            with self.assertRaises(ValueError):
+                m.private_file(token)
+            token.chmod(0o600)
+            link = root / 'token-link'
+            link.symlink_to(token)
+            with self.assertRaises(OSError):
+                m.private_file(link)
+            fifo = root / 'token-fifo'
+            os.mkfifo(fifo, 0o600)
+            with self.assertRaises(ValueError):
+                m.private_file(fifo)
+            hard = root / 'token-hardlink'
+            os.link(token, hard)
+            with self.assertRaises(ValueError):
+                m.private_file(token)
+            hard.unlink()
+
+            lock_fifo = root / 'worker.lock'
+            os.mkfifo(lock_fifo, 0o600)
+            with self.assertRaises(ValueError):
+                with m.worker_lock(lock_fifo):
+                    self.fail('FIFO lock must never be acquired')
+            lock_fifo.unlink()
+
+            journal_link = root / 'journal.sqlite'
+            target = root / 'target.sqlite'
+            target.write_bytes(b'not a database')
+            journal_link.symlink_to(target)
+            with self.assertRaises(OSError):
+                m.Journal(journal_link)
+            journal_link.unlink()
+            journal = m.Journal(root / 'journal.sqlite')
+            journal.db.close()
+            info = (root / 'journal.sqlite').stat()
+            self.assertEqual(info.st_mode & 0o077, 0)
+            self.assertEqual(info.st_nlink, 1)
+
     def test_request_identity_revision_and_schema(self):
         p=m.validate_policy(policy())
         now=dt.datetime.now(dt.timezone.utc)

@@ -30,16 +30,32 @@ OPS = {'probe', 'dispatch', 'status', 'refresh'}
 
 def require_posix_runtime():
     """Fail closed before touching POSIX-only credential and lock primitives."""
-    if os.name != 'posix' or not hasattr(os, 'getuid') or not hasattr(os, 'O_NOFOLLOW'):
-        raise RuntimeError('The private mailbox relay requires Linux/POSIX ownership and no-follow file checks')
+    if (os.name != 'posix' or not hasattr(os, 'getuid') or not hasattr(os, 'O_NOFOLLOW')
+            or not hasattr(os, 'O_NONBLOCK') or not hasattr(os, 'O_CLOEXEC')):
+        raise RuntimeError('The private mailbox relay requires Linux/POSIX ownership and nonblocking no-follow file checks')
+
+
+def open_private_regular(path, flags, mode=0o600):
+    """Open a worker-owned regular file without following links or blocking on FIFOs."""
+    require_posix_runtime()
+    fd = os.open(path, flags | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC, mode)
+    try:
+        info = os.fstat(fd)
+        if (not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid()
+                or info.st_mode & 0o077 or info.st_nlink != 1):
+            raise ValueError('private state and credential files must be single-link regular files owned by worker with mode 0600')
+        return fd
+    except Exception:
+        os.close(fd)
+        raise
 
 
 @contextmanager
 def worker_lock(path):
-    """Acquire the single-worker POSIX lock; import fcntl only at runtime."""
-    require_posix_runtime()
+    """Acquire the single-worker POSIX lock without following or blocking on unsafe paths."""
     import fcntl
-    with Path(path).open('a') as lock:
+    fd = open_private_regular(path, os.O_RDWR | os.O_CREAT)
+    with os.fdopen(fd, 'r+b') as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         yield lock
 
@@ -64,12 +80,8 @@ def digest(value):
 
 
 def private_file(path):
-    p = Path(path)
-    fd = os.open(p, os.O_RDONLY | os.O_NOFOLLOW)
+    fd = open_private_regular(Path(path), os.O_RDONLY)
     with os.fdopen(fd, 'rb') as f:
-        s = os.fstat(f.fileno())
-        if not stat.S_ISREG(s.st_mode) or s.st_uid != os.getuid() or s.st_mode & 0o077:
-            raise ValueError('configuration and token files must be owned by worker and mode 0600')
         raw = f.read(131073)
         if len(raw) > 131072:
             raise ValueError('local file exceeds limit')
@@ -201,6 +213,10 @@ def hardware(lab):
 
 class Journal:
     def __init__(self,path):
+        # Reject symlinks, FIFOs, hard links and public files before SQLite opens
+        # the path. The containing state directory is separately owner-checked.
+        fd = open_private_regular(path, os.O_RDWR | os.O_CREAT)
+        os.close(fd)
         self.db=sqlite3.connect(path)
         self.db.execute('PRAGMA synchronous=FULL')
         self.db.executescript('CREATE TABLE IF NOT EXISTS jobs(issue INTEGER PRIMARY KEY, nonce TEXT UNIQUE, digest TEXT NOT NULL, repo TEXT NOT NULL, recipe TEXT, state TEXT NOT NULL, receipt TEXT); CREATE TABLE IF NOT EXISTS active(repo TEXT NOT NULL, recipe TEXT NOT NULL, revision TEXT NOT NULL, target TEXT NOT NULL, PRIMARY KEY(repo,recipe));')
