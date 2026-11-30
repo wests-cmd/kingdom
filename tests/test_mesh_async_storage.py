@@ -208,6 +208,7 @@ def test_sync_mesh_offloads_synchronous_rpc_acceptance(monkeypatch):
 
     observed_threads = []
     authority = SimpleNamespace(
+        node_id='controller',
         node_state='CONNECTED',
         connection_metadata={'kingdom_endpoint': 'https://peer.example'},
     )
