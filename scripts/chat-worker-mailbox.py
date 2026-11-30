@@ -3,8 +3,8 @@
 Never execute GitHub-supplied commands, change approvals or return arbitrary logs.
 """
 import argparse
+from contextlib import contextmanager
 import datetime as dt
-import fcntl
 import hashlib
 import json
 import os
@@ -26,6 +26,22 @@ REV = re.compile(r'[0-9a-f]{40}')
 REPO = re.compile(r'[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+')
 NONCE = re.compile(r'[0-9a-f]{32}')
 OPS = {'probe', 'dispatch', 'status', 'refresh'}
+
+
+def require_posix_runtime():
+    """Fail closed before touching POSIX-only credential and lock primitives."""
+    if os.name != 'posix' or not hasattr(os, 'getuid') or not hasattr(os, 'O_NOFOLLOW'):
+        raise RuntimeError('The private mailbox relay requires Linux/POSIX ownership and no-follow file checks')
+
+
+@contextmanager
+def worker_lock(path):
+    """Acquire the single-worker POSIX lock; import fcntl only at runtime."""
+    require_posix_runtime()
+    import fcntl
+    with Path(path).open('a') as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        yield lock
 
 
 def strict_object(pairs):
@@ -421,6 +437,7 @@ def poll(github,lab,policy,journal):
 
 
 def main():
+    require_posix_runtime()
     p=argparse.ArgumentParser()
     p.add_argument('--policy',required=True)
     p.add_argument('--state-dir',required=True)
@@ -435,8 +452,7 @@ def main():
     st=root.lstat()
     if not stat.S_ISDIR(st.st_mode) or st.st_uid!=os.getuid() or st.st_mode&0o077:
         raise SystemExit('HOLD: state directory must be private and owned by worker')
-    with (root/'worker.lock').open('a') as lock:
-        fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
+    with worker_lock(root/'worker.lock'):
         journal=Journal(root/'jobs.sqlite')
         github=API('https://api.github.com',private_file(policy['github_token_file']).strip())
         lab=API('http://127.0.0.1:'+str(policy['kingdom_port']),private_file(policy['kingdom_token_file']).strip())
