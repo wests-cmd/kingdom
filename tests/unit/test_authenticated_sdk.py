@@ -3,14 +3,17 @@ import pytest
 from sdk.kingdom_sdk import KingdomSDK
 
 
-def test_sdk_uses_explicit_owner_auth_and_csrf_header(monkeypatch):
-    actual_client = httpx.Client
+def test_sdk_uses_explicit_owner_auth_and_csrf_header():
     requests = []
+
     def handler(request):
         requests.append(request)
         return httpx.Response(200, json={"running": False})
-    monkeypatch.setattr(httpx, "Client", lambda **kwargs: actual_client(**kwargs, transport=httpx.MockTransport(handler)))
-    sdk = KingdomSDK(owner_token="controlled-test-credential-not-a-real-owner")
+
+    sdk = KingdomSDK(
+        owner_token="controlled-test-credential-not-a-real-owner",
+        transport=httpx.MockTransport(handler),
+    )
     try:
         assert sdk.get_status() == {"running": False}
         assert requests[0].headers["Authorization"] == "Bearer controlled-test-credential-not-a-real-owner"
