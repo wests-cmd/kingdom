@@ -107,6 +107,25 @@ async def test_knowledge_ingest_and_search_use_direct_model_transport(tmp_path, 
 
 
 @pytest.mark.asyncio
+async def test_knowledge_rechecks_transport_policy_for_a_retained_profile(tmp_path):
+    profiles = ModelProfiles(Database(tmp_path / 'profiles.db'), tmp_path / 'vault')
+    knowledge = service(tmp_path, ProfileEmbeddingProvider(profiles))
+
+    with embedding_server() as (endpoint, calls):
+        profiles.save('embed', {'endpoint': endpoint, 'provider': 'ollama', 'model': 'fixture', 'variant': 'standard'})
+        with profiles.db.get_connection() as conn:
+            stored = json.loads(conn.execute('SELECT config_json FROM model_profiles WHERE id=?', ('embed',)).fetchone()[0])
+            stored['endpoint'] = endpoint + '?'
+            conn.execute('UPDATE model_profiles SET config_json=? WHERE id=?', (json.dumps(stored), 'embed'))
+
+        with pytest.raises(ValueError, match='model server URL'):
+            await knowledge.ingest('project', 'embed', 'source', 'Example document')
+
+    assert calls == []
+    assert knowledge.list_documents('project') == []
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize('update', [{'model': 'replacement'}, {'disabled': True}])
 async def test_knowledge_rejects_profile_changes_while_waiting_for_model_capacity(tmp_path, monkeypatch, update):
     profiles = ModelProfiles(Database(tmp_path / 'profiles.db'), tmp_path / 'vault')

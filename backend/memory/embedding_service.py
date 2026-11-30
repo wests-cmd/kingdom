@@ -13,7 +13,7 @@ import httpx
 
 from backend.events.event_bus import event_bus
 from backend.models.profile_fence import require_current_profile
-from backend.models.profiles import ModelProfiles, model_tls_context
+from backend.models.profiles import ModelProfiles, model_tls_context, validate_model_endpoint
 
 
 def validate_vector(value, dimension=None):
@@ -71,6 +71,7 @@ class ProfileEmbeddingProvider:
         async with capacity.acquire([candidate], server_profiles=configured) as selected:
             profile = self.profiles.get(selected['id'], credential=True)
             require_current_profile(selected, profile)
+            validate_model_endpoint(profile['endpoint'])
             headers = {'Authorization': 'Bearer ' + profile['api_key']} if profile['api_key'] else {}
             if profile['provider'] == 'ollama':
                 path = '/api/embed'
