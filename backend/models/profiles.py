@@ -5,7 +5,7 @@ from pathlib import Path
 import re
 import time
 import ssl
-from urllib.parse import urlsplit
+from urllib.parse import urlsplit, urlunsplit
 from cryptography.fernet import Fernet
 
 
@@ -30,6 +30,32 @@ def validate_model_endpoint(endpoint):
 def model_tls_context(config):
     certificate = config.get('ca_certificate', '')
     return ssl.create_default_context(cadata=certificate) if certificate else True
+
+def normalize_model_endpoint(endpoint):
+    """Validate an endpoint and remove HTTP localhost DNS from the trust boundary."""
+    parts = validate_model_endpoint(endpoint)
+    if parts.scheme == 'http' and parts.hostname == 'localhost':
+        authority = '127.0.0.1' + (f':{parts.port}' if parts.port is not None else '')
+        return urlunsplit((parts.scheme, authority, parts.path.rstrip('/'), '', ''))
+    return endpoint.rstrip('/')
+
+
+def validate_model_profile_transport(config):
+    """Recheck URL policy and private-CA material immediately before network use."""
+    if not isinstance(config, dict):
+        raise ValueError('Invalid model server configuration')
+    endpoint = normalize_model_endpoint(config.get('endpoint'))
+    certificate = config.get('ca_certificate', '')
+    if not isinstance(certificate, str) or len(certificate) > 32000:
+        raise ValueError('Invalid model server CA certificate')
+    if certificate:
+        if urlsplit(endpoint).scheme != 'https':
+            raise ValueError('A CA certificate requires an HTTPS endpoint')
+        try:
+            model_tls_context({**config, 'ca_certificate': certificate})
+        except (ssl.SSLError, ValueError) as error:
+            raise ValueError('Invalid model server CA certificate') from error
+    return endpoint
 
 
 class ModelProfiles:
@@ -57,15 +83,7 @@ class ModelProfiles:
         if config.get('hosting', 'auto') not in {'auto', 'local', 'cloud'}:
             raise ValueError('Choose local or cloud model hosting')
         if not re.fullmatch(r'[a-z][a-z0-9_-]{0,63}', ident): raise ValueError('Invalid model profile name')
-        parts = validate_model_endpoint(config['endpoint'])
-        certificate = config.get('ca_certificate', '')
-        if not isinstance(certificate, str) or len(certificate) > 32000:
-            raise ValueError('Invalid model server CA certificate')
-        if certificate:
-            if parts.scheme != 'https': raise ValueError('A CA certificate requires an HTTPS endpoint')
-            try: model_tls_context(config)
-            except (ssl.SSLError, ValueError) as error:
-                raise ValueError('Invalid model server CA certificate') from error
+        endpoint = validate_model_profile_transport(config)
         if len(config['model']) > 200 or not config['model'].strip(): raise ValueError('Supply the installed model identifier')
         if config['provider'] not in {'ollama', 'openai_compatible'}: raise ValueError('Unsupported model protocol')
         if config.get('ollama_think') is not None and type(config['ollama_think']) is not bool:
@@ -84,7 +102,7 @@ class ModelProfiles:
             value = config.get(field, default)
             if isinstance(value, bool) or not isinstance(value, int) or not minimum <= value <= maximum:
                 raise ValueError('Invalid ' + field)
-        config = {**config, 'id': ident, 'endpoint': config['endpoint'].rstrip('/'), 'updated_at': time.time()}
+        config = {**config, 'id': ident, 'endpoint': endpoint, 'updated_at': time.time()}
         secret = self.cipher.encrypt(api_key.encode()) if api_key else None
         with self.db.get_connection() as conn:
             previous = conn.execute('SELECT secret FROM model_profiles WHERE id=?', (ident,)).fetchone()
