@@ -158,6 +158,25 @@ class PrivatePolicyFileTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, 'mode-0600'):
                 enrollment.read_private(path)
 
+    def test_parent_directory_must_be_private(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            path = self._write_private(root / 'policy.json', json.dumps(base_policy()).encode())
+            root.chmod(0o755)
+            with self.assertRaisesRegex(ValueError, 'parent directories'):
+                enrollment.read_private(path)
+
+    def test_symlink_parent_directory_is_rejected(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            real_dir = root / 'private'
+            real_dir.mkdir(mode=0o700)
+            self._write_private(real_dir / 'policy.json', json.dumps(base_policy()).encode())
+            alias = root / 'alias'
+            alias.symlink_to(real_dir, target_is_directory=True)
+            with self.assertRaises(OSError):
+                enrollment.read_private(alias / 'policy.json')
+
     def test_symlink_policy_is_rejected(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
