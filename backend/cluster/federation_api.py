@@ -1,5 +1,6 @@
 """Owner-managed links between independent Kingdoms, with mutual pairing."""
 from backend.cluster.peer_endpoints import endpoint
+import asyncio
 import httpx
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field, ConfigDict
@@ -128,14 +129,15 @@ def check_inventory_receipt(proof, node_id, request_id):
 
 @router.post('/{node_id}/reconnect')
 async def reconnect(node_id:str):
-    node=node_registry.get_node(node_id)
+    node=await asyncio.to_thread(node_registry.get_node,node_id)
     if not node or (node.public_identity or {}).get('node_type')!='commander':raise HTTPException(404,'Paired Kingdom not found')
     if node.node_state not in {'APPROVED','CONNECTED','DISCONNECTED','RECONNECTING'}:raise HTTPException(409,'Peer is not approved for reconnection')
     try:
         address=endpoint((node.connection_metadata or {})['kingdom_endpoint'])
         local=KingdomIdentity.get_or_create()
         from backend.cluster.mesh_api import mesh_tls
-        async with httpx.AsyncClient(timeout=15,follow_redirects=False,trust_env=False,verify=mesh_tls()) as client:
+        tls=await asyncio.to_thread(mesh_tls)
+        async with httpx.AsyncClient(timeout=15,follow_redirects=False,trust_env=False,verify=tls) as client:
             response=await client.get(address+'/nodes/identity');response.raise_for_status()
             check_identity(response.json(),node.public_identity,local)
             from backend.cluster.apprentice_inventory import local_inventory
@@ -181,11 +183,12 @@ def configured_analysis_worker():
                     and 'compute' in engine.security.nodes.get_node_capabilities('coder')
                     and 'compute' in coder.zero_trust.nodes.get_node_capabilities('coder'))
         async def exchange(peer_id,message):
-            peer=node_registry.get_node(peer_id)
+            peer=await asyncio.to_thread(node_registry.get_node,peer_id)
             if not peer:raise ValueError('Peer is no longer approved')
             address=endpoint((peer.connection_metadata or {})['kingdom_endpoint'])
             from backend.cluster.mesh_api import mesh_tls
-            async with httpx.AsyncClient(timeout=8,follow_redirects=False,trust_env=False,verify=mesh_tls()) as client:
+            tls=await asyncio.to_thread(mesh_tls)
+            async with httpx.AsyncClient(timeout=8,follow_redirects=False,trust_env=False,verify=tls) as client:
                 response=await client.post(address+'/nodes/rpc',json=message)
                 response.raise_for_status();return response.json()
         _analysis_worker=PeerAnalysis(db,node_registry,KingdomIdentity.get_or_create(),permitted,exchange,event_bus.publish)
