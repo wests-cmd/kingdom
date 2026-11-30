@@ -6,6 +6,7 @@ export const RETRY_STORAGE_KEY = 'kingdom:pending-direct-submissions:v1'
 const MAX_PENDING_SUBMISSIONS = 64
 const INTENT_HASH = /^[a-f0-9]{64}$/
 const ADMISSION_KEY = /^[A-Za-z0-9_.:-]{1,100}$/
+const inFlightByStorage = new WeakMap()
 
 export async function hashSubmissionIntent(value, cryptoProvider = globalThis.crypto) {
   if (!cryptoProvider?.subtle?.digest || typeof TextEncoder === 'undefined') {
@@ -50,6 +51,15 @@ function writePending(storage, pending) {
   }
 }
 
+function inFlightFor(storage) {
+  let pending = inFlightByStorage.get(storage)
+  if (!pending) {
+    pending = new Map()
+    inFlightByStorage.set(storage, pending)
+  }
+  return pending
+}
+
 export function createRetryableSubmission({
   post,
   storage,
@@ -84,36 +94,49 @@ export function createRetryableSubmission({
       throw new Error('Task retry identity could not be created safely. No task was sent.')
     }
 
-    const pending = readPending(storage)
-    let submission = pending[fingerprint]
-    if (!submission) {
-      if (Object.keys(pending).length >= MAX_PENDING_SUBMISSIONS) {
-        throw new Error('Too many unresolved submissions. Inspect existing tasks before starting another.')
-      }
-      const key = randomUUID()
-      const createdAt = now()
-      if (typeof key !== 'string' || !ADMISSION_KEY.test(key) ||
-          !Number.isSafeInteger(createdAt) || createdAt <= 0) {
-        throw new Error('A valid direct task retry identity could not be created. No task was sent.')
-      }
-      submission = { key, createdAt }
-      pending[fingerprint] = submission
-      writePending(storage, pending)
-    }
+    const inFlight = inFlightFor(storage)
+    const existing = inFlight.get(fingerprint)
+    if (existing) return existing
 
-    // Keep the record on every ambiguous failure. A reload in this tab will
-    // retry with the same key, and the server returns the original durable task.
-    const response = await post(path, { ...body, idempotency_key: submission.key })
+    const operation = (async () => {
+      const pending = readPending(storage)
+      let submission = pending[fingerprint]
+      if (!submission) {
+        if (Object.keys(pending).length >= MAX_PENDING_SUBMISSIONS) {
+          throw new Error('Too many unresolved submissions. Inspect existing tasks before starting another.')
+        }
+        const key = randomUUID()
+        const createdAt = now()
+        if (typeof key !== 'string' || !ADMISSION_KEY.test(key) ||
+            !Number.isSafeInteger(createdAt) || createdAt <= 0) {
+          throw new Error('A valid direct task retry identity could not be created. No task was sent.')
+        }
+        submission = { key, createdAt }
+        pending[fingerprint] = submission
+        writePending(storage, pending)
+      }
 
-    // Once the server has returned the task receipt, the next deliberate
-    // submission of the same intent receives a fresh key.
-    delete pending[fingerprint]
+      // Keep the record on every ambiguous failure. A reload in this tab will
+      // retry with the same key, and the server returns the original durable task.
+      const response = await post(path, { ...body, idempotency_key: submission.key })
+
+      // Once the server has returned the task receipt, the next deliberate
+      // submission of the same intent receives a fresh key.
+      delete pending[fingerprint]
+      try {
+        writePending(storage, pending)
+      } catch {
+        // The accepted response is authoritative. A stale key only causes a
+        // safe retained-task replay; it cannot create a second execution.
+      }
+      return response
+    })()
+
+    inFlight.set(fingerprint, operation)
     try {
-      writePending(storage, pending)
-    } catch {
-      // The accepted response is authoritative. A stale key only causes a
-      // safe retained-task replay; it cannot create a second execution.
+      return await operation
+    } finally {
+      if (inFlight.get(fingerprint) === operation) inFlight.delete(fingerprint)
     }
-    return response
   }
 }
