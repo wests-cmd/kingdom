@@ -19,6 +19,16 @@ mailbox = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(mailbox)
 
 MAX_PRIVATE_FILE = 131072
+EXISTING_PROBE_PROJECT = 'wests-cmd/R3cur-models'
+APPROVED_ADDITIONAL_PROJECTS = frozenset({
+    'wests-cmd/kingdom',
+    'wests-cmd/Centipede-os',
+    'wests-cmd/autonomous-workshop',
+    'wests-cmd/discord-bot',
+    'wests-cmd/SentinelTrade',
+    'wests-cmd/AI-Run-Business',
+})
+APPROVED_PROJECTS = APPROVED_ADDITIONAL_PROJECTS | {EXISTING_PROBE_PROJECT}
 
 
 def require_posix():
@@ -57,8 +67,8 @@ def validate_manifest(value):
     if not isinstance(value, dict) or set(value) != {'projects'}:
         raise ValueError('Manifest must contain only a projects object')
     projects = value['projects']
-    if not isinstance(projects, dict) or not 1 <= len(projects) <= 64:
-        raise ValueError('Manifest must contain 1–64 reviewed project entries')
+    if not isinstance(projects, dict) or set(projects) != APPROVED_ADDITIONAL_PROJECTS:
+        raise ValueError('Manifest must contain exactly the six approved additional projects')
     return projects
 
 
@@ -66,17 +76,31 @@ def merge_projects(existing_policy, manifest):
     mailbox.validate_policy(existing_policy)
     projects = validate_manifest(manifest)
     candidate = json.loads(json.dumps(existing_policy))
+    existing_names = set(candidate['projects'])
+    if existing_names - APPROVED_PROJECTS:
+        raise ValueError('Existing policy contains a project outside the approved seven-project scope')
+    if EXISTING_PROBE_PROJECT not in existing_names:
+        raise ValueError('Existing R3cur probe enrollment must be preserved')
+    existing_probe = candidate['projects'][EXISTING_PROBE_PROJECT]
+    if existing_probe['checkout'] is not None or existing_probe['recipes'] != {}:
+        raise ValueError('Existing R3cur enrollment is not probe-only; separate owner review is required')
+
     added = []
     for repo, project in projects.items():
+        if (not isinstance(project, dict) or set(project) != {'revision', 'checkout', 'recipes'}
+                or project.get('checkout') is not None or project.get('recipes') != {}):
+            raise ValueError('New project enrollment must remain probe-only with checkout null and empty recipes')
         if repo in candidate['projects']:
             if candidate['projects'][repo] != project:
                 raise ValueError('Existing project enrollment is immutable; review a separate replacement operation')
             continue
         candidate['projects'][repo] = project
         added.append(repo)
+
+    if set(candidate['projects']) != APPROVED_PROJECTS:
+        raise ValueError('Enrollment must resolve to exactly the approved seven-project set')
     mailbox.validate_policy(candidate)
     return candidate, sorted(added)
-
 
 def write_policy_atomic(policy_path, policy_before, policy_identity,
                         manifest_path, manifest_before, manifest_identity, candidate):
