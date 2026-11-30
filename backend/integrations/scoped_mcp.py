@@ -15,7 +15,6 @@ from urllib.request import Request, build_opener, ProxyHandler, HTTPRedirectHand
 VERSION = "2025-11-25"
 MAX_BYTES = 65536
 IDENT = re.compile(r"[A-Za-z0-9_-]{1,128}")
-KEY = re.compile(r"[A-Za-z0-9_.:-]{1,80}")
 
 
 def connector_contract():
@@ -24,7 +23,7 @@ def connector_contract():
         "transport": "stdio",
         "protocol": VERSION,
         "read_tools": ["kingdom_status", "kingdom_task_status"],
-        "optional_task_tools": ["kingdom_request_workspace_list"],
+        "optional_task_tools": [],
         "client_connection": "unknown",
         "remote_http": False,
         "browser_control": False,
@@ -44,8 +43,6 @@ TOOLS = [
     tool("kingdom_status", "Read actual Kingdom runtime state; not host or browser control."),
     tool("kingdom_task_status", "Read status of an exact task without returning prompts, files or secrets.",
          {"task_id": {"type": "string", "pattern": "^[A-Za-z0-9_-]{1,128}$"}}, ["task_id"]),
-    tool("kingdom_request_workspace_list", "Request one local Kingdom workspace listing through the governed task queue. Admission is not execution.",
-         {"request_key": {"type": "string", "pattern": "^[A-Za-z0-9_.:-]{1,80}$"}}, ["request_key"], False),
 ]
 
 
@@ -62,11 +59,12 @@ class LocalAPI:
                 or parsed.query or parsed.fragment or parsed.port is None):
             raise ValueError("Explicit numeric loopback HTTP endpoint required")
         path = Path(token_file)
-        if path.is_symlink():
-            raise ValueError("Private regular token file required")
-        with path.open("rb") as handle:
+        if os.name != "posix" or not hasattr(os, "O_NOFOLLOW"):
+            raise ValueError("Connector requires verified POSIX token-file permissions; Windows enrollment is not enabled")
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC)
+        with os.fdopen(fd, "rb") as handle:
             info = os.fstat(handle.fileno())
-            if not stat.S_ISREG(info.st_mode) or (os.name != "nt" and (info.st_mode & 0o077 or info.st_uid != os.geteuid())):
+            if not stat.S_ISREG(info.st_mode) or (info.st_mode & 0o077 or info.st_uid != os.geteuid() or info.st_nlink != 1):
                 raise ValueError("Token file must belong to the launching user and be private")
             self._token = handle.read(513).decode().strip()
         if not 32 <= len(self._token) <= 512 or any(c.isspace() for c in self._token):
@@ -75,8 +73,7 @@ class LocalAPI:
         self.opener = build_opener(ProxyHandler({}), NoRedirect())
 
     def call(self, method, path, payload=None):
-        if not ((method == "GET" and (path == "/status" or re.fullmatch(r"/tasks/[A-Za-z0-9_-]{1,128}", path))) or
-                (method == "POST" and path == "/tasks")):
+        if not ((method == "GET" and (path == "/status" or re.fullmatch(r"/tasks/[A-Za-z0-9_-]{1,128}", path)))):
             raise ValueError("Endpoint not in connector contract")
         data = json.dumps(payload).encode() if payload is not None else None
         request = Request(self.base + path, data=data, method=method,
@@ -107,7 +104,9 @@ def task_summary(raw, expected=None):
 class Bridge:
     def __init__(self, api, allow_workspace_list=False):
         self.api = api
-        self.allow_workspace_list = allow_workspace_list
+        if allow_workspace_list:
+            raise ValueError("Mutation disabled until scoped client identity and independent owner approval are verified")
+        self.allow_workspace_list = False
         self.initialized = False
 
     def invoke(self, name, args):
@@ -122,15 +121,6 @@ class Bridge:
             ident = args["task_id"]
             if isinstance(ident, str) and IDENT.fullmatch(ident):
                 return task_summary(self.api.call("GET", "/tasks/" + ident), ident)
-        if name == "kingdom_request_workspace_list" and self.allow_workspace_list and set(args) == {"request_key"}:
-            key = args["request_key"]
-            if isinstance(key, str) and KEY.fullmatch(key):
-                raw = self.api.call("POST", "/tasks", {
-                    "prompt": "List the local Kingdom workspace root through the governed connector.",
-                    "metadata": {"tool": "workspace.list@1.0.0", "tool_parameters": {"path": "."}, "max_attempts": 1},
-                    "idempotency_key": "mcp.workspace-list." + key,
-                })
-                return task_summary(raw)
         raise ValueError("Unsupported tool or arguments")
 
     def handle(self, msg):
@@ -155,7 +145,7 @@ class Bridge:
         elif not self.initialized:
             return {**response, "error": {"code": -32002, "message": "Initialize first"}}
         elif method == "tools/list":
-            result = {"tools": TOOLS if self.allow_workspace_list else TOOLS[:2]}
+            result = {"tools": TOOLS[:2]}
         elif method == "tools/call":
             try:
                 output = self.invoke(params.get("name"), params.get("arguments", {}))

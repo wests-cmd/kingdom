@@ -30,16 +30,42 @@ class TestScopedMCP(unittest.TestCase):
         self.assertTrue(self.call("kingdom_request_workspace_list",{"request_key":"r1"})["isError"])
         self.assertTrue(self.call("computer.input",{"text":"unsafe"})["isError"])
         self.assertEqual(len(self.api.calls),3)
-    def test_opt_in_governed_admission(self):
-        self.bridge=Bridge(self.api,True)
+    def test_mutations_disabled_even_with_legacy_opt_in(self):
+        with self.assertRaises(ValueError):
+            Bridge(self.api,True)
         self.request("initialize")
-        self.assertTrue(self.call("kingdom_request_workspace_list",{"request_key":"r1","path":"/etc"})["isError"])
-        result=self.call("kingdom_request_workspace_list",{"request_key":"r1"})
-        self.assertFalse(result["isError"])
-        self.assertEqual(json.loads(result["content"][0]["text"])["status"],"queued")
-        self.assertEqual(self.api.calls,[("POST","/tasks",{"prompt":"List the local Kingdom workspace root through the governed connector.","metadata":{"tool":"workspace.list@1.0.0","tool_parameters":{"path":"."},"max_attempts":1},"idempotency_key":"mcp.workspace-list.r1"})])
+        for name in ("kingdom_request_workspace_list","computer.input","process.run","approve","record_memory"):
+            self.assertTrue(self.call(name,{"request_key":"r1"})["isError"])
         self.assertIsNone(self.bridge.handle({"jsonrpc":"2.0","method":"tools/call","params":{"name":"kingdom_request_workspace_list","arguments":{"request_key":"r2"}}}))
-        self.assertEqual(len(self.api.calls),1)
+        self.assertEqual(self.api.calls,[])
+        self.assertEqual(connector_contract()["optional_task_tools"],[])
+
+    @unittest.skipUnless(__import__("os").name == "posix", "POSIX credential checks")
+    def test_credential_files_reject_symlink_fifo_hardlink_and_public_permissions(self):
+        import os
+        import tempfile
+        from pathlib import Path
+        with tempfile.TemporaryDirectory() as directory:
+            root=Path(directory)
+            token=root/"token"
+            token.write_text("x"*48)
+            token.chmod(0o644)
+            with self.assertRaises(ValueError): LocalAPI("http://127.0.0.1:8000",token)
+            token.chmod(0o600)
+            link=root/"link"
+            link.symlink_to(token)
+            with self.assertRaises(OSError): LocalAPI("http://127.0.0.1:8000",link)
+            fifo=root/"fifo"
+            os.mkfifo(fifo,0o600)
+            with self.assertRaises(ValueError): LocalAPI("http://127.0.0.1:8000",fifo)
+            hard=root/"hard"
+            os.link(token,hard)
+            with self.assertRaises(ValueError): LocalAPI("http://127.0.0.1:8000",token)
+            hard.unlink()
+            api=LocalAPI("http://127.0.0.1:8000",token)
+            for path in ("/tasks","/security/approvals/example/approve","/start"):
+                with self.assertRaises(ValueError): api.call("POST",path,{})
+
     def test_remote_endpoints_denied(self):
         for url in ["http://localhost:8000","http://192.168.1.1:8000","https://127.0.0.1:8000","http://127.0.0.1:8000/path","http://user:password@127.0.0.1:8000"]:
             with self.assertRaises(ValueError): LocalAPI(url,"not-read")
