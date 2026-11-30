@@ -1,22 +1,15 @@
 import datetime as dt
 import importlib.util
 import json
-import os
 from pathlib import Path
 import tempfile
 import unittest
 from unittest.mock import patch
 
-# The relay itself is intentionally Linux-only (it uses fcntl.flock).  Keep
-# its full regression suite on POSIX, but do not import the Linux-only module
-# while Windows release pytest is collecting the repository-wide test suite.
-if os.name == 'nt':
-    m = None
-else:
-    SCRIPT = Path(__file__).resolve().parents[1] / 'scripts/chat-worker-mailbox.py'
-    spec = importlib.util.spec_from_file_location('mailbox', SCRIPT)
-    m = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(m)
+SCRIPT = Path(__file__).resolve().parents[1] / 'scripts/chat-worker-mailbox.py'
+spec = importlib.util.spec_from_file_location('mailbox', SCRIPT)
+m = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(m)
 REV = 'a' * 40
 PROJECT = 'example/project'
 
@@ -75,7 +68,6 @@ class FakeGitHub:
         return {}
 
 
-@unittest.skipIf(os.name == 'nt', 'chat worker mailbox relay is Linux-only (requires fcntl)')
 class MailboxTests(unittest.TestCase):
     def test_request_identity_revision_and_schema(self):
         p=m.validate_policy(policy())
@@ -213,6 +205,11 @@ class MailboxTests(unittest.TestCase):
                 actual=m.process_evidence({'status':state},'task-1',r)
                 self.assertEqual(actual['process_evidence'],expected)
                 self.assertNotIn('exit_code',actual)
+
+    def test_main_fails_closed_without_posix_locking(self):
+        with patch.object(m, 'fcntl', None):
+            with self.assertRaisesRegex(SystemExit, 'requires POSIX fcntl locking'):
+                m.main()
 
     def test_wrong_host_cannot_poll(self):
         with tempfile.TemporaryDirectory() as d:
