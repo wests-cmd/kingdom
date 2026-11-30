@@ -81,6 +81,29 @@ test('different intents and routes keep separate retry identities across remount
   assert.notEqual(calls[0].key, calls[2].key)
 })
 
+
+test('submission paths reject external and unrelated URLs before sending', async () => {
+  const storage = memoryStorage()
+  let calls = 0
+  const submit = createRetryableSubmission(dependencies(storage, async () => {
+    calls += 1
+    return { data: { id: 'should-not-send' } }
+  }))
+  for (const path of [
+    '//attacker.example/tasks',
+    'https://attacker.example/tasks',
+    '/\\\\attacker.example/tasks',
+    '/tasks?next=//attacker.example',
+    '/harnesses/%2fattacker/jobs',
+    '/unrelated'
+  ]) {
+    await assert.rejects(submit(path, { prompt: 'must stay local' }), /supported task or harness-job path/)
+  }
+  assert.equal(calls, 0)
+  assert.equal(storage.getItem(RETRY_STORAGE_KEY), null)
+})
+
+
 test('corrupt retry storage fails closed before sending a task', async () => {
   const storage = memoryStorage()
   storage.setItem(RETRY_STORAGE_KEY, '{')
