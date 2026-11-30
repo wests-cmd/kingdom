@@ -1,0 +1,103 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { createHash } from 'node:crypto'
+import {
+  createRetryableSubmission,
+  RETRY_STORAGE_KEY,
+} from '../src/common/retryableSubmission.js'
+
+function memoryStorage() {
+  const values = new Map()
+  return {
+    getItem(key) { return values.has(key) ? values.get(key) : null },
+    setItem(key, value) { values.set(key, String(value)) },
+    removeItem(key) { values.delete(key) },
+  }
+}
+
+const hash = async value => createHash('sha256').update(value).digest('hex')
+
+function dependencies(storage, post) {
+  let next = 0
+  return {
+    storage,
+    post,
+    hash,
+    randomUUID: () => `retry-${++next}`,
+    now: () => 1700000000000,
+  }
+}
+
+test('an ambiguous task response reuses the opaque key after a component remount', async () => {
+  const storage = memoryStorage()
+  const calls = []
+  let first = true
+  const post = async (path, body) => {
+    calls.push({ path, body })
+    if (first) {
+      first = false
+      throw new Error('socket closed after server commit')
+    }
+    return { data: { id: 'task-retained' } }
+  }
+  const deps = dependencies(storage, post)
+  const body = { prompt: 'private test prompt', metadata: { tool: 'text.analyze@1.0.0' } }
+
+  const firstMount = createRetryableSubmission(deps)
+  await assert.rejects(firstMount('/tasks', body), /socket closed/)
+  const saved = storage.getItem(RETRY_STORAGE_KEY)
+  assert.ok(saved)
+  assert.doesNotMatch(saved, /private test prompt/)
+
+  const afterReload = createRetryableSubmission(deps)
+  const response = await afterReload('/tasks', body)
+  assert.equal(response.data.id, 'task-retained')
+  assert.equal(calls[0].body.idempotency_key, calls[1].body.idempotency_key)
+  assert.equal(storage.getItem(RETRY_STORAGE_KEY), null)
+
+  // A later deliberate submission after the receipt gets a fresh operation key.
+  await createRetryableSubmission(deps)('/tasks', body)
+  assert.notEqual(calls[1].body.idempotency_key, calls[2].body.idempotency_key)
+})
+
+test('different intents and routes keep separate retry identities across remounts', async () => {
+  const storage = memoryStorage()
+  const calls = []
+  const post = async (path, body) => {
+    calls.push({ path, key: body.idempotency_key })
+    throw new Error('offline')
+  }
+  const deps = dependencies(storage, post)
+  const submit = createRetryableSubmission(deps)
+
+  await assert.rejects(submit('/tasks', { prompt: 'first' }), /offline/)
+  await assert.rejects(submit('/tasks', { prompt: 'second' }), /offline/)
+  await assert.rejects(submit('/harnesses/python/jobs', { prompt: 'first' }), /offline/)
+
+  const afterReload = createRetryableSubmission(deps)
+  await assert.rejects(afterReload('/tasks', { prompt: 'first' }), /offline/)
+  assert.equal(calls[0].key, calls[3].key)
+  assert.notEqual(calls[0].key, calls[1].key)
+  assert.notEqual(calls[0].key, calls[2].key)
+})
+
+test('corrupt retry storage fails closed before sending a task', async () => {
+  const storage = memoryStorage()
+  storage.setItem(RETRY_STORAGE_KEY, '{')
+  let calls = 0
+  const submit = createRetryableSubmission(dependencies(storage, async () => { calls += 1 }))
+  await assert.rejects(submit('/tasks', { prompt: 'do not duplicate' }), /unreadable/)
+  assert.equal(calls, 0)
+})
+
+test('storage write failure fails closed before sending a task', async () => {
+  const storage = {
+    getItem: () => null,
+    setItem: () => { throw new Error('quota exceeded') },
+    removeItem: () => {},
+  }
+  let calls = 0
+  const submit = createRetryableSubmission(dependencies(storage, async () => { calls += 1 }))
+  await assert.rejects(submit('/tasks', { prompt: 'do not duplicate' }), /Could not persist/)
+  assert.equal(calls, 0)
+})
