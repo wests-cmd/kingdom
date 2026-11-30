@@ -324,7 +324,7 @@ class RuntimeEngine:
 
             admission = self.tasks.resource_admission.acquire(task["id"], holder_id="local")
             if not admission["acquired"]:
-                if admission.get("reason") in {"slot_busy", "slot_record_invalid"}:
+                if admission.get("reason") in {"slot_busy", "slot_record_invalid", "holder_mismatch"}:
                     try:
                         self.tasks.transition_task(task["id"], "WAITING_RESOURCE", {
                             "error": "Fleet heavy-job slot is occupied; no process was started."
@@ -336,6 +336,16 @@ class RuntimeEngine:
                         "holder_task_id": admission.get("holder_task_id"),
                         "reason": admission.get("reason"),
                     })
+                elif admission.get("reason") == "task_metadata_invalid":
+                    try:
+                        failed = self.tasks.transition_task(task["id"], "FAILED", {
+                            "error": "Task metadata was invalid; execution was denied before process start."
+                        })
+                        self.events.publish("task.failed", {"task_id": task["id"], "reason": "task_metadata_invalid"})
+                    except (KeyError, ValueError):
+                        self.events.publish("task.resource_admission_blocked", {
+                            "task_id": task["id"], "reason": "task_metadata_invalid"
+                        })
                 else:
                     self.events.publish("task.resource_admission_blocked", {
                         "task_id": task["id"], "reason": admission.get("reason", "unknown")
