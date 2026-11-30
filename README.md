@@ -21,25 +21,26 @@ Install and launch Kingdom. On its own computer the opening passcode is optional
 
 The next runtime is a **development preview**, not the stable release. Draft [PR #200](https://github.com/wests-cmd/kingdom/pull/200) is still under review; the published stable remains **v1.2.11**. The links below are temporary, opt-in CI artifacts—not a GitHub Release, not a durable preview channel, and not discoverable by the stable updater.
 
-**Exact source and CI evidence**
+**Exact artifact source and CI evidence**
 
-- PR head: `1461a24264eff1a96078112f1320f2d252bc71a3`.
-- Commit recorded in all three platform manifests: `7532e53d21573b8a8abe03ff9e532734f3ebe845` (the GitHub merge-build commit containing that PR head and the then-current `main`).
-- [Backend/frontend CI](https://github.com/wests-cmd/kingdom/actions/runs/46473457533), [documentation navigation](https://github.com/wests-cmd/kingdom/actions/runs/46473457764), [mobile companion](https://github.com/wests-cmd/kingdom/actions/runs/46473457722), and [native installer verification](https://github.com/wests-cmd/kingdom/actions/runs/46473458146) all passed for that source.
-- The ZIP archives and every file listed in their platform manifest were SHA-256 checked. Each archive contains its `*-manifest.json`; the installer hashes below are taken from those manifests.
+- Artifact source PR head: `8931a3b7c4c78653eddfe828ce3c14115ebcc0b3`.
+- Artifact merge-build base: `ed91e57dc1774df1bbf990e2f552243b94202d93`.
+- Manifest merge-build commit: `1c5b26ca88c9d7df514e2a872c327ff6a54492d8` (two-parent merge of the source head and build base; all three platform manifests record this commit).
+- [Backend/frontend CI](https://github.com/wests-cmd/kingdom/actions/runs/46522988369), [documentation navigation](https://github.com/wests-cmd/kingdom/actions/runs/46522988635), [mobile companion](https://github.com/wests-cmd/kingdom/actions/runs/46522989407), and [native installer verification](https://github.com/wests-cmd/kingdom/actions/runs/46522988383) all passed for that source.
+- All three ZIP archives were downloaded and SHA-256 checked. Every file listed in each platform manifest matched its recorded size and SHA-256. Each archive contains its `*-manifest.json`; installer hashes below come from those manifests.
 - **Artifact retention ends December 30, 2026 (UTC).** Recheck the run and artifact page before downloading; expired CI artifacts cannot be recovered from these links.
 
 | Computer | Temporary CI artifact | Installer(s) and SHA-256 | ZIP SHA-256 | Manifest |
 | --- | --- | --- | --- | --- |
-| Windows 64-bit x86_64 | [Download ZIP](https://github.com/wests-cmd/kingdom/actions/runs/46473458146/artifacts/15404943091) | `Kingdom-Setup-1.3.0.exe` — `31ecc956eb917eff2ac91b64054abf0763ddab14f1016cc049032a1e6e3ed568` | `3fa51e618d0c6306df299d5a4509b6dd207c5f1b0cb4bfbf9b84c8cdd39f6b67` | `windows-manifest.json` |
-| Intel macOS x86_64 | [Download ZIP](https://github.com/wests-cmd/kingdom/actions/runs/46473458146/artifacts/15406795961) | `Kingdom-1.3.0.dmg` — `85254367115f2f8e51c49aba4e2026d45f5ea879d6467b15b9547bf5fcd4603a` | `34be6a8ae210b0ae2b0a9bc09f140b2a4dc0fecb332a1c1f254064f89e869a6a` | `macos-manifest.json` |
-| Linux 64-bit x86_64 | [Download ZIP](https://github.com/wests-cmd/kingdom/actions/runs/46473458146/artifacts/15404758262) | `Kingdom-1.3.0.AppImage` — `2aa7f9cf0fdfac31c302977653eb563b8bc6742e1e4cceba091b555edc04c09c`; `kingdom-desktop_1.3.0_amd64.deb` — `435c4f643fa3bd4afa8ae0723d050e22493136b91b33c8968512c5b44aef3732` | `f6a02660dd1769746608ba5875d09be5851a106d565f2642502b8d694a3703a5` | `linux-manifest.json` |
+| Windows 64-bit x86_64 | [Download ZIP](https://github.com/wests-cmd/kingdom/actions/runs/46522988383/artifacts/15430380189) | `Kingdom-Setup-1.3.0.exe` — `af26c7038e79ad69b1c86806e2e992578ba8dc04c15bddaf31937a21c91a31b9` | `5b690f7b373a9b6528437379abc34d584a038844392c66599dbed555804d1f10` | `windows-manifest.json` |
+| Intel macOS x86_64 | [Download ZIP](https://github.com/wests-cmd/kingdom/actions/runs/46522988383/artifacts/15430660489) | `Kingdom-1.3.0.dmg` — `8cdaa72f01e5c0d1c99c7c32c627230c6cd1cc2f005dbe0a958294f535990550` | `f097b71b9c0179e49a7a4d3b3e5fdecbdb5df72258d6846265e54c4726ce75a5` | `macos-manifest.json` |
+| Linux 64-bit x86_64 | [Download ZIP](https://github.com/wests-cmd/kingdom/actions/runs/46522988383/artifacts/15428407109) | `Kingdom-1.3.0.AppImage` — `d36d65ed7ee313c01a76bc3518b3a55649b436c58ec322b42b89bda95f83d515`; `kingdom-desktop_1.3.0_amd64.deb` — `1d29335c6a4594e5702dbd55e0b4c6eaa97d1e967240ce6a078d4235de54b536` | `0d3cf6ee73c6c008c81701c87d92cb7ed42b4cccfc73041f5606b03bd8e1bffb` | `linux-manifest.json` |
 
 After downloading, verify the ZIP hash, extract the matching installer, then verify its file hash against the table and included platform manifest. Do not run the backend-only executable as the desktop installer. Windows and macOS installers are unsigned; the Intel Mac package is not notarized. No Apple Silicon, Android APK or iOS IPA is supplied.
 
 The native workflow built and exercised installers on GitHub-hosted x86_64 runners. It recorded the dashboard, optional passcode default/settings and update UI, but this is **not** a physical install on Laptop 1, Laptop 2 or DT1, not multi-computer acceptance, not real small/medium/large model qualification, and not installed-security certification. Use a disposable test environment or a separate backed-up installation; do not overwrite a working stable installation.
 
-The stable updater is verified to read only GitHub's `/releases/latest` endpoint and reject draft/prerelease releases; it cannot install these temporary CI artifacts. A separately identified, durable opt-in preview channel has **not** been published. Promotion requires exact-source regression, comparative improvement, real small/medium/large model evidence, installed and security acceptance; v1.2.11 and its existing assets remain the rollback baseline. See [release process](docs/RELEASE_PROCESS.md) and [current native build history](https://github.com/wests-cmd/kingdom/actions/workflows/release.yml).
+The README and ledger pointer are updated after the artifact build. The live inventory check verifies that changes after the recorded artifact source are limited to the README, completion ledger and download-inventory validator/tests; any application-code change requires a fresh build and artifact pointer. The stable updater is verified to read only GitHub's `/releases/latest` endpoint and reject draft/prerelease releases; it cannot install these temporary CI artifacts. A separately identified, durable opt-in preview channel has **not** been published. Promotion requires exact-source regression, comparative improvement, real small/medium/large model evidence, installed and security acceptance; v1.2.11 and its existing assets remain the rollback baseline. See [release process](docs/RELEASE_PROCESS.md) and [current native build history](https://github.com/wests-cmd/kingdom/actions/workflows/release.yml).
 
 ## Watch: Download and use Kingdom (beginner video)
 

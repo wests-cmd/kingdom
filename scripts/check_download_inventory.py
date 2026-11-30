@@ -2,8 +2,9 @@
 """Fail-closed README checks for stable downloads and the opt-in preview inventory.
 
 Offline mode checks channel structure. Live mode compares the README with GitHub's
-latest stable release, PR #200, its exact successful native run and artifact expiry.
-This does not download installers or replace the native artifact hash verification.
+latest stable release, PR #200, the recorded exact-source native run, its two-parent
+merge-build commit, docs-only pointer drift and artifact expiry. This does not download
+installers or replace the native artifact hash verification.
 """
 from __future__ import annotations
 
@@ -45,10 +46,16 @@ def preview_section(readme: str) -> str:
 
 def parse_preview(readme: str) -> dict:
     section = preview_section(readme)
-    head = re.search(r"PR head:\s*\x60([0-9a-f]{40})\x60", section)
+    source_head = re.search(r"Artifact source PR head:\s*\x60([0-9a-f]{40})\x60", section)
+    build_base = re.search(r"Artifact merge-build base:\s*\x60([0-9a-f]{40})\x60", section)
+    merge_commit = re.search(r"Manifest merge-build commit:\s*\x60([0-9a-f]{40})\x60", section)
     retention = re.search(r"Artifact retention ends ([A-Za-z]+ \d{1,2}, \d{4}) \(UTC\)", section)
-    if not head:
-        raise ValueError("Preview must record the exact 40-character PR head SHA")
+    if not source_head:
+        raise ValueError("Preview must record the exact artifact-source PR head SHA")
+    if not build_base:
+        raise ValueError("Preview must record the merge-build base SHA")
+    if not merge_commit:
+        raise ValueError("Preview must record the manifest merge-build commit SHA")
     if not retention:
         raise ValueError("Preview must disclose the artifact expiry date in UTC")
     try:
@@ -78,7 +85,8 @@ def parse_preview(readme: str) -> dict:
     artifact_ids = [row["artifact_id"] for row in rows.values()]
     if len(run_ids) != 1 or len(set(artifact_ids)) != len(artifact_ids):
         raise ValueError("All preview artifacts must come from one run and have distinct IDs")
-    return {"head_sha": head.group(1), "retention_date": retention_date,
+    return {"source_head_sha": source_head.group(1), "build_base_sha": build_base.group(1),
+            "merge_commit_sha": merge_commit.group(1), "retention_date": retention_date,
             "run_id": next(iter(run_ids)), "rows": rows, "section": section}
 
 
@@ -108,7 +116,8 @@ def validate_structure(readme: str) -> list[str]:
 
 
 def validate_live(readme: str, release: dict, pr: dict, run: dict,
-                  artifact_payload: dict, *, now: datetime | None = None) -> list[str]:
+                  artifact_payload: dict, *, now: datetime | None = None,
+                  compare: dict | None = None, merge_commit: dict | None = None) -> list[str]:
     errors = validate_structure(readme)
     if errors:
         return errors
@@ -144,18 +153,40 @@ def validate_live(readme: str, release: dict, pr: dict, run: dict,
 
     current_head = (pr.get("head") or {}).get("sha")
     current_branch = (pr.get("head") or {}).get("ref")
-    if preview["head_sha"] != current_head:
-        errors.append("README preview PR head is stale; update it only after exact-source native verification")
-    if pr.get("number") != 200 or not current_branch:
+    if pr.get("number") != 200 or not current_head or not current_branch:
         errors.append("README preview must resolve to the expected PR #200")
+    elif current_head != preview["source_head_sha"]:
+        if not isinstance(compare, dict):
+            errors.append("Current PR head differs from the artifact source but no ancestry comparison was supplied")
+        elif compare.get("status") != "ahead" or compare.get("behind_by") != 0:
+            errors.append("README artifact source is not an ancestor of the current PR head")
+        else:
+            changed = compare.get("files")
+            allowed_pointer_files = {
+                "README.md", "docs/completion-evidence.json",
+                "scripts/check_download_inventory.py", "tests/test_download_inventory.py",
+            }
+            if not isinstance(changed, list):
+                errors.append("Could not enumerate changes since the artifact source")
+            else:
+                names = {item.get("filename") for item in changed if isinstance(item, dict)}
+                if not names or not names <= allowed_pointer_files:
+                    errors.append("Changes after the artifact source include non-pointer/product files")
     if run.get("id") != preview["run_id"] or run.get("name") != "Verified native release":
         errors.append("Preview link does not identify the verified native release workflow")
-    if run.get("head_sha") != preview["head_sha"] or run.get("head_sha") != current_head:
-        errors.append("Preview native run is not built from the exact current PR head")
+    if run.get("head_sha") != preview["source_head_sha"]:
+        errors.append("Preview native run is not built from the recorded artifact source PR head")
     if run.get("head_branch") != current_branch or run.get("event") != "pull_request":
         errors.append("Preview native run is not associated with the current PR #200 branch")
     if run.get("status") != "completed" or run.get("conclusion") != "success":
         errors.append("Preview native workflow has not completed successfully")
+
+    if not isinstance(merge_commit, dict) or merge_commit.get("sha") != preview["merge_commit_sha"]:
+        errors.append("Manifest merge-build commit could not be verified")
+    else:
+        parents = {item.get("sha") for item in merge_commit.get("parents", []) if isinstance(item, dict)}
+        if parents != {preview["build_base_sha"], preview["source_head_sha"]}:
+            errors.append("Manifest merge-build commit does not bind the recorded base and artifact source")
 
     artifacts = artifact_payload.get("artifacts")
     if not isinstance(artifacts, list):
@@ -216,7 +247,13 @@ def main(argv: list[str] | None = None) -> int:
             pr = github_get(args.repo, "pulls/200", token)
             run = github_get(args.repo, f"actions/runs/{preview['run_id']}", token)
             artifacts = github_get(args.repo, f"actions/runs/{preview['run_id']}/artifacts?per_page=100", token)
-            errors = validate_live(readme, release, pr, run, artifacts)
+            current_head = (pr.get("head") or {}).get("sha")
+            compare = None
+            if current_head and current_head != preview["source_head_sha"]:
+                compare = github_get(args.repo, f"compare/{preview['source_head_sha']}...{current_head}", token)
+            merge_commit = github_get(args.repo, f"commits/{preview['merge_commit_sha']}", token)
+            errors = validate_live(readme, release, pr, run, artifacts,
+                                   compare=compare, merge_commit=merge_commit)
     except (OSError, UnicodeError, ValueError, HTTPError, URLError) as error:
         print(f"DOWNLOAD INVENTORY FAIL: {error}", file=sys.stderr)
         return 1
@@ -228,7 +265,7 @@ def main(argv: list[str] | None = None) -> int:
         print("DOWNLOAD INVENTORY STRUCTURE PASS: channel labels, stable links and three-platform preview rows.")
         print("Live release asset, PR head, workflow result and artifact expiry checks are deferred to main-branch CI.")
     else:
-        print("DOWNLOAD INVENTORY LIVE PASS: stable README assets match the published release; preview artifacts match PR #200 and are unexpired.")
+        print("DOWNLOAD INVENTORY LIVE PASS: stable README assets match the published release; preview artifacts match the recorded source, merge base, docs-only pointer changes and live expiry.")
         print("Scope: GitHub metadata only. Installer bytes and manifest hashes remain the native workflow's responsibility.")
     return 0
 
