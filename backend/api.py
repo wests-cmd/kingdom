@@ -451,6 +451,12 @@ def export_diagnostics():
 
 # --- RUNTIME ENDPOINTS ---
 
+@router.get("/integrations/mcp/contract")
+def mcp_connector_contract():
+    from backend.integrations.scoped_mcp import connector_contract
+    return connector_contract()
+
+
 @router.get("/status")
 def runtime_status():
     return engine.status()
