@@ -69,6 +69,11 @@ class FakeGitHub:
 
 
 class MailboxTests(unittest.TestCase):
+    def test_non_posix_runtime_fails_closed_with_clear_diagnostic(self):
+        with patch.object(m.os, 'name', 'nt'):
+            with self.assertRaisesRegex(RuntimeError, 'requires Linux/POSIX'):
+                m.require_posix_runtime()
+
     def test_request_identity_revision_and_schema(self):
         p=m.validate_policy(policy())
         now=dt.datetime.now(dt.timezone.utc)
