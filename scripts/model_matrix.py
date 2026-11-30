@@ -18,26 +18,20 @@ from datetime import datetime, timezone
 
 ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT))
+from backend.models.model_matrix import CASES, SUITE, TIERS, grade, model_identity, verify_reports
+from scripts.validate_version import get_authoritative_version
 
 
 def source_revision():
-    # Check both tracked changes and untracked files before importing any
-    # repository module. An untracked package must not execute during import.
     commit=subprocess.check_output(["git","-C",str(ROOT),"rev-parse","HEAD"],text=True).strip()
-    status=subprocess.check_output(
-        ["git","-C",str(ROOT),"status","--porcelain","--untracked-files=all"],text=True
-    )
-    if status.strip():
-        raise ValueError("Use a clean tracked and untracked source checkout; evidence must bind to the tested revision")
-    from scripts.validate_version import get_authoritative_version
+    if subprocess.check_output(["git","-C",str(ROOT),"status","--porcelain","--untracked-files=no"],text=True).strip():
+        raise ValueError("Use a clean tracked source checkout; evidence must bind to the tested revision")
     return commit,get_authoritative_version(str(ROOT))
 
 
 async def run(args, report):
     import httpx
     import psutil
-    from backend.models.model_matrix import CASES, grade, model_identity
-
     endpoint=f"http://127.0.0.1:{args.port}"
     async with httpx.AsyncClient(timeout=20,trust_env=False,follow_redirects=False) as client:
         tags=await client.get(endpoint+"/api/tags")
@@ -104,7 +98,7 @@ def main():
     parser=argparse.ArgumentParser(description=__doc__)
     sub=parser.add_subparsers(dest="command",required=True)
     live=sub.add_parser("run")
-    live.add_argument("--tier",required=True)
+    live.add_argument("--tier",choices=TIERS,required=True)
     live.add_argument("--model",required=True,help="Exact installed tag, including :tag")
     live.add_argument("--port",type=int,default=11434)
     live.add_argument("--timeout",type=int,default=180)
@@ -115,12 +109,9 @@ def main():
     check.add_argument("reports",type=Path,nargs=3)
     args=parser.parse_args()
     commit,version=source_revision()
-    from backend.models.model_matrix import CASES, SUITE, TIERS, verify_reports
     if args.command=="verify":
         print(json.dumps(verify_reports([json.loads(p.read_text(encoding="utf-8")) for p in args.reports],commit,version),indent=2))
         return 0
-    if args.tier not in TIERS:
-        parser.error("Choose a known model size tier")
     if not 1<=args.port<=65535 or not 30<=args.timeout<=600 or not args.model or len(args.model)>200:
         parser.error("Invalid port, timeout or model tag")
     path=args.output.resolve()

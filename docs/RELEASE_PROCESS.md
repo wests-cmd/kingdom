@@ -67,20 +67,3 @@ only then makes it stable. Preparation never pushes, tags, builds or publishes.
 Version-script and versioned release-note changes trigger native checks. PR
 checks and branch protections remain applicable; docs-only changes are not a
 reason to assume required checks are waived.
-## Automated README and channel-drift guard
-
-The documentation workflow runs `python scripts/check_download_inventory.py --offline`
-on pull requests to validate that the README keeps stable and preview channels
-separate, pins a stable asset inventory, names all three supported x86_64 preview
-artifacts, and discloses that those artifacts are temporary and not updater-visible.
-On main, the same workflow uses read-only GitHub metadata to compare pinned stable
-URLs with the actual latest published release, then checks that PR #200's recorded
-head matches the successful native workflow run and that each platform artifact
-still exists and has not expired. A stale preview link or an out-of-date stable
-asset list fails the documentation check.
-
-This metadata check does not download installers or certify their bytes. The
-native release workflow remains responsible for archive manifests, per-file
-hashes, installer smoke tests and source identity. Physical installation,
-multi-computer recovery, real model tiers and installed-security acceptance remain
-separate ledger gates; this guard never changes their status.
