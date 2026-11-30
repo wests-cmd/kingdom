@@ -1,4 +1,5 @@
 """Offline contract tests only; never represented as live inference evidence."""
+import builtins
 import pytest
 from backend.models.model_matrix import CASES, CASE_IDS, SUITE, grade, model_identity, tier_of, verify_reports
 
@@ -54,3 +55,35 @@ def test_release_records_reject_missing_mock_failed_and_stale_tiers():
 def test_duplicate_json_keys_are_not_accepted():
     payload={"kingdom_profile":"lab","choices":[{"finish_reason":"stop","message":{"content":'{"status":"wrong","status":"ready","count":3}'}}]}
     assert not grade("json",{"status":"ready","count":3},payload,"lab")
+
+
+def test_live_model_lab_rejects_untracked_source_files_before_import(monkeypatch, tmp_path):
+    import scripts.model_matrix as lab
+
+    commands = []
+    imported = []
+    original_import = builtins.__import__
+
+    def check_output(command, text):
+        commands.append(command)
+        if "rev-parse" in command:
+            return "a" * 40
+        if "status" in command:
+            return "?? backend/injected_provider.py\n"
+        raise AssertionError(f"Unexpected git command: {command}")
+
+    def guarded_import(name, *args, **kwargs):
+        if name == "scripts.validate_version":
+            imported.append(name)
+            raise AssertionError("Repository modules must not load before the clean-source check")
+        return original_import(name, *args, **kwargs)
+
+    monkeypatch.setattr(lab, "ROOT", tmp_path)
+    monkeypatch.setattr(lab.subprocess, "check_output", check_output)
+    monkeypatch.setattr(builtins, "__import__", guarded_import)
+
+    with pytest.raises(ValueError, match="clean tracked and untracked"):
+        lab.source_revision()
+
+    assert commands[1][-1] == "--untracked-files=all"
+    assert imported == []
