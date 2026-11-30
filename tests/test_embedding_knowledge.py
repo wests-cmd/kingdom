@@ -1,11 +1,19 @@
-from types import SimpleNamespace
+import asyncio
+from contextlib import contextmanager
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import json
 import math
 import os
+from threading import Thread
+from types import SimpleNamespace
+
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
-from backend.memory.embedding_service import EmbeddingKnowledge, validate_vector
+from backend.memory.embedding_service import EmbeddingKnowledge, ProfileEmbeddingProvider, validate_vector
 from backend.memory import knowledge_api
+from backend.models.capacity import ModelCapacity
+from backend.models.profiles import ModelProfiles
 from backend.storage.db import Database
 
 
@@ -47,6 +55,130 @@ def test_discord_preview_binds_import_scope_and_channels(tmp_path):
 def service(tmp_path, provider=None):
     return EmbeddingKnowledge(Database(tmp_path / 'knowledge.db'), provider or Embeddings(),
         SimpleNamespace(publish=lambda *args: None))
+
+
+@contextmanager
+def embedding_server(after_request=None):
+    calls = []
+
+    class Handler(BaseHTTPRequestHandler):
+        def log_message(self, *_):
+            pass
+
+        def do_POST(self):
+            body = json.loads(self.rfile.read(int(self.headers['Content-Length'])))
+            calls.append((self.path, body['model'], body['input']))
+            if after_request is not None:
+                after_request()
+            vectors = [[1, 0] for _ in body['input']]
+            payload = {'embeddings': vectors}
+            if self.path == '/embeddings':
+                payload = {'data': [{'index': index, 'embedding': vector} for index, vector in enumerate(vectors)]}
+            self.send_response(200)
+            self.end_headers()
+            self.wfile.write(json.dumps(payload).encode())
+
+    server = ThreadingHTTPServer(('127.0.0.1', 0), Handler)
+    thread = Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        yield f'http://127.0.0.1:{server.server_port}', calls
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('provider, path', [('ollama', '/api/embed'), ('openai_compatible', '/embeddings')])
+async def test_knowledge_ingest_and_search_use_direct_model_transport(tmp_path, monkeypatch, provider, path):
+    for key in ('HTTP_PROXY', 'ALL_PROXY', 'http_proxy', 'all_proxy'):
+        monkeypatch.setenv(key, 'http://127.0.0.1:1')
+    for key in ('NO_PROXY', 'no_proxy'):
+        monkeypatch.setenv(key, '')
+    profiles = ModelProfiles(Database(tmp_path / 'profiles.db'), tmp_path / 'vault')
+    knowledge = service(tmp_path, ProfileEmbeddingProvider(profiles))
+    with embedding_server() as (endpoint, calls):
+        profiles.save('embed', {'endpoint': endpoint, 'provider': provider, 'model': 'fixture', 'variant': 'standard'})
+        document = await knowledge.ingest('project', 'embed', 'source', 'Example document')
+        hits = await knowledge.search('project', 'embed', 'Example query')
+    assert hits[0]['document_id'] == document['document_id']
+    assert calls == [(path, 'fixture', ['Example document']), (path, 'fixture', ['Example query'])]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('update', [{'model': 'replacement'}, {'disabled': True}])
+async def test_knowledge_rejects_profile_changes_while_waiting_for_model_capacity(tmp_path, monkeypatch, update):
+    profiles = ModelProfiles(Database(tmp_path / 'profiles.db'), tmp_path / 'vault')
+    knowledge = service(tmp_path, ProfileEmbeddingProvider(profiles))
+    capacity = ModelCapacity()
+    monkeypatch.setattr('backend.models.capacity.capacity', capacity)
+    with embedding_server() as (endpoint, calls):
+        config = {'endpoint': endpoint, 'provider': 'ollama', 'model': 'fixture', 'variant': 'standard'}
+        candidate = profiles.save('embed', config)
+        async with capacity.acquire([candidate]):
+            pending = asyncio.create_task(knowledge.ingest('project', 'embed', 'source', 'Example document'))
+            await asyncio.sleep(0)
+            profiles.save('embed', {**config, **update})
+        with pytest.raises(ValueError, match='changed or was disabled'):
+            await asyncio.wait_for(pending, timeout=5)
+    assert calls == []
+    assert knowledge.list_documents('project') == []
+    assert capacity.status(profiles.list())[0]['active'] == 0
+
+
+@pytest.mark.asyncio
+async def test_knowledge_stops_multibatch_ingest_when_the_profile_destination_changes(tmp_path):
+    profiles = ModelProfiles(Database(tmp_path / 'profiles.db'), tmp_path / 'vault')
+    knowledge = service(tmp_path, ProfileEmbeddingProvider(profiles))
+    config = {'provider': 'ollama', 'model': 'fixture', 'variant': 'standard'}
+
+    with embedding_server() as (replacement, replacement_calls):
+        def replace_profile():
+            profiles.save('embed', {**config, 'endpoint': replacement})
+
+        with embedding_server(after_request=replace_profile) as (endpoint, original_calls):
+            profiles.save('embed', {**config, 'endpoint': endpoint})
+            with pytest.raises(ValueError, match='changed'):
+                await knowledge.ingest('project', 'embed', 'source', 'Example document. ' * 700)
+
+    assert len(original_calls) == 1
+    assert len(original_calls[0][2]) == 16
+    assert replacement_calls == []
+    assert knowledge.list_documents('project') == []
+    with knowledge.db.get_connection() as conn:
+        assert conn.execute('SELECT COUNT(*) FROM knowledge_chunks').fetchone()[0] == 0
+
+
+def test_discord_import_stops_before_next_document_when_profile_changes(tmp_path, monkeypatch):
+    from backend.security.http_auth import require_owner
+
+    profiles = ModelProfiles(Database(tmp_path / 'profiles.db'), tmp_path / 'vault')
+    knowledge = service(tmp_path, ProfileEmbeddingProvider(profiles))
+    config = {'provider': 'ollama', 'model': 'fixture', 'variant': 'standard'}
+    monkeypatch.setattr(knowledge_api, 'service', knowledge)
+    app = FastAPI()
+    app.include_router(knowledge_api.router)
+    app.dependency_overrides[require_owner] = lambda: 'owner'
+    payload = {'profile': 'embed', 'allowed_channel_ids': ['2'], 'export_json': json.dumps({
+        'messages': [
+            {'id': str(index), 'channel_id': '2', 'author_id': '3', 'timestamp': 'now', 'content': text}
+            for index, text in enumerate(['First example', 'Second example'], start=1)
+        ],
+    })}
+
+    with embedding_server() as (replacement, replacement_calls), embedding_server() as (endpoint, original_calls):
+        profiles.save('embed', {**config, 'endpoint': endpoint})
+        knowledge.events = SimpleNamespace(publish=lambda *_: profiles.save('embed', {**config, 'endpoint': replacement}))
+        with TestClient(app) as client:
+            preview = client.post('/knowledge/project/discord/preview', json=payload)
+            assert preview.status_code == 200
+            reviewed = {**payload, 'checksum': preview.json()['checksum']}
+            assert client.post('/knowledge/project/discord/import', json=reviewed).status_code == 400
+
+    assert original_calls == [('/api/embed', 'fixture', ['First example'])]
+    assert replacement_calls == []
+    assert [doc['source'] for doc in knowledge.list_documents('project')] == ['discord:channel:2:message:1']
 
 
 @pytest.mark.asyncio
@@ -127,8 +259,6 @@ def test_knowledge_api_requires_owner(tmp_path):
 @pytest.mark.asyncio
 @pytest.mark.skipif(os.getenv('KINGDOM_LIVE_EMBEDDING_TEST') != '1', reason='Opt-in installed local all-minilm integration')
 async def test_real_local_embedding_ranking_and_scoped_delete(tmp_path):
-    from backend.models.profiles import ModelProfiles
-    from backend.memory.embedding_service import ProfileEmbeddingProvider
     db = Database(tmp_path / 'live.db')
     profiles = ModelProfiles(db, tmp_path / 'vault')
     profiles.save('embedding-test', {'endpoint':'http://127.0.0.1:11434', 'model':'all-minilm',
