@@ -22,6 +22,19 @@ def test_nonfinite_provider_arguments_cannot_become_executable_json(value):
         response_payload(PROFILE, payload, request())
 
 
+def test_deeply_nested_provider_arguments_fail_with_safe_protocol_diagnostic():
+    payload = response()
+    nested = {}
+    current = nested
+    for _ in range(2000):
+        child = {}
+        current['next'] = child
+        current = child
+    payload['message']['tool_calls'][0]['function']['arguments'] = nested
+    with pytest.raises(NativeChatProtocolError, match='invalid'):
+        response_payload(PROFILE, payload, request())
+
+
 @pytest.mark.parametrize('value', [False, 0, '', {}])
 def test_falsey_non_list_calls_are_not_silently_treated_as_empty(value):
     payload = response()

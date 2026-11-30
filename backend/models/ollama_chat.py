@@ -129,7 +129,7 @@ def response_payload(profile, payload, request):
             raise NativeChatProtocolError('Native Ollama returned invalid structured tool arguments')
         try:
             arguments = json.dumps(function['arguments'], ensure_ascii=False, allow_nan=False)
-        except (TypeError, ValueError, OverflowError):
+        except (TypeError, ValueError, OverflowError, RecursionError):
             raise NativeChatProtocolError('Native Ollama returned invalid structured tool arguments') from None
         identifier = call.get('id') or 'call_' + uuid4().hex
         if not isinstance(identifier, str) or identifier in identifiers:
