@@ -143,7 +143,7 @@ class RPCSecureTransport:
 
         sig_hex = message_dict.get("signature")
         if not isinstance(sig_hex, str) or not sig_hex:
-            return {"valid": False, "error": "Missing or invalid signature in RPC message."}
+            return {"valid": False, "error": "Missing signature or invalid signature in RPC message."}
 
         try:
             sig_bytes = bytes.fromhex(sig_hex)
