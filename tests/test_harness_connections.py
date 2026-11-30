@@ -21,11 +21,13 @@ def test_profile_edits_do_not_change_queued_exact_command(tmp_path,monkeypatch):
     monkeypatch.setenv('KINGDOM_WORKSPACE',str(tmp_path/'workspace'))
     service=HarnessService(engine(),Database(tmp_path/'profiles.db'))
     service.save('python',HarnessConfig(name='Example harness',argv=[sys.executable,'-c','print("old")','{prompt}']))
-    task=service.submit('python','literal input')
+    prompt='first line\nsecond line'
+    task=service.submit('python',prompt)
     service.save('python',HarnessConfig(name='Changed',argv=[sys.executable,'-c','print("new")','{prompt}']))
     assert task['metadata']['tool']=='harness.run@1.0.0'
     assert task['metadata']['actor']=='owner'
-    assert task['metadata']['tool_parameters']['argv'][-2:]==['print("old")','literal input']
+    assert task['metadata']['subtasks']==[prompt]
+    assert task['metadata']['tool_parameters']['argv'][-1]==prompt
 
 def test_harness_configuration_rejects_secrets_and_bad_placeholder(tmp_path):
     service=HarnessService(engine(),Database(tmp_path/'profiles.db'))
