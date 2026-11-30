@@ -60,36 +60,55 @@ class EnrollmentSchemaTests(unittest.TestCase):
                             for project in merged['projects'].values()))
 
     def test_existing_project_entry_is_immutable(self):
-        manifest = {'projects': {
-            EXISTING: {'revision': 'b' * 40, 'checkout': None, 'recipes': {}},
-        }}
+        original = base_policy()
+        original['projects']['wests-cmd/kingdom'] = {
+            'revision': 'c' * 40, 'checkout': None, 'recipes': {},
+        }
         with self.assertRaisesRegex(ValueError, 'immutable'):
-            enrollment.merge_projects(base_policy(), manifest)
+            enrollment.merge_projects(original, six_project_manifest())
 
-    def test_identical_existing_entry_is_idempotent(self):
-        manifest = {'projects': {EXISTING: base_policy()['projects'][EXISTING]}}
+    def test_identical_full_enrollment_is_idempotent(self):
+        manifest = six_project_manifest()
         merged, added = enrollment.merge_projects(base_policy(), manifest)
-        self.assertEqual(added, [])
-        self.assertEqual(merged, base_policy())
+        self.assertEqual(len(added), 6)
+        repeated, added_again = enrollment.merge_projects(merged, manifest)
+        self.assertEqual(added_again, [])
+        self.assertEqual(repeated, merged)
+
+    def test_manifest_rejects_unapproved_or_incomplete_project_set(self):
+        unapproved = six_project_manifest()
+        unapproved['projects']['wests-cmd/unapproved'] = {
+            'revision': '1' * 40, 'checkout': None, 'recipes': {},
+        }
+        with self.assertRaisesRegex(ValueError, 'six approved'):
+            enrollment.validate_manifest(unapproved)
+        incomplete = six_project_manifest()
+        incomplete['projects'].pop('wests-cmd/kingdom')
+        with self.assertRaisesRegex(ValueError, 'six approved'):
+            enrollment.validate_manifest(incomplete)
 
     def test_manifest_rejects_unknown_fields(self):
         with self.assertRaisesRegex(ValueError, 'only a projects object'):
             enrollment.validate_manifest({'projects': {}, 'owner_id': 272609750})
 
     def test_invalid_project_revision_is_rejected(self):
+        manifest = six_project_manifest()
+        manifest['projects']['wests-cmd/kingdom']['revision'] = 'short'
         with self.assertRaises(ValueError):
-            enrollment.merge_projects(base_policy(), {'projects': {
-                'wests-cmd/new-project': {'revision': 'short', 'checkout': None, 'recipes': {}},
-            }})
+            enrollment.merge_projects(base_policy(), manifest)
 
-    def test_dispatch_recipe_requires_a_pinned_checkout(self):
-        invalid = {'projects': {
-            'wests-cmd/new-project': {'revision': 'b' * 40, 'checkout': None,
-                'recipes': {'smoke': {'kind': 'model_lab', 'job_id': 'job-1',
-                                      'request_sha256': 'c' * 64}}},
-        }}
-        with self.assertRaisesRegex(ValueError, 'checkout'):
-            enrollment.merge_projects(base_policy(), invalid)
+    def test_dispatch_recipe_or_checkout_is_rejected_during_probe_enrollment(self):
+        with_checkout = six_project_manifest()
+        with_checkout['projects']['wests-cmd/kingdom']['checkout'] = '/opt/kingdom'
+        with self.assertRaisesRegex(ValueError, 'probe-only'):
+            enrollment.merge_projects(base_policy(), with_checkout)
+        with_recipe = six_project_manifest()
+        with_recipe['projects']['wests-cmd/kingdom']['recipes'] = {
+            'smoke': {'kind': 'model_lab', 'job_id': 'job-1',
+                      'request_sha256': 'c' * 64},
+        }
+        with self.assertRaisesRegex(ValueError, 'probe-only'):
+            enrollment.merge_projects(base_policy(), with_recipe)
 
 
 @unittest.skipIf(os.name == 'nt', 'local policy owner/mode checks require POSIX')
