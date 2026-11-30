@@ -99,6 +99,45 @@ def request_body(profile, request, output_limit):
     return body
 
 
+
+MAX_TOOL_ARGUMENT_DEPTH = 64
+MAX_TOOL_ARGUMENT_NODES = 10_000
+
+
+def _encode_bounded_tool_arguments(value):
+    """Serialize provider arguments only after bounded, iterative JSON validation."""
+    if not isinstance(value, dict):
+        raise ValueError('Tool arguments must be a JSON object')
+    stack = [(value, 0)]
+    seen = set()
+    nodes = 0
+    while stack:
+        current, depth = stack.pop()
+        nodes += 1
+        if depth > MAX_TOOL_ARGUMENT_DEPTH or nodes > MAX_TOOL_ARGUMENT_NODES:
+            raise ValueError('Tool arguments exceed structural limits')
+        if isinstance(current, dict):
+            identity = id(current)
+            if identity in seen or len(current) > MAX_TOOL_ARGUMENT_NODES - nodes:
+                raise ValueError('Tool arguments contain cycles or too many values')
+            seen.add(identity)
+            for key, child in current.items():
+                if not isinstance(key, str):
+                    raise ValueError('Tool argument object keys must be strings')
+                stack.append((child, depth + 1))
+        elif isinstance(current, list):
+            identity = id(current)
+            if identity in seen or len(current) > MAX_TOOL_ARGUMENT_NODES - nodes:
+                raise ValueError('Tool arguments contain cycles or too many values')
+            seen.add(identity)
+            stack.extend((child, depth + 1) for child in current)
+        elif current is None or isinstance(current, (str, bool, int, float)):
+            continue
+        else:
+            raise ValueError('Tool arguments contain a non-JSON value')
+    return json.dumps(value, ensure_ascii=False, allow_nan=False)
+
+
 def response_payload(profile, payload, request):
     message = payload.get('message')
     if not isinstance(message, dict) or message.get('role') != 'assistant' or payload.get('done') is not True:
@@ -128,7 +167,7 @@ def response_payload(profile, payload, request):
         if not isinstance(function, dict) or not isinstance(function.get('name'), str) or not function['name'] or not isinstance(function.get('arguments'), dict):
             raise NativeChatProtocolError('Native Ollama returned invalid structured tool arguments')
         try:
-            arguments = json.dumps(function['arguments'], ensure_ascii=False, allow_nan=False)
+            arguments = _encode_bounded_tool_arguments(function['arguments'])
         except (TypeError, ValueError, OverflowError, RecursionError):
             raise NativeChatProtocolError('Native Ollama returned invalid structured tool arguments') from None
         identifier = call.get('id') or 'call_' + uuid4().hex

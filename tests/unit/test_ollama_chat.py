@@ -36,6 +36,27 @@ def test_deeply_nested_provider_arguments_fail_with_safe_protocol_diagnostic():
 
 
 @pytest.mark.parametrize('value', [False, 0, '', {}])
+
+def test_tool_arguments_accept_depth_at_the_documented_limit():
+    payload = response()
+    nested = {}
+    current = nested
+    for _ in range(64):
+        child = {}
+        current['next'] = child
+        current = child
+    payload['message']['tool_calls'][0]['function']['arguments'] = nested
+    adapted = response_payload(PROFILE, payload, request())
+    assert json.loads(adapted['choices'][0]['message']['tool_calls'][0]['function']['arguments']) == nested
+
+
+def test_tool_arguments_reject_unbounded_node_count():
+    payload = response()
+    payload['message']['tool_calls'][0]['function']['arguments'] = {'values': list(range(10_001))}
+    with pytest.raises(NativeChatProtocolError, match='invalid'):
+        response_payload(PROFILE, payload, request())
+
+
 def test_falsey_non_list_calls_are_not_silently_treated_as_empty(value):
     payload = response()
     payload['message']['tool_calls'] = value
