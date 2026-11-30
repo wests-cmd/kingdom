@@ -1,6 +1,7 @@
 import datetime as dt
 import importlib.util
 import json
+import sys
 from pathlib import Path
 import tempfile
 import unittest
@@ -20,7 +21,7 @@ def policy():
                 projects={PROJECT:dict(revision=REV,checkout=str(Path(tempfile.gettempdir()) / 'repo'),recipes={
                     'smoke':dict(kind='harness',task=dict(prompt='Reviewed test',
                         metadata=dict(tool='harness.run@1.0.0',max_attempts=1,
-                            tool_parameters=dict(argv=['/usr/bin/python3','tests.py'],
+                            tool_parameters=dict(argv=[sys.executable,'tests.py'],
                                 cwd='r3cur',timeout_seconds=60,environment={}))))})})
 
 
