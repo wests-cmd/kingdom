@@ -70,7 +70,13 @@ peak-memory estimate, reservation, cgroup/provider MemoryMax fit, fleet-wide
 heavy-job lease or protection from an independent process starting afterward.
 It does not stop ThreadMap's independent service, inspect its model footprint,
 kill inference, protect CPU/IO latency or guarantee that an arbitrary model fits.
-Legacy unprofiled direct clients and stream paths are outside this narrow repair.
+Legacy unprofiled Ollama `generate` and `/models/stream` now reuse this gross headroom guard for loopback hosts. The
+stream route preflights before SSE headers so a pressure rejection remains a
+structured HTTP 503. Remote Ollama is not assessed using controller RAM.
+Environment-configured OpenAI-compatible direct calls remain outside because
+they have no saved hosting classification; do not infer remote host resources
+from the controller. This still does not establish model-specific peak memory,
+context fit or remote authenticated telemetry.
 Inference stays disabled until the applicable qualification and hardware gates
 pass. No original B01–B46 benchmark is newly accepted by these source tests.
 
@@ -94,8 +100,12 @@ pass. No original B01–B46 benchmark is newly accepted by these source tests.
   do not manufacture a dangerous pressure condition.
 - [ ] Separately qualify provider model/context budgets and supervised restart
   behavior before restoring inference on this low-resource host.
-- [ ] Broaden independently measured admission to legacy/stream paths and
-  authenticated remote host telemetry, without introducing another scheduler.
+- [x] Extend the same gross guard to legacy loopback Ollama generation and
+  streaming; remote Ollama is not measured using controller RAM.
+- [ ] Add authenticated remote-host telemetry and explicitly classified local
+  OpenAI-compatible legacy routing, or retire that legacy environment path.
+- [ ] Qualify per-model peak memory/context requirements and fleet-wide shared
+  resource reservations without introducing another scheduler.
 
 ## Retest and rollback
 

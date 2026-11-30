@@ -36,6 +36,11 @@ class ModelService:
         ollama = await self.ollama.health()
         return {"default_provider": self.default_provider, "ollama": ollama, "openai_compatible": {"configured": bool(self.openai_url and self.openai_key)}, "usage": self.usage}
 
+    def require_legacy_local_ollama_headroom(self):
+        """Reuse profile admission for legacy Ollama routes without treating remote RAM as local."""
+        from backend.models.capacity import require_local_headroom
+        require_local_headroom({'endpoint': self.ollama.base_url, 'provider': 'ollama'})
+
     async def generate(self, prompt, model=None, provider=None, profile=None, images=None):
         if not profile and not model and not provider:
             from backend.models.profiles import ModelProfiles
@@ -49,6 +54,7 @@ class ModelService:
         provider = provider or self.default_provider
         model = model or self.router.route(prompt)
         if provider == "ollama":
+            self.require_legacy_local_ollama_headroom()
             payload = await self.ollama.generate(model, prompt)
             result = ModelResult("ollama", model, payload.get("response", ""), {"prompt_tokens": payload.get("prompt_eval_count", 0), "completion_tokens": payload.get("eval_count", 0)})
         elif provider == "openai_compatible":
@@ -240,6 +246,7 @@ class ModelService:
         model = model or self.router.route(prompt)
         if provider != "ollama":
             raise RuntimeError("Streaming currently requires the Ollama provider")
+        self.require_legacy_local_ollama_headroom()
         async for token in self.ollama.stream(model, prompt):
             yield token
 
