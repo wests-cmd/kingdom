@@ -1,21 +1,31 @@
 # Kingdom
 
+Kingdom is a standalone, local-first AI command center and governed distributed runtime. Use your own models, tools and approved Knight computers without needing a browser for the native desktop application.
+
 ## Install Kingdom — no terminal needed
 
-**Choose your computer and click its installer.** This is the complete native desktop app; you do **not** need to clone the repository, install Python/Node/Docker, or choose **Code → Download ZIP**.
+**Stable — v1.2.11 (published November 26, 2026).** Choose your computer. These are the actual published installers, not source ZIPs or backend-only files.
 
-| Computer | Download Kingdom v1.2.9 (published) |
+| Computer | Stable download |
 | --- | --- |
-| Windows 64-bit (Intel/AMD) | **[Download Windows installer (.exe)](https://github.com/wests-cmd/kingdom/releases/download/v1.2.9/Kingdom-Setup-1.2.9.exe)** |
-| Intel Mac (not Apple Silicon) | **[Download macOS installer (.dmg)](https://github.com/wests-cmd/kingdom/releases/download/v1.2.9/Kingdom-1.2.9.dmg)** |
-| Linux 64-bit (Intel/AMD) | **[Download Linux AppImage](https://github.com/wests-cmd/kingdom/releases/download/v1.2.9/Kingdom-1.2.9.AppImage)** |
-| Debian/Ubuntu 64-bit | **[Download Debian package (.deb)](https://github.com/wests-cmd/kingdom/releases/download/v1.2.9/kingdom-desktop_1.2.9_amd64.deb)** |
+| Windows 64-bit (Intel/AMD) | **[Windows installer (.exe)](https://github.com/wests-cmd/kingdom/releases/download/v1.2.11/Kingdom-Setup-1.2.11.exe)** |
+| Intel Mac (not Apple Silicon) | **[macOS installer (.dmg)](https://github.com/wests-cmd/kingdom/releases/download/v1.2.11/Kingdom-1.2.11.dmg)** |
+| Linux 64-bit (Intel/AMD) | **[Linux AppImage](https://github.com/wests-cmd/kingdom/releases/download/v1.2.11/Kingdom-1.2.11.AppImage)** |
+| Debian/Ubuntu 64-bit (Intel/AMD) | **[Debian package (.deb)](https://github.com/wests-cmd/kingdom/releases/download/v1.2.11/kingdom-desktop_1.2.11_amd64.deb)** |
 
-**Source vs installed app:** Published v1.2.9 includes the Quick Kingdom assistant and instant shortcuts. The new [Command Center](docs/COMMAND_CENTER.md) is a v1.2.10 source candidate, not included in the published v1.2.9 installers. A source merge never changes an installed copy.
+[Latest stable release](https://github.com/wests-cmd/kingdom/releases/latest) · [SHA256SUMS](https://github.com/wests-cmd/kingdom/releases/download/v1.2.11/SHA256SUMS) · [Release manifest](https://github.com/wests-cmd/kingdom/releases/download/v1.2.11/release-manifest.json)
 
-**After downloading:** open the package, follow your operating system's normal install steps, then launch **Kingdom**. Follow guided setup, choose a profile, select **Runtime → Start Runtime**, and try **Tasks → Analyze text**. That first built-in task does not need an external AI model. Check its status and result.
+Install and launch Kingdom. On its own computer the opening passcode is optional, off by default; no owner code needs to be created for ordinary local use. Start Runtime and try built-in text analysis without an external model. For remote computers or phones, use authorized device pairing. Windows and Intel macOS installers are unsigned, and the Mac package is not notarized; do not bypass operating-system security warnings. No published Apple Silicon, Android APK or iOS IPA is currently supplied.
 
-These Windows/macOS packages are **unsigned**, and macOS is **not notarized**. Respect your operating system's security warnings; do not turn off security protections to force installation. Apple Silicon, Android APK and iOS IPA release packages are not supplied. [See all current release assets](https://github.com/wests-cmd/kingdom/releases/latest) and [troubleshooting steps](docs/GETTING_STARTED_VIDEO.md).
+## Try the next Kingdom — v1.3.0 development preview
+
+The new runtime, model capacity, recovery, unified work overview and optional-passcode improvements are being developed in [PR #200](https://github.com/wests-cmd/kingdom/pull/200). This is not the stable release.
+
+- [Most recent verified native test build inspected](https://github.com/wests-cmd/kingdom/actions/runs/46301747621) — commit `08a78276a8f201ab5ed9762d94b24943691c3958`. Sign in to GitHub and download the OS-specific **kingdom-verified** artifact ZIP at the bottom of the run; extract it, read the included manifest and use the matching installer. These are CI test builds, not a published stable release. Artifacts may expire.
+- [Newest optional-passcode changes and build status](https://github.com/wests-cmd/kingdom/actions/runs/46426296750) — commit `82a8bc87e9f4e7268b73d1a9c0554e87e1efc54f`; this run must finish successfully before use. It adds separate save and enable controls for startup protection.
+- [Current native build history](https://github.com/wests-cmd/kingdom/actions/workflows/release.yml) and [development branch](https://github.com/wests-cmd/kingdom/tree/feat/v1.3.0-unified-runtime-model-matrix).
+
+Use a disposable test environment or separate backed-up installation; do not overwrite your working installation simply to try an unqualified candidate. The stable updater does not select preview artifacts. The preview is promoted only after exact-source regression, comparative improvement, model, installed and security acceptance; the prior stable remains available for recovery. See [release process](docs/RELEASE_PROCESS.md).
 
 ## Watch: Download and use Kingdom (beginner video)
 
@@ -33,11 +43,9 @@ plan → place → execute → verify → remember → adapt. A connected comput
 AI answer is not proof that a task completed.
 
 **Current stable native downloads:** [Latest published Kingdom release](https://github.com/wests-cmd/kingdom/releases/latest).
-The pinned installer links above point to v1.2.9; if a newer release is shown
-above, use its assets and matching SHA-256 checksums. Source branches and
-installed applications can differ.
+The installer links above were verified against published v1.2.11 assets. Source branches, preview artifacts and installed applications are distinct.
 
-**Security status:** v1.2.9 includes the prior compromise gate and final Docker-image dependency audit. These checks do not establish physical
+**Security status:** Published v1.2.11 is the stable download baseline. Source and packaging checks do not certify all installed security gates. These checks do not establish physical
 multi-computer security acceptance or OS signing. See [open security acceptance](https://github.com/wests-cmd/kingdom/issues/172).
 
 <img src="frontend/public/branding/kingdom-icon.png" alt="Kingdom crowned K" width="72">
@@ -46,7 +54,7 @@ multi-computer security acceptance or OS signing. See [open security acceptance]
 
 The **four matching, one-click downloads are at the top of this README**. Open the selected package; native releases include the backend runtime. Do not download the source ZIP or a backend-only executable when you want the desktop app.
 
-For integrity checks, use the [v1.2.9 SHA256SUMS](https://github.com/wests-cmd/kingdom/releases/download/v1.2.9/SHA256SUMS) and [release manifest](https://github.com/wests-cmd/kingdom/releases/download/v1.2.9/release-manifest.json). The macOS package targets **Intel**; Windows/macOS are unsigned, and the Mac package is not notarized. These packages are not ARM64 or mobile releases. If app-control blocks the install, do not bypass protections: see [beginner troubleshooting](docs/GETTING_STARTED_VIDEO.md) or [report a problem](https://github.com/wests-cmd/kingdom/issues).
+For integrity checks, use the [v1.2.11 SHA256SUMS](https://github.com/wests-cmd/kingdom/releases/download/v1.2.11/SHA256SUMS) and [release manifest](https://github.com/wests-cmd/kingdom/releases/download/v1.2.11/release-manifest.json). The macOS package targets **Intel**; Windows/macOS are unsigned, and the Mac package is not notarized. These packages are not ARM64 or mobile releases. If app-control blocks the install, do not bypass protections: see [beginner troubleshooting](docs/GETTING_STARTED_VIDEO.md) or [report a problem](https://github.com/wests-cmd/kingdom/issues).
 
 You can test built-in text analysis without a model. For model-generated answers, configure and test a supported provider under **Routing**. An optional local opening passcode starts disabled; pairing and owner access require separate authorization. [Mission guide](docs/MISSION_WORKSPACE.md).
 

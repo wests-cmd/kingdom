@@ -1,3 +1,5 @@
+> **Download and release status:** the published stable baseline is [v1.2.11](https://github.com/wests-cmd/kingdom/releases/tag/v1.2.11); [v1.3.0 development](https://github.com/wests-cmd/kingdom/pull/200) is a separate test candidate. Use the [README download table](../README.md#install-kingdom--no-terminal-needed) for published assets and preview instructions. Older version references below are historical checkpoints, not current download advice.
+
 # Verified status and remaining work
 
 Published native release at this candidate snapshot: [v1.2.7](https://github.com/wests-cmd/kingdom/releases/tag/v1.2.7). It has versioned Windows, Intel macOS, Linux AppImage and Debian x86_64 installers, release manifest and SHA256SUMS. The latest source changes (user visibility and mesh-revocation hardening) have been merged **after** v1.2.7 and are being prepared for v1.2.8. Merging code does **not** replace existing published installers or update installed computers.

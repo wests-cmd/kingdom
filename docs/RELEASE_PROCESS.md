@@ -1,8 +1,18 @@
-# Preparing a native stable release
+# Preparing native stable and preview releases
 
 ## Current preparation checkpoint
 
-The v1.2.7 release was published before merged user-visibility and mesh-heartbeat patches in PRs #180, #182 and #183. Prepare **v1.2.8** as a new versioned, reviewed native release, never by overwriting the v1.2.7 tag/assets. The candidate synchronizes backend, frontend, desktop, mobile-source metadata and compatibility and includes [v1.2.8 notes](releases/v1.2.8.md). Native publication requires the candidate's exact-source Windows/Intel macOS/Linux installer tests and artifact hashes. Mobile source metadata is not an APK/IPA release, and no tag is considered published merely because the source is merged.
+Published stable: [v1.2.11](https://github.com/wests-cmd/kingdom/releases/tag/v1.2.11). The v1.3.0 candidate is on [PR #200](https://github.com/wests-cmd/kingdom/pull/200). Native CI artifacts are opt-in test downloads, not stable releases.
+
+## Two-track delivery
+
+1. Stable: latest published release only; pin download links and checksums to its exact verified asset inventory.
+2. Preview: immutable source SHA and native workflow run; expose artifacts only after the exact-source native test passes. Label the branch, version, SHA, platform, signing limits and expiry. Use a disposable environment or independent backed-up data. Never replace stable assets with a preview.
+3. Compare against the current stable baseline: reproduce the target improvement, confirm regressions and resource use, verify local startup without a mandatory passcode, check full integrated task/approval/receipt and recovery paths. Record real model and installed security gates separately. A CI success alone is not promotion evidence.
+4. Promote only when all required gates and independent trust-policy review pass. Prepare a new exact stable version and reviewed notes, merge through normal checks, run the existing exact-main native publication pipeline. Do not move existing tags or delete the rollback release.
+5. After publication verify actual release assets and checksums, reconcile the default README, docs/status and updater-facing metadata. Test installation, health and rollback before advertising new capabilities. Continue the next preview from the newly proven stable baseline.
+
+A preview CI artifact is not a permanent signed prerelease package and must not be advertised as one. The existing stable updater intentionally ignores prereleases. Keep the live-model and physical acceptance gates intact.
 
 The canonical version is the literal `STATE['version']` in backend/state.py.
 Native CI resolves it once, validates the four package versions and three lockfile
