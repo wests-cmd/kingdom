@@ -88,10 +88,10 @@ class KingdomSDK:
                         )
                     key = uuid.uuid4().hex
                     self._pending_direct[fingerprint] = key
-            # Keep the key stable while any identical submission is in flight.
-            # A fast receipt must not let a third concurrent caller create a new
-            # task while another retry with this same intent is still unresolved.
-            self._pending_direct_inflight[fingerprint] = self._pending_direct_inflight.get(fingerprint, 0) + 1
+                # Keep the key stable while any identical submission is in flight.
+                # A fast receipt must not let a third concurrent caller create a new
+                # task while another retry with this same intent is still unresolved.
+                self._pending_direct_inflight[fingerprint] = self._pending_direct_inflight.get(fingerprint, 0) + 1
         else:
             if not isinstance(idempotency_key, str) or not ADMISSION_KEY.fullmatch(idempotency_key):
                 raise ValueError("Invalid idempotency_key")
