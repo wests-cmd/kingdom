@@ -1,6 +1,7 @@
 """Owner-managed links between independent Kingdoms, with mutual pairing."""
 from backend.cluster.peer_endpoints import endpoint
 import asyncio
+import threading
 import httpx
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field, ConfigDict
@@ -171,32 +172,37 @@ async def refresh_mesh():
     await sync_mesh()
 
 _analysis_worker=None
+_analysis_worker_lock=threading.Lock()
 def configured_analysis_worker():
     global _analysis_worker
     if _analysis_worker is None:
-        from backend.api import engine
-        from backend.storage.db import db
-        from backend.cluster.peer_analysis import PeerAnalysis
-        def permitted():
-            coder=engine.swarm.registry.get('coder')
-            return (engine.status()['running'] and engine.execution_policy.get()['level'] in {1,3,4,5} and coder is not None
-                    and 'compute' in engine.security.nodes.get_node_capabilities('coder')
-                    and 'compute' in coder.zero_trust.nodes.get_node_capabilities('coder'))
-        async def exchange(peer_id,message):
-            peer=await asyncio.to_thread(node_registry.get_node,peer_id)
-            if not peer:raise ValueError('Peer is no longer approved')
-            address=endpoint((peer.connection_metadata or {})['kingdom_endpoint'])
-            from backend.cluster.mesh_api import mesh_tls
-            tls=await asyncio.to_thread(mesh_tls)
-            async with httpx.AsyncClient(timeout=8,follow_redirects=False,trust_env=False,verify=tls) as client:
-                response=await client.post(address+'/nodes/rpc',json=message)
-                response.raise_for_status();return response.json()
-        _analysis_worker=PeerAnalysis(db,node_registry,KingdomIdentity.get_or_create(),permitted,exchange,event_bus.publish)
+        with _analysis_worker_lock:
+            if _analysis_worker is None:
+                from backend.api import engine
+                from backend.storage.db import db
+                from backend.cluster.peer_analysis import PeerAnalysis
+                def permitted():
+                    coder=engine.swarm.registry.get('coder')
+                    return (engine.status()['running'] and engine.execution_policy.get()['level'] in {1,3,4,5} and coder is not None
+                            and 'compute' in engine.security.nodes.get_node_capabilities('coder')
+                            and 'compute' in coder.zero_trust.nodes.get_node_capabilities('coder'))
+                async def exchange(peer_id,message):
+                    peer=await asyncio.to_thread(node_registry.get_node,peer_id)
+                    if not peer:raise ValueError('Peer is no longer approved')
+                    address=endpoint((peer.connection_metadata or {})['kingdom_endpoint'])
+                    from backend.cluster.mesh_api import mesh_tls
+                    tls=await asyncio.to_thread(mesh_tls)
+                    async with httpx.AsyncClient(timeout=8,follow_redirects=False,trust_env=False,verify=tls) as client:
+                        response=await client.post(address+'/nodes/rpc',json=message)
+                        response.raise_for_status();return response.json()
+                _analysis_worker=PeerAnalysis(db,node_registry,KingdomIdentity.get_or_create(),permitted,exchange,event_bus.publish)
     return _analysis_worker
 
 
 async def consume_peer_analysis(node_id):
-    worker = configured_analysis_worker()
+    # First-use construction opens the durable receipt table; keep SQLite off
+    # the Commander event loop just like later registry and receipt operations.
+    worker = await asyncio.to_thread(configured_analysis_worker)
     from backend.api import engine, task_lease_manager, handle_cluster_rpc, RPCMessageRequest
     from backend.cluster.peer_analysis_return import dispatch_one
     result = await dispatch_one(worker, node_id, engine, task_lease_manager,
