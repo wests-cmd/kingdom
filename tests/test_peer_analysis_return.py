@@ -71,39 +71,49 @@ def test_only_explicit_feature_reports_change_persisted_support(tmp_path, monkey
 
 
 @pytest.mark.parametrize('delay', ['sqlite', 'acceptance'])
-def test_slow_sqlite_and_acceptance_leave_heartbeat_loop_responsive(offered, delay):
+def test_slow_sqlite_and_acceptance_leave_heartbeat_loop_responsive(offered, delay, monkeypatch):
     database, controller, engine, leases, accept, _, _ = responsive_pair(offered)
-    locked = threading.Event()
-    threads = []
+    worker_threads = []
     if delay == 'sqlite':
-        def busy_database():
-            with database.get_connection() as conn:
-                conn.execute('BEGIN EXCLUSIVE')
-                locked.set()
+        # The fixture uses a pre-leased task, so selection is read-only. In WAL
+        # mode BEGIN EXCLUSIVE does not block this reader; instead delay the
+        # real connection acquisition to exercise the exact synchronous path.
+        original_connection = database.get_connection
+        delayed = threading.Event()
+
+        def slow_connection():
+            worker_threads.append(threading.get_ident())
+            if not delayed.is_set():
+                delayed.set()
                 time.sleep(.35)
-        thread = threading.Thread(target=busy_database)
-        thread.start(); threads.append(thread)
-        assert locked.wait(2)
+            return original_connection()
+
+        monkeypatch.setattr(database, 'get_connection', slow_connection)
     else:
-        original = accept
+        original_accept = accept
+
         def accept(proof):
+            worker_threads.append(threading.get_ident())
             time.sleep(.35)
-            return original(proof)
+            return original_accept(proof)
 
     async def observe():
+        loop_thread = threading.get_ident()
         beats = 0
         pending = asyncio.create_task(dispatch_one(controller, 'worker', engine, leases, accept))
         while not pending.done():
             await asyncio.sleep(.01)
             beats += 1
         result = await pending
-        return result, beats
-    try:
-        result, beats = asyncio.run(observe())
-        assert result['status'] == 'verified'
-        assert beats >= 8, 'Slow storage/verification blocked unrelated heartbeat ticks'
-    finally:
-        for thread in threads: thread.join(2)
+        return result, beats, loop_thread
+
+    result, beats, loop_thread = asyncio.run(observe())
+    assert result['status'] == 'verified'
+    assert beats >= 8, 'Slow storage/verification blocked unrelated heartbeat ticks'
+    assert worker_threads, 'The selected blocking operation was not exercised'
+    assert all(thread_id != loop_thread for thread_id in worker_threads), (
+        'Synchronous storage/verification ran on the network event-loop thread'
+    )
 
 
 def test_cancelling_blocked_selection_retains_lease_without_sending_or_detaching_claim(offered, monkeypatch):
