@@ -214,7 +214,7 @@ jobs:
           gh api 'repos/'"$GH_REPO"'/git/ref/heads/main' --jq .object.sha | grep -Fx "$RELEASE_COMMIT"
           python scripts/validate_version.py --release-identity > verified-identity.txt
           if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
-            echo "A draft or published release already exists for $RELEASE_TAG; refusing to delete or replace it."
+            echo "A draft or published release already exists for $RELEASE_TAG; refusing to replace stable assets or delete an existing release."
             exit 1
           fi
           if gh api "repos/$GH_REPO/git/ref/tags/$RELEASE_TAG" > existing-tag.json 2>/dev/null; then
