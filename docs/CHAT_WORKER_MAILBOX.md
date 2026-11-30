@@ -71,7 +71,7 @@ Create a separate owner-local manifest file containing only project entries:
 
 The example values are deliberately placeholders, not deployable pins. Obtain each full SHA from the locally reviewed project checkout and verify it against the intended GitHub source. `checkout: null` and an empty recipe map mean probe-only enrollment. A dispatch-capable entry requires an absolute clean local checkout and a separately reviewed fixed recipe; do not infer or generate either from a queue issue.
 
-First run a dry-run. The helper requires both files to be worker-owned, regular, singly linked, mode 0600 files and prints the current policy and manifest SHA-256 values without showing credential contents:
+First run a dry-run. The helper requires both parent directories to be worker-owned mode 0700 and both files to be worker-owned, regular, singly linked, mode 0600 files and prints the current policy and manifest SHA-256 values without showing credential contents:
 
 ```bash
 python3 scripts/extend-chat-worker-enrollment.py --policy /path/to/existing/policy.json --manifest /path/to/reviewed-projects.json
