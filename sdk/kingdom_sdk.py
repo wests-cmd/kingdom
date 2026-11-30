@@ -31,6 +31,8 @@ class KingdomSDK:
         # written to disk; callers that need retry across SDK restarts supply a
         # caller-persisted idempotency_key explicitly.
         self._pending_direct: Dict[str, str] = {}
+        self._pending_direct_inflight: Dict[str, int] = {}
+        self._pending_direct_receipts = set()
         self._pending_direct_lock = threading.Lock()
 
     def close(self):
@@ -86,23 +88,38 @@ class KingdomSDK:
                         )
                     key = uuid.uuid4().hex
                     self._pending_direct[fingerprint] = key
+            # Keep the key stable while any identical submission is in flight.
+            # A fast receipt must not let a third concurrent caller create a new
+            # task while another retry with this same intent is still unresolved.
+            self._pending_direct_inflight[fingerprint] = self._pending_direct_inflight.get(fingerprint, 0) + 1
         else:
             if not isinstance(idempotency_key, str) or not ADMISSION_KEY.fullmatch(idempotency_key):
                 raise ValueError("Invalid idempotency_key")
             key = idempotency_key
 
         snapshot_payload["idempotency_key"] = key
-        response = self.client.post(snapshot_path, json=snapshot_payload)
-        response.raise_for_status()
-        result = response.json()
-
-        # An HTTP success without a durable task identity is still ambiguous.
-        # Keep the key so the caller can safely retry the exact same operation.
-        if tracked and isinstance(result, dict) and isinstance(result.get("id"), str) and result["id"].strip():
-            with self._pending_direct_lock:
-                if self._pending_direct.get(fingerprint) == key:
-                    self._pending_direct.pop(fingerprint, None)
-        return result
+        receipt = False
+        try:
+            response = self.client.post(snapshot_path, json=snapshot_payload)
+            response.raise_for_status()
+            result = response.json()
+            # An HTTP success without a durable task identity is still ambiguous.
+            # Keep the key so the caller can safely retry the exact same operation.
+            receipt = isinstance(result, dict) and isinstance(result.get("id"), str) and bool(result["id"].strip())
+            return result
+        finally:
+            if tracked:
+                with self._pending_direct_lock:
+                    if receipt:
+                        self._pending_direct_receipts.add(fingerprint)
+                    remaining = self._pending_direct_inflight.get(fingerprint, 1) - 1
+                    if remaining > 0:
+                        self._pending_direct_inflight[fingerprint] = remaining
+                    else:
+                        self._pending_direct_inflight.pop(fingerprint, None)
+                        if fingerprint in self._pending_direct_receipts:
+                            self._pending_direct.pop(fingerprint, None)
+                            self._pending_direct_receipts.discard(fingerprint)
 
     def submit_task(self, prompt: str, metadata: Optional[Dict[str, Any]] = None, *,
                     idempotency_key: Optional[str] = None) -> Dict[str, Any]:
