@@ -85,9 +85,12 @@ jobs:
       - name: Compile Standalone Backend Executable
         run: |
           pyinstaller --onefile --name kingdom-backend backend/main.py
+          pyinstaller --onefile --name kingdom-test-runner --collect-all pytest --collect-all pluggy backend/runtime/project_test_runner.py
           mkdir -p desktop/bin
           cp dist/kingdom-backend desktop/bin/kingdom-backend
-          chmod +x desktop/bin/kingdom-backend
+          cp dist/kingdom-test-runner desktop/bin/kingdom-test-runner
+          chmod +x desktop/bin/kingdom-backend desktop/bin/kingdom-test-runner
+          desktop/bin/kingdom-test-runner --version
       - name: Build Production Frontend
         run: |
           cd frontend

@@ -40,13 +40,15 @@ quotas and plan limits still apply.
 - A strict JSON review report is validated. Critical/high findings force a
   repair request even if the reviewer labels the result PASS.
 - Reviewer PASS dispatches the existing governed `process.run@1.0.0` project-test
-  job. The current Kingdom QA profile runs
-  `python -m pytest -q -p no:cacheprovider tests/test_agent_team.py tests/test_harness_connections.py`.
+  job for `tests/test_agent_team.py` and `tests/test_harness_connections.py`.
+  Source checkouts use `python -m backend.runtime.project_test_runner`; packaged
+  desktop builds invoke the sibling `kingdom-test-runner` executable beside
+  `kingdom-backend`, so a system Python installation is not required.
 - The project-test report verifies the task receipt, process exit code, and a
-  nonempty pytest pass summary. The Kingdom backend Python interpreter must have
-  pytest installed; Kingdom does not install dependencies automatically. A
-  receipt-backed nonzero exit can trigger a bounded repair; missing, truncated,
-  or invalid evidence is held for the owner.
+  nonempty pytest pass summary. Pytest is included in Kingdom's runtime/build
+  dependencies and the desktop test-runner binary. A receipt-backed nonzero exit
+  can trigger a bounded repair; missing, truncated, or invalid evidence is held
+  for the owner.
 - Only one team run can be active at a time. The default is one implementation
   attempt; the owner may explicitly select up to three attempts. Each individual
   test command is admitted once and is never replayed as the same task.

@@ -143,6 +143,17 @@ class AgentTeamService:
             raise ValueError("Could not establish a trustworthy Git base commit")
         return head
 
+    @staticmethod
+    def _test_runner_command():
+        if getattr(sys, "frozen", False):
+            suffix = ".exe" if sys.platform == "win32" else ""
+            runner = Path(sys.executable).with_name("kingdom-test-runner" + suffix)
+            if not runner.is_file():
+                raise ValueError("Packaged Kingdom test runner is missing beside the backend executable")
+            return [str(runner)]
+        self._test_runner_command()
+        return [sys.executable, "-m", "backend.runtime.project_test_runner"]
+
     def create(self, *, idempotency_key, objective, cwd, implementer_id,
                reviewer_id, max_attempts=1, usage_confirmed=False, owner_id="owner"):
         if usage_confirmed is not True:
@@ -357,8 +368,8 @@ class AgentTeamService:
                 "actor": "owner", "actor_id": state["owner_id"], "source": "owner_direct",
                 "tool": "process.run@1.0.0", "capability": "process.execute",
                 "tool_parameters": {
-                    "argv": [
-                        sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider",
+                    "argv": self._test_runner_command() + [
+                        "-q", "-p", "no:cacheprovider",
                         "tests/test_agent_team.py", "tests/test_harness_connections.py",
                     ],
                     "cwd": state["workspace"], "timeout_seconds": 120,
@@ -545,7 +556,7 @@ class AgentTeamService:
                     "evidence": summary_line,
                 }],
                 "tests_observed": [{
-                    "command": "python -m pytest -q -p no:cacheprovider tests/test_agent_team.py tests/test_harness_connections.py",
+                    "command": "Kingdom packaged/source pytest runner: tests/test_agent_team.py tests/test_harness_connections.py",
                     "status": "failed", "note": "Failure is backed by the retained process task receipt.",
                 }],
             }

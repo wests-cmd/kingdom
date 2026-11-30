@@ -17,7 +17,7 @@ report=local_release(root)
 report['revision']=subprocess.check_output(['git','rev-parse','HEAD'],cwd=root,text=True).strip()
 manifest.write_text(json.dumps(report,indent=2),encoding='utf-8')
 # An ignored development binary can be present in a checkout. Stage only this build.
-for name in ("kingdom-backend", "kingdom-backend.exe"):
+for name in ("kingdom-backend", "kingdom-backend.exe", "kingdom-test-runner", "kingdom-test-runner.exe"):
     candidate = bin_dir / name
     if candidate.exists():
         candidate.unlink()
@@ -36,7 +36,17 @@ subprocess.run([
     "--add-data", f"{manifest}:.",
     str(root / "scripts" / "desktop_backend.py"),
 ], cwd=root, check=True)
+runner_suffix = ".exe" if sys.platform == "win32" else ""
+runner_name = "kingdom-test-runner" + runner_suffix
+subprocess.run([
+    sys.executable, "-m", "PyInstaller", "--noconfirm", "--clean", "--onefile",
+    "--name", "kingdom-test-runner", "--distpath", str(dist_dir), "--paths", str(root),
+    "--collect-all", "pytest", "--collect-all", "pluggy",
+    str(root / "backend" / "runtime" / "project_test_runner.py"),
+], cwd=root, check=True)
 if signed_directory:
     # Keep backend.exe at the existing launcher path while exposing every DLL
     # and extension for signing before they enter the desktop installer.
     shutil.copytree(dist_dir/'kingdom-backend', bin_dir, dirs_exist_ok=True)
+    shutil.copy2(dist_dir / runner_name, bin_dir / runner_name)
+subprocess.run([str(bin_dir / runner_name), "--version"], cwd=root, check=True)
