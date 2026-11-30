@@ -22,7 +22,8 @@ MAX_PRIVATE_FILE = 131072
 
 
 def require_posix():
-    if os.name != 'posix' or not hasattr(os, 'getuid') or not hasattr(os, 'O_NOFOLLOW'):
+    required = ('getuid', 'O_NOFOLLOW', 'O_DIRECTORY')
+    if os.name != 'posix' or any(not hasattr(os, name) for name in required):
         raise OSError('Local enrollment updates require POSIX owner, mode and no-follow checks')
 
 
@@ -31,17 +32,25 @@ def read_private(path):
     path = Path(path)
     if not path.is_absolute():
         raise ValueError('Use an absolute local file path')
-    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
-    with os.fdopen(fd, 'rb') as handle:
-        info = os.fstat(handle.fileno())
-        if (not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid()
-                or info.st_mode & 0o077 or info.st_nlink != 1):
-            raise ValueError('Policy and manifest must be regular, singly linked, worker-owned mode-0600 files')
-        raw = handle.read(MAX_PRIVATE_FILE + 1)
-        if len(raw) > MAX_PRIVATE_FILE:
-            raise ValueError('Policy or manifest exceeds the 128 KiB limit')
-        identity = (info.st_dev, info.st_ino, info.st_mtime_ns, info.st_size, info.st_mode)
-    return raw, identity
+    parent_fd = os.open(path.parent, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        parent_info = os.fstat(parent_fd)
+        if (not stat.S_ISDIR(parent_info.st_mode) or parent_info.st_uid != os.getuid()
+                or parent_info.st_mode & 0o077):
+            raise ValueError('Policy and manifest parent directories must be worker-owned mode-0700 directories')
+        fd = os.open(path.name, os.O_RDONLY | os.O_NOFOLLOW, dir_fd=parent_fd)
+        with os.fdopen(fd, 'rb') as handle:
+            info = os.fstat(handle.fileno())
+            if (not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid()
+                    or info.st_mode & 0o077 or info.st_nlink != 1):
+                raise ValueError('Policy and manifest must be regular, singly linked, worker-owned mode-0600 files')
+            raw = handle.read(MAX_PRIVATE_FILE + 1)
+            if len(raw) > MAX_PRIVATE_FILE:
+                raise ValueError('Policy or manifest exceeds the 128 KiB limit')
+            identity = (info.st_dev, info.st_ino, info.st_mtime_ns, info.st_size, info.st_mode)
+        return raw, identity
+    finally:
+        os.close(parent_fd)
 
 
 def validate_manifest(value):
