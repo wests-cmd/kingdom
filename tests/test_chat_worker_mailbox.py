@@ -17,7 +17,7 @@ PROJECT = 'example/project'
 def policy():
     return dict(owner_id=7, queue_repo='example/private-queue', worker_id='DT1', hostname='dt1', kingdom_port=8000,
                 github_token_file='/private/gh', kingdom_token_file='/private/lab',
-                projects={PROJECT:dict(revision=REV,checkout='/local/repo',recipes={
+                projects={PROJECT:dict(revision=REV,checkout=str(Path(tempfile.gettempdir()) / 'repo'),recipes={
                     'smoke':dict(kind='harness',task=dict(prompt='Reviewed test',
                         metadata=dict(tool='harness.run@1.0.0',max_attempts=1,
                             tool_parameters=dict(argv=['/usr/bin/python3','tests.py'],
