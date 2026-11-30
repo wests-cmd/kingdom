@@ -88,6 +88,16 @@ export async function revokeNode(nodeId, reason = "Administrator revoked node") 
   return res.data;
 }
 
+export async function approveMobileDevice(deviceId) {
+  const res = await api.post(`/mobile/${encodeURIComponent(deviceId)}/approve`);
+  return res.data;
+}
+
+export async function revokeMobileDevice(deviceId) {
+  const res = await api.post(`/mobile/${encodeURIComponent(deviceId)}/revoke`);
+  return res.data;
+}
+
 export const apiHelper = {
   getSystemVersion,
   getKingdomIdentity,
@@ -97,7 +107,9 @@ export const apiHelper = {
   processNodePairing,
   approveNode,
   rejectNode,
-  revokeNode
+  revokeNode,
+  approveMobileDevice,
+  revokeMobileDevice
 };
 
 export { apiHelper as api };

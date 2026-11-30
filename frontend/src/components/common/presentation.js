@@ -10,7 +10,10 @@ export function capabilityLabel(value) {
  return known.includes(value) ? value.replaceAll('_',' ').replaceAll('.',' ') : 'Unsupported capability metadata'
 }
 export function fingerprintLabel(value) {
- return typeof value === 'string' && /^[a-f0-9]{64}$/i.test(value) ? value : 'No verified fingerprint recorded'
+ return typeof value === 'string' && /^(?:[a-f0-9]{64}|(?:[a-f0-9]{2}:){15}[a-f0-9]{2})$/i.test(value) ? value : 'No verified fingerprint recorded'
+}
+export function isMobileCompanion(node) {
+ return typeof node?.role==='string'&&node.role.toLowerCase()==='mobile_gateway'||node?.public_identity?.node_type==='mobile'
 }
 export function nodeStateLabel(value) {
  return ['CONNECTED','APPROVED','PENDING','PENDING_APPROVAL','DISCOVERED','DISCONNECTED','OFFLINE','STALE','REVOKED','REJECTED','QUARANTINED','healthy','idle','ready','working','running'].includes(value) ? value : 'Unknown'

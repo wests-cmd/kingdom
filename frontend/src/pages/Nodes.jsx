@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { api } from '../api';
-import DevicePairing from '../components/DevicePairing';
+import DevicePairing,{MobileCompanions} from '../components/DevicePairing';
 import ConnectDevice from './ConnectDevice';
 import CommandGroups from '../components/CommandGroups';
 import useLiveData from '../hooks/useLiveData';
@@ -9,7 +9,7 @@ import KingdomPeers from '../components/KingdomPeers';
 import ComputerIdentity from '../components/ComputerIdentity';
 import ComputerTopology from '../components/ComputerTopology';
 import KingdomUpdates from '../components/KingdomUpdates';
-import {deviceLabel,capabilityLabel,fingerprintLabel,nodeStateLabel} from '../components/common/presentation';
+import {deviceLabel,capabilityLabel,fingerprintLabel,nodeStateLabel,isMobileCompanion} from '../components/common/presentation';
 
 function powerLabel(power) {
   if (power?.status === 'no_battery') return 'No battery reported';
@@ -22,6 +22,8 @@ export function Nodes() {
   const [kingdomIdentity, setKingdomIdentity] = useState(null);
   const [nodes, setNodes] = useState([]);
   const [pendingNodes, setPendingNodes] = useState([]);
+  const [companions,setCompanions] = useState([]);
+  const [mobileBusy,setMobileBusy] = useState(''),[mobileMessage,setMobileMessage] = useState('');
   const [loading, setLoading] = useState(true);
   const [error,setError] = useState("");
   const [showPairModal, setShowPairModal] = useState(false);
@@ -39,8 +41,9 @@ export function Nodes() {
         api.listPendingNodes()
       ]);
       setKingdomIdentity(idData);
-      setNodes((nodesData || []).filter(node => !node.is_local && node.public_identity && node.fingerprint));
-      setPendingNodes(pendingData || []);
+      setNodes((nodesData || []).filter(node => !node.is_local && !isMobileCompanion(node) && node.public_identity && node.fingerprint));
+      setCompanions((nodesData || []).filter(node => !node.is_local && isMobileCompanion(node)));
+      setPendingNodes((pendingData || []).filter(node => !isMobileCompanion(node)));
     } catch (err) {
       setError('Could not refresh device records. Check the Kingdom connection.');
     } finally {
@@ -90,6 +93,20 @@ export function Nodes() {
     } catch (err) {
       alert('Failed to revoke node: ' + err.message);
     }
+  };
+
+  const handleMobileAction = async (device,action) => {
+    if(action==='revoke'&&!confirm(`Revoke companion access for ${deviceLabel(device.public_identity?.display_name||device.id,'this device')}?`))return;
+    setMobileBusy(device.id);setMobileMessage('');
+    try {
+      const result=action==='approve'?await api.approveMobileDevice(device.id):await api.revokeMobileDevice(device.id);
+      if(result.device_id!==device.id||result.status!==(action==='approve'?'approved':'revoked'))throw new Error('Unconfirmed companion change');
+      setMobileMessage(action==='approve'?'Companion approval recorded. No compute or owner access was granted.':'Companion access revoked.');
+      await fetchClusterState();
+    } catch(err) {
+      const detail=err.response?.data?.detail;
+      setMobileMessage(typeof detail==='string'?detail:'The companion change could not be confirmed. Refresh records before retrying.');
+    } finally {setMobileBusy('');}
   };
 
 
@@ -166,6 +183,8 @@ export function Nodes() {
           {task.result ? <TaskResult result={task.result} taskId={task.id}/> : <p className="muted">No execution result recorded.</p>}
         </article>)}
       </section>
+      <MobileCompanions devices={companions} loading={loading} error={error} busyId={mobileBusy} onApprove={device=>handleMobileAction(device,'approve')} onRevoke={device=>handleMobileAction(device,'revoke')}/>
+      {mobileMessage&&<p role="status">{mobileMessage}</p>}
       {/* Navigation Tabs */}
       <div style={{ display: "flex", flexWrap:"wrap", borderBottom: "1px solid var(--surface-border)", fontSize: "13px", fontWeight: "500" }}>
         <button
