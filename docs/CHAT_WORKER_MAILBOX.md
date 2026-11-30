@@ -50,6 +50,43 @@ python3 scripts/chat-worker-mailbox.py --policy /path/to/private-policy.json --s
 
 The initial probe reads the local authenticated /model-lab hardware summary. It does not train, install dependencies, allocate disks or change existing services.
 
+## Extending one existing local policy to the seven shared projects
+
+The bootstrap helper `scripts/enroll-chat-worker.py` creates a new configuration directory for one initial project. Do not rerun it into an existing directory, create seven relay instances, or reset the SQLite journal. Use `scripts/extend-chat-worker-enrollment.py` to add reviewed project entries to the existing single policy.
+
+Create a separate owner-local manifest file containing only project entries:
+
+```json
+{
+  "projects": {
+    "wests-cmd/kingdom": {"revision": "FULL_40_HEX_SHA", "checkout": null, "recipes": {}},
+    "wests-cmd/Centipede-os": {"revision": "FULL_40_HEX_SHA", "checkout": null, "recipes": {}},
+    "wests-cmd/autonomous-workshop": {"revision": "FULL_40_HEX_SHA", "checkout": null, "recipes": {}},
+    "wests-cmd/discord-bot": {"revision": "FULL_40_HEX_SHA", "checkout": null, "recipes": {}},
+    "wests-cmd/SentinelTrade": {"revision": "FULL_40_HEX_SHA", "checkout": null, "recipes": {}},
+    "wests-cmd/AI-Run-Business": {"revision": "FULL_40_HEX_SHA", "checkout": null, "recipes": {}}
+  }
+}
+```
+
+The helper enforces the exact approved seven-project scope: the existing `wests-cmd/R3cur-models` enrollment plus these six additional repositories, and no others. The manifest must contain exactly the six additional entries shown here. Every new entry must remain probe-only (`checkout: null`, `recipes: {}`); the helper rejects any checkout path or dispatch recipe. Obtain each full SHA from the locally reviewed project checkout and verify it against the intended GitHub source. A dispatch-capable entry is a separate owner-reviewed change after this probe-only enrollment; do not infer or generate a recipe from a queue issue.
+
+First run a dry-run. The helper requires both parent directories to be worker-owned mode 0700 and both files to be worker-owned, regular, singly linked, mode 0600 files and prints the current policy and manifest SHA-256 values without showing credential contents:
+
+```bash
+python3 scripts/extend-chat-worker-enrollment.py --policy /path/to/existing/policy.json --manifest /path/to/reviewed-projects.json
+```
+
+Review every project, full revision and mode. To apply exactly that reviewed input, copy both hashes from the dry-run:
+
+```bash
+python3 scripts/extend-chat-worker-enrollment.py --policy /path/to/existing/policy.json --manifest /path/to/reviewed-projects.json --apply --expected-policy-sha256 POLICY_HASH_FROM_DRY_RUN --expected-manifest-sha256 MANIFEST_HASH_FROM_DRY_RUN
+```
+
+The helper only adds entries. It refuses to change an existing project, queue identity, owner ID, worker ID, hostname, local API port or credential path; it checks that both files are unchanged since review and atomically replaces only the policy file. The SQLite journal, state directory, credentials, containers and running services are untouched. It does not contact GitHub/Kingdom, dispatch a task, start or restart the relay, or enroll an executable recipe. The already-running relay reads policy at process start, so an owner must separately review and authorize any controlled reload/restart needed to apply the new policy; this helper never performs that action.
+
+After enrollment, the first fixed engineering recipe still requires a separate local review of the actual executable path inside the Kingdom container, exact immutable argv, workspace-relative cwd, one attempt, bounded timeout/output, empty environment overrides and no network or writes. The current inventory does not establish that executable path. Do not substitute the host's Python path or a shell command. Existing Kingdom process approval remains mandatory.
+
 ## Shared protocol for any project chat
 
 Open an issue in the enrolled private queue with title beginning `[KINGDOM-JOB/v1]`. The body is raw JSON only, no Markdown fence, no labels or edits before admission. One request per issue, unique 32 lowercase hexadecimal nonce, correct worker alias and 40-character pinned source SHA.
