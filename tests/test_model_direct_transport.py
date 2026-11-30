@@ -89,3 +89,101 @@ def test_legacy_endpoints_reject_before_network(endpoint, monkeypatch):
 def test_owner_model_endpoint_transport_compatibility(endpoint):
     from backend.models.profiles import validate_model_endpoint
     assert validate_model_endpoint(endpoint).hostname
+
+
+def test_http_localhost_is_normalized_to_numeric_loopback():
+    from backend.models.profiles import normalize_model_endpoint
+    assert normalize_model_endpoint('http://localhost:11434') == 'http://127.0.0.1:11434'
+    assert normalize_model_endpoint('http://localhost:11434/v1/') == 'http://127.0.0.1:11434/v1'
+    # HTTPS retains the hostname so TLS SAN verification remains meaningful.
+    assert normalize_model_endpoint('https://localhost:11434') == 'https://localhost:11434'
+
+
+def test_model_profile_save_canonicalizes_localhost(tmp_path):
+    from backend.models.profiles import ModelProfiles
+    from backend.storage.db import Database
+    profiles = ModelProfiles(Database(tmp_path / 'profiles.db'), tmp_path / 'vault')
+    saved = profiles.save('local', {
+        'endpoint': 'http://localhost:11434', 'provider': 'ollama',
+        'model': 'installed-fixture', 'variant': 'standard',
+    })
+    assert saved['endpoint'] == 'http://127.0.0.1:11434'
+
+
+def test_stored_profile_policy_is_rechecked_before_generation(monkeypatch):
+    from backend.models.service import ModelService
+    profile = {
+        'id': 'legacy', 'updated_at': 1.0, 'provider': 'ollama',
+        'endpoint': 'http://model.example:11434', 'model': 'installed-fixture',
+        'api_key': '', 'context_characters': 24000, 'timeout_seconds': 30,
+    }
+
+    def forbidden(*args, **kwargs):
+        pytest.fail('A retained unsafe profile must fail before opening a network client')
+
+    monkeypatch.setattr(httpx, 'AsyncClient', forbidden)
+    with pytest.raises(ValueError, match='Remote model servers require HTTPS'):
+        asyncio.run(ModelService()._generate_connection('fixture prompt', profile, []))
+
+
+def test_availability_rejects_unsafe_retained_profile_before_network(monkeypatch):
+    from backend.models.selection import availability
+    profile = {
+        'id': 'legacy', 'provider': 'ollama',
+        'endpoint': 'http://model.example:11434', 'model': 'installed-fixture',
+        'api_key': '',
+    }
+
+    def forbidden(*args, **kwargs):
+        pytest.fail('Unsafe retained profiles must not be probed')
+
+    monkeypatch.setattr(httpx, 'AsyncClient', forbidden)
+    assert asyncio.run(availability(profile)) == {'available': False, 'retryable': False}
+
+
+@pytest.mark.asyncio
+async def test_chat_rejects_unsafe_retained_profile_before_network(monkeypatch):
+    from contextlib import asynccontextmanager
+    from backend.models import profiles as profile_module
+    from backend.models.service import ModelService
+
+    profile = {
+        'id': 'legacy', 'updated_at': 1.0, 'provider': 'ollama',
+        'endpoint': 'http://model.example:11434', 'model': 'installed-fixture',
+        'api_key': '', 'context_characters': 24000, 'timeout_seconds': 30,
+    }
+
+    class StoredProfiles:
+        def __init__(self, database):
+            pass
+        def list(self):
+            return [dict(profile)]
+        def get(self, ident, credential=False):
+            return dict(profile)
+
+    class Capacity:
+        @asynccontextmanager
+        async def acquire(self, candidates, server_profiles=None):
+            yield candidates[0]
+
+    def forbidden(*args, **kwargs):
+        pytest.fail('Unsafe retained profiles must fail before chat network I/O')
+
+    monkeypatch.setattr(profile_module, 'ModelProfiles', StoredProfiles)
+    monkeypatch.setattr('backend.models.capacity.capacity', Capacity())
+    monkeypatch.setattr(httpx, 'AsyncClient', forbidden)
+
+    with pytest.raises(ValueError, match='Remote model servers require HTTPS'):
+        await ModelService().chat('legacy', {'messages': [{'role': 'user', 'content': 'fixture'}]})
+
+
+def test_private_ca_is_revalidated_before_model_transport():
+    from backend.models.profiles import validate_model_profile_transport
+    with pytest.raises(ValueError, match='requires an HTTPS endpoint'):
+        validate_model_profile_transport({
+            'endpoint': 'http://127.0.0.1:11434', 'ca_certificate': 'fixture-ca',
+        })
+    with pytest.raises(ValueError, match='Invalid model server CA certificate'):
+        validate_model_profile_transport({
+            'endpoint': 'https://model.example', 'ca_certificate': 'not a certificate',
+        })
