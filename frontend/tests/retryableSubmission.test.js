@@ -101,3 +101,24 @@ test('storage write failure fails closed before sending a task', async () => {
   await assert.rejects(submit('/tasks', { prompt: 'do not duplicate' }), /Could not persist/)
   assert.equal(calls, 0)
 })
+
+test('concurrent same-intent submissions share one in-flight request', async () => {
+  const storage = memoryStorage()
+  const calls = []
+  const post = async (path, body) => {
+    calls.push({ path, key: body.idempotency_key })
+    await new Promise(resolve => setTimeout(resolve, 10))
+    return { data: { id: 'one-task' } }
+  }
+  const deps = dependencies(storage, post)
+  const firstComponent = createRetryableSubmission(deps)
+  const secondComponent = createRetryableSubmission(deps)
+
+  const [first, second] = await Promise.all([
+    firstComponent('/tasks', { prompt: 'same operation' }),
+    secondComponent('/tasks', { prompt: 'same operation' }),
+  ])
+  assert.equal(calls.length, 1)
+  assert.equal(first.data.id, second.data.id)
+  assert.equal(storage.getItem(RETRY_STORAGE_KEY), null)
+})
