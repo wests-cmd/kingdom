@@ -142,11 +142,15 @@ export function createRetryableSubmission({
         throw new Error('Task service returned no durable receipt. Retry identity retained; inspect Tasks before retrying.')
       }
 
-      // Once the server has returned the task receipt, the next deliberate
-      // submission of the same intent receives a fresh key.
-      delete pending[fingerprint]
+      // Another different intent may have been persisted while this request
+      // was in flight. Re-read the latest snapshot and remove only this exact
+      // identity; writing the earlier snapshot could erase another retry key.
       try {
-        writePending(storage, pending)
+        const latestPending = readPending(storage)
+        if (latestPending[fingerprint]?.key === submission.key) {
+          delete latestPending[fingerprint]
+          writePending(storage, latestPending)
+        }
       } catch {
         // The accepted response is authoritative. A stale key only causes a
         // safe retained-task replay; it cannot create a second execution.

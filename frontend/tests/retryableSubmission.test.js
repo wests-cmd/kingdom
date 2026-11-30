@@ -186,3 +186,46 @@ test('a response without a durable task receipt keeps the retry key for recovery
   assert.equal(calls[0].key, calls[1].key)
   assert.equal(storage.getItem(RETRY_STORAGE_KEY), null)
 })
+
+
+test('completing one concurrent intent preserves another ambiguous retry identity', async () => {
+  const storage = memoryStorage()
+  const calls = []
+  let resolveFirst
+  let rejectSecond
+  let secondAttempt = false
+  const post = async (path, body) => {
+    calls.push({ path, body })
+    if (body.prompt === 'first') {
+      return new Promise(resolve => { resolveFirst = () => resolve({ data: { id: 'task-first' } }) })
+    }
+    if (!secondAttempt) {
+      return new Promise((_resolve, reject) => { rejectSecond = reject })
+    }
+    return { data: { id: 'task-second' } }
+  }
+  const deps = dependencies(storage, post)
+  const submit = createRetryableSubmission(deps)
+
+  const first = submit('/tasks', { prompt: 'first' })
+  const second = submit('/tasks', { prompt: 'second' })
+  await new Promise(resolve => setImmediate(resolve))
+  assert.equal(calls.length, 2)
+  const secondKey = calls.find(call => call.body.prompt === 'second').body.idempotency_key
+  assert.equal(Object.keys(JSON.parse(storage.getItem(RETRY_STORAGE_KEY))).length, 2)
+
+  resolveFirst()
+  await first
+  const remaining = storage.getItem(RETRY_STORAGE_KEY)
+  assert.ok(remaining)
+  const entries = Object.values(JSON.parse(remaining))
+  assert.equal(entries.length, 1)
+  assert.equal(entries[0].key, secondKey)
+
+  rejectSecond(new Error('second response lost after commit'))
+  await assert.rejects(second, /second response lost/)
+
+  secondAttempt = true
+  await createRetryableSubmission(deps)('/tasks', { prompt: 'second' })
+  assert.equal(calls[2].body.idempotency_key, secondKey)
+})
