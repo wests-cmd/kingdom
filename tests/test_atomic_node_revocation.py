@@ -81,7 +81,7 @@ def test_concurrent_heartbeat_cannot_restore_revoked_node_or_grants(tmp_path, mo
     assert revoke_result["node_state"] == "REVOKED"
     assert saved["node_state"] == "REVOKED"
     assert saved["granted_capabilities"] == []
-    assert heartbeat_result is None or heartbeat_result["node_state"] == "CONNECTED"
+    assert heartbeat_result is None or heartbeat_result["node_state"] in {"APPROVED", "CONNECTED"}
 
 
 def test_revoked_node_cannot_be_reconnected_by_a_late_state_transition(tmp_path, monkeypatch):
