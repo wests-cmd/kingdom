@@ -644,6 +644,7 @@ def notification_history(limit: int = Query(default=50, ge=1, le=100)):
     from backend.storage.repository import event_repo
     allowed = {
         "task.failed", "task.completed", "task.cancelled", "task.recovery_required",
+        "task.waiting_resource", "task.resource_admission_blocked",
         "governance.approval_required", "runtime.scheduler_tick_error",
     }
     try:
