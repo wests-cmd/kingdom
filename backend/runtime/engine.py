@@ -165,6 +165,7 @@ class RuntimeEngine:
             "scheduler_running": self.scheduler.running,
             "scheduler_health": self.scheduler.health(),
             "tasks": self.tasks.counts(),
+            "resource_admission": self.tasks.resource_admission.status(),
             "autonomy_level": self.execution_policy.get()["level"],
         }
 
@@ -302,6 +303,7 @@ class RuntimeEngine:
             return
         self.recover_remote_tasks()
         self.missions.advance_all()
+        self.tasks.wake_resource_waiters()
         task = self.tasks.claim_next()
         if task is None:
             return
@@ -319,6 +321,30 @@ class RuntimeEngine:
                 return
             if not auth_res["authorized"]:
                 raise PermissionError(f"Security policy denied task execution: {auth_res['reason']}")
+
+            admission = self.tasks.resource_admission.acquire(task["id"], holder_id="local")
+            if not admission["acquired"]:
+                if admission.get("reason") in {"slot_busy", "slot_record_invalid"}:
+                    try:
+                        self.tasks.transition_task(task["id"], "WAITING_RESOURCE", {
+                            "error": "Fleet heavy-job slot is occupied; no process was started."
+                        })
+                    except (KeyError, ValueError):
+                        pass  # A concurrent stop/recovery transition remains authoritative.
+                    self.events.publish("task.waiting_resource", {
+                        "task_id": task["id"],
+                        "holder_task_id": admission.get("holder_task_id"),
+                        "reason": admission.get("reason"),
+                    })
+                else:
+                    self.events.publish("task.resource_admission_blocked", {
+                        "task_id": task["id"], "reason": admission.get("reason", "unknown")
+                    })
+                return
+            if admission.get("required") and admission.get("created"):
+                self.events.publish("task.resource_slot_acquired", {
+                    "task_id": task["id"], "holder_id": "local"
+                })
 
             result = await self.swarm.execute(task)
             if not result.get("results") or any(r.get("verification", {}).get("state") != "VERIFIED" for r in result["results"]):
@@ -401,7 +427,28 @@ class RuntimeEngine:
                         {"metadata": {**task["metadata"], "approval_id": auth["approval_id"]}})
                     self.events.publish("task.waiting_approval", waiting)
                 return None
-            return self.tasks.claim_remote_atomically(task_id, node_id, capability, leases, expected_version=task['version'])
+            admission = self.tasks.resource_admission.acquire(
+                task_id, holder_id=node_id, allow_queued=True
+            )
+            if not admission["acquired"]:
+                if admission.get("required"):
+                    self.events.publish("task.waiting_resource", {
+                        "task_id": task_id, "node_id": node_id,
+                        "holder_task_id": admission.get("holder_task_id"),
+                        "reason": admission.get("reason"),
+                    })
+                return None
+            try:
+                claimed = self.tasks.claim_remote_atomically(
+                    task_id, node_id, capability, leases, expected_version=task['version']
+                )
+                if claimed is None and admission.get("created"):
+                    self.tasks.resource_admission.release_unstarted(task_id, node_id)
+                return claimed
+            except Exception:
+                if admission.get("created"):
+                    self.tasks.resource_admission.release_unstarted(task_id, node_id)
+                raise
 
     def recover_remote_tasks(self):
         from backend.cluster.task_leasing import task_lease_manager
