@@ -1,6 +1,6 @@
 import json
 from concurrent.futures import ThreadPoolExecutor
-from threading import Barrier
+from threading import Barrier, Event, Lock
 
 import httpx
 import pytest
@@ -170,3 +170,48 @@ def test_invalid_json_or_key_fails_before_network_request():
         sdk.close()
 
     assert calls == []
+
+
+def test_successful_retry_keeps_key_until_identical_inflight_submissions_finish():
+    calls = []
+    calls_lock = Lock()
+    first_started, second_started = Event(), Event()
+    release_first, release_second = Event(), Event()
+
+    def handler(request):
+        body = json.loads(request.content)
+        with calls_lock:
+            calls.append(body)
+            number = len(calls)
+        if number == 1:
+            first_started.set()
+            assert release_first.wait(timeout=3)
+        elif number == 2:
+            second_started.set()
+            assert release_second.wait(timeout=3)
+        return httpx.Response(201, json={"id": "shared-task"})
+
+    sdk = make_sdk(handler)
+    try:
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            first = pool.submit(sdk.submit_task, "same concurrent objective")
+            assert first_started.wait(timeout=3)
+            second = pool.submit(sdk.submit_task, "same concurrent objective")
+            assert second_started.wait(timeout=3)
+
+            # The first caller receives a receipt while the second identical
+            # HTTP request remains in flight. A third caller must still reuse
+            # the same key rather than create a duplicate task.
+            release_first.set()
+            first_result = first.result(timeout=3)
+            third_result = sdk.submit_task("same concurrent objective")
+            release_second.set()
+            second_result = second.result(timeout=3)
+    finally:
+        release_first.set()
+        release_second.set()
+        sdk.close()
+
+    assert first_result == second_result == third_result == {"id": "shared-task"}
+    assert len(calls) == 3
+    assert len({call["idempotency_key"] for call in calls}) == 1
