@@ -2,7 +2,7 @@ name: Verified native release
 
 on:
   pull_request:
-    branches: [main]
+    branches: [main, 'feat/v1.3.0-unified-runtime-model-matrix']
   workflow_dispatch:
   push:
     branches: [main]
