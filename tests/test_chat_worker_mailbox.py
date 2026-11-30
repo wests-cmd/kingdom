@@ -1,5 +1,6 @@
 import datetime as dt
 import importlib.util
+import os
 import json
 from pathlib import Path
 import tempfile
@@ -76,7 +77,7 @@ class MailboxTests(unittest.TestCase):
                 m.require_posix_runtime()
 
 
-    @unittest.skipUnless(__import__('os').name == 'posix', 'POSIX no-follow file checks')
+    @unittest.skipUnless(os.name == 'posix', 'POSIX no-follow file checks')
     def test_credentials_lock_and_journal_reject_symlink_fifo_hardlink_and_public_files(self):
         import os
         with tempfile.TemporaryDirectory() as directory:
@@ -144,6 +145,7 @@ class MailboxTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             m.validate_policy(p)
 
+    @unittest.skipUnless(os.name == 'posix', 'private mailbox journal requires POSIX file ownership and locking')
     def test_nonce_and_interrupted_claim(self):
         with tempfile.TemporaryDirectory() as d:
             path=Path(d)/'journal.sqlite'
@@ -155,6 +157,7 @@ class MailboxTests(unittest.TestCase):
             self.assertFalse(j.claim(1,query(nonce='2'*32)))
             j.db.close()
 
+    @unittest.skipUnless(os.name == 'posix', 'private mailbox journal requires POSIX file ownership and locking')
     @patch.object(m,'verify_checkout')
     def test_ambiguous_dispatch_not_repeated_with_new_nonce(self,check):
         with tempfile.TemporaryDirectory() as d:
@@ -167,6 +170,7 @@ class MailboxTests(unittest.TestCase):
             self.assertEqual(lab.calls.count(('POST','/tasks')),1)
             j.db.close()
 
+    @unittest.skipUnless(os.name == 'posix', 'private mailbox journal requires POSIX file ownership and locking')
     @patch.object(m,'verify_checkout')
     def test_serializes_two_recipes_and_does_not_duplicate(self,check):
         with tempfile.TemporaryDirectory() as d:
@@ -179,6 +183,7 @@ class MailboxTests(unittest.TestCase):
             self.assertEqual(lab.calls.count(('POST','/tasks')),1)
             j.db.close()
 
+    @unittest.skipUnless(os.name == 'posix', 'private mailbox journal requires POSIX file ownership and locking')
     @patch.object(m.socket,'gethostname',return_value='dt1')
     def test_probe_roundtrip_and_no_secrets(self,host):
         with tempfile.TemporaryDirectory() as d:
@@ -196,6 +201,7 @@ class MailboxTests(unittest.TestCase):
             self.assertEqual(data['worker'],'DT1')
             j.db.close()
 
+    @unittest.skipUnless(os.name == 'posix', 'private mailbox journal requires POSIX file ownership and locking')
     @patch.object(m.socket,'gethostname',return_value='dt1')
     def test_public_queue_rejected_before_poll(self,host):
         with tempfile.TemporaryDirectory() as d:
@@ -258,6 +264,7 @@ class MailboxTests(unittest.TestCase):
                 self.assertEqual(actual['process_evidence'],expected)
                 self.assertNotIn('exit_code',actual)
 
+    @unittest.skipUnless(os.name == 'posix', 'private mailbox journal requires POSIX file ownership and locking')
     def test_wrong_host_cannot_poll(self):
         with tempfile.TemporaryDirectory() as d:
             j=m.Journal(Path(d)/'journal.sqlite')
