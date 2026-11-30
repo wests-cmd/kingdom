@@ -39,14 +39,24 @@ quotas and plan limits still apply.
   provider in read-only/plan mode to inspect the actual working-tree diff.
 - A strict JSON review report is validated. Critical/high findings force a
   repair request even if the reviewer labels the result PASS.
+- Reviewer PASS dispatches the existing governed `process.run@1.0.0` project-test
+  job. The current Kingdom QA profile runs
+  `python -m pytest -q -p no:cacheprovider tests/test_agent_team.py tests/test_harness_connections.py`.
+- The project-test report verifies the task receipt, process exit code, and a
+  nonempty pytest pass summary. The Kingdom backend Python interpreter must have
+  pytest installed; Kingdom does not install dependencies automatically. A
+  receipt-backed nonzero exit can trigger a bounded repair; missing, truncated,
+  or invalid evidence is held for the owner.
 - Only one team run can be active at a time. The default is one implementation
-  attempt; the owner may explicitly select up to three attempts.
-- CHANGES_REQUESTED can trigger another implementation/review cycle, bounded
-  to the owner-selected attempt limit.
-- A reviewer PASS ends at **needs_independent_tests**. It is not a test pass,
-  merge approval, release approval, or deployment authorization.
+  attempt; the owner may explicitly select up to three attempts. Each individual
+  test command is admitted once and is never replayed as the same task.
+- CHANGES_REQUESTED or a verified test failure can trigger another
+  implementation/review/test cycle, bounded to the owner-selected attempt limit.
+- A passing focused test report ends at **needs_owner_review**. The owner must
+  inspect the diff and receipts. It is not merge approval, release approval,
+  or deployment authorization.
 
-The coordinator persists the owner identity, existing-usage confirmation, task IDs, and stage checkpoints. Restart recovery uses
+The coordinator persists the owner identity, existing-usage confirmation, every stage task ID, profile revisions, and stage checkpoints. Restart recovery uses
 the same direct-admission identity for each stage, preventing duplicate task
 submission when a process stops between queue admission and checkpoint save.
 Failed, uncertain, malformed, or missing evidence is held for owner review;
@@ -69,14 +79,17 @@ until task termination can be confirmed.
 - The reviewer output is an opinion and is treated as untrusted data. It cannot
   grant permissions, change the objective, approve its own work, or authorize
   external effects.
-- Independent project tests, source diff review, and owner acceptance remain
-  mandatory. No automatic commit, push, merge, publish, or deploy is performed.
+- The QA report is scoped to the focused Kingdom Agent Team/harness regression
+  tests. The full repository CI suite remains a separate required gate. The
+  report verifies the process receipt and pytest summary; its source revision is
+  the recorded baseline and is not an independent source-tree attestation.
+- No automatic commit, push, merge, publish, or deploy is performed.
 
 ## Current limitations
 
 This is a local CLI team, not a cloud Codex/Claude API integration. Both
 executables must be installed and authenticated on the Kingdom host. The team
 does not distribute one CLI session across multiple computers; remote placement
-continues to use the existing Knight task/lease system. The CI suite uses
-disposable fake CLI task receipts and does not prove the user's installed
-provider sessions or a physical-machine sandbox.
+continues to use the existing Knight task/lease system. The CI suite uses disposable fake CLI task receipts and a mocked project-test
+report for coordinator tests. It does not prove the user's installed provider
+sessions, local pytest environment, or a physical-machine sandbox.

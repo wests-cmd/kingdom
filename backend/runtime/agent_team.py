@@ -1,12 +1,15 @@
 """Durable Codex/Claude implementation -> independent review -> bounded repair loop.
 
-This coordinates existing governed harness tasks. It does not grant capabilities,
-run tests on its own, approve merges, publish releases, or treat model opinion as proof.
+This coordinates governed implementation, independent review, and receipt-verified
+project tests. It does not grant capabilities, approve merges, publish releases,
+or treat model opinion as proof.
 """
 import hashlib
+import importlib.util
 import json
 import re
 import subprocess
+import sys
 import threading
 import time
 from pathlib import Path
@@ -49,7 +52,8 @@ class AgentTeamService:
         "implementation_dispatch_pending", "implementation_queued",
         "implementation_running", "implementation_waiting_approval",
         "review_dispatch_pending", "review_queued", "review_running",
-        "review_waiting_approval",
+        "review_waiting_approval", "test_dispatch_pending", "test_queued",
+        "test_running", "test_waiting_approval",
     }
     TERMINAL = {
         "needs_independent_tests", "needs_owner_review",
@@ -135,7 +139,7 @@ class AgentTeamService:
             raise ValueError("Select the repository root, not a nested project folder")
         if status.strip():
             raise ValueError("Start from a clean Git working tree; save or isolate existing changes first")
-        if not re.fullmatch(r"[0-9a-fA-F]{40,64}", head):
+        if not re.fullmatch(r"[0-9a-f]{40}", head):
             raise ValueError("Could not establish a trustworthy Git base commit")
         return head
 
@@ -152,10 +156,19 @@ class AgentTeamService:
         if not isinstance(idempotency_key, str) or not re.fullmatch(r"[A-Za-z0-9_.:-]{1,100}", idempotency_key):
             raise ValueError("Supply a bounded idempotency key")
         if not isinstance(objective, str) or not objective.strip() or len(objective) > 1800 or "\x00" in objective:
-            raise ValueError("Objective must contain 1–4000 characters")
+            raise ValueError("Objective must contain 1–1800 characters")
         if not isinstance(cwd, str) or not cwd or len(cwd) > 300:
             raise ValueError("Choose a relative Kingdom workspace folder")
         base_commit = self._workspace_baseline(cwd)
+        workspace = workspace_path(cwd, create_root=False)
+        required_qa_files = (
+            workspace / "tests" / "test_agent_team.py",
+            workspace / "tests" / "test_harness_connections.py",
+        )
+        if not all(path.is_file() for path in required_qa_files):
+            raise ValueError("This Agent Team QA profile currently requires a Kingdom repository checkout")
+        if importlib.util.find_spec("pytest") is None:
+            raise ValueError("Install pytest in the Kingdom backend Python environment before starting this team")
         if type(max_attempts) is not int or not 1 <= max_attempts <= 3:
             raise ValueError("Use one to three implementation attempts")
         if not isinstance(implementer_id, str) or not re.fullmatch(r"[a-z][a-z0-9_-]{0,63}", implementer_id):
@@ -201,8 +214,9 @@ class AgentTeamService:
                 "reviewer_id": reviewer_id, "reviewer_kind": reviewer["kind"],
                 "reviewer_revision": reviewer["revision"],
                 "attempt": 1, "max_attempts": max_attempts,
-                "implementation_task_id": None, "review_task_id": None,
-                "implementation_output_sha256": None, "review": None,
+                "implementation_task_id": None, "review_task_id": None, "test_task_id": None,
+                "implementation_output_sha256": None, "review": None, "repair_feedback": None,
+                "test_report": None, "task_history": [],
                 "last_error": None, "status": "implementation_dispatch_pending",
                 "release_allowed": False, "merge_allowed": False,
                 "created_at": now, "updated_at": now, "revision": 1,
@@ -215,6 +229,10 @@ class AgentTeamService:
             return self.get(ident)
 
     def _submit(self, state, profile_id, profile_revision, stage, prompt):
+        from backend.cluster.task_leasing import TaskLeaseManager
+        with self.db.get_connection() as conn:
+            if TaskLeaseManager.stopped(conn):
+                raise ValueError("Owner emergency stop is latched; no new agent task can be admitted")
         key = f"agent-team:{state['id']}:{stage}:{state['attempt']}"
         admission = DirectAdmission.bind(
             state["owner_id"], "harness", key, harness=profile_id, prompt=prompt,
@@ -237,8 +255,8 @@ class AgentTeamService:
             f"Base commit: {state['base_commit']}\n"
             "Preserve this base and inspect only the current repository checkout. Do not reset branches or discard owner data.\n"
         )
-        if state.get("review"):
-            report = state["review"]
+        if state.get("repair_feedback"):
+            report = state["repair_feedback"]
             feedback = [
                 "Verdict: " + str(report.get("verdict", "HOLD")),
                 "Summary: " + str(report.get("summary", ""))[:200],
@@ -293,6 +311,12 @@ class AgentTeamService:
             return
         state["implementation_task_id"] = task["id"]
         state["review_task_id"] = None
+        state["test_task_id"] = None
+        state["task_history"] = state.get("task_history", []) + [{
+            "attempt": state["attempt"], "stage": "implementation", "task_id": task["id"],
+            "profile_id": state["implementer_id"], "profile_revision": state["implementer_revision"],
+            "submitted_at": time.time(),
+        }]
         state["status"] = "implementation_queued"
         state["last_error"] = None
         self._save(state, state["revision"])
@@ -305,7 +329,63 @@ class AgentTeamService:
             self._hold(state, "Independent review could not be safely admitted. Check the reviewer profile, process grant, and task queue.")
             return
         state["review_task_id"] = task["id"]
+        state["task_history"] = state.get("task_history", []) + [{
+            "attempt": state["attempt"], "stage": "review", "task_id": task["id"],
+            "profile_id": state["reviewer_id"], "profile_revision": state["reviewer_revision"],
+            "submitted_at": time.time(),
+        }]
         state["status"] = "review_queued"
+        state["last_error"] = None
+        self._save(state, state["revision"])
+
+    def _dispatch_tests(self, state):
+        try:
+            from backend.runtime.project_tests import validate_metadata
+            from backend.cluster.task_leasing import TaskLeaseManager
+            with self.db.get_connection() as conn:
+                if TaskLeaseManager.stopped(conn):
+                    raise ValueError("Owner emergency stop is latched; no QA task can be admitted")
+            workspace = workspace_path(state["workspace"], create_root=False)
+            required = (
+                workspace / "tests" / "test_agent_team.py",
+                workspace / "tests" / "test_harness_connections.py",
+            )
+            if not all(path.is_file() for path in required):
+                raise ValueError("The current QA profile requires the Kingdom Agent Team and harness regression tests")
+            prompt = "Run the Kingdom Agent Team focused regression tests without modifying source files."
+            metadata = {
+                "actor": "owner", "actor_id": state["owner_id"], "source": "owner_direct",
+                "tool": "process.run@1.0.0", "capability": "process.execute",
+                "tool_parameters": {
+                    "argv": [
+                        sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider",
+                        "tests/test_agent_team.py", "tests/test_harness_connections.py",
+                    ],
+                    "cwd": state["workspace"], "timeout_seconds": 120,
+                },
+                "max_attempts": 1,
+                "project_test": {
+                    "project": "kingdom", "source_revision": state["base_commit"],
+                    "runner": "pytest", "minimum_tests": 1,
+                },
+            }
+            validate_metadata(metadata)
+            key = f"agent-team:{state['id']}:test:{state['attempt']}"
+            admission = DirectAdmission.bind(
+                state["owner_id"], "task", key, prompt=prompt, metadata=metadata,
+            )
+            task = self.engine.tasks.retained_admission(admission)
+            if task is None:
+                task = self.engine.submit_task(prompt, metadata, admission=admission)
+        except Exception:
+            self._hold(state, "Receipt-verified QA could not be safely admitted. Check the Kingdom test profile, process grant, and task queue.")
+            return
+        state["test_task_id"] = task["id"]
+        state["task_history"] = state.get("task_history", []) + [{
+            "attempt": state["attempt"], "stage": "test", "task_id": task["id"],
+            "profile_id": None, "profile_revision": None, "submitted_at": time.time(),
+        }]
+        state["status"] = "test_queued"
         state["last_error"] = None
         self._save(state, state["revision"])
 
@@ -385,6 +465,9 @@ class AgentTeamService:
             self._hold(state, f"{stage.title()} task did not complete successfully. Inspect its retained task receipt and recovery state.")
             return
 
+        if stage == "test":
+            self._advance_project_test(state, task)
+            return
         profile_id = state["implementer_id"] if stage == "implementation" else state["reviewer_id"]
         profile_revision = state["implementer_revision"] if stage == "implementation" else state["reviewer_revision"]
         output = self._verified_harness_output(task, profile_id, profile_revision)
@@ -407,9 +490,12 @@ class AgentTeamService:
         state["review"] = report
         state["last_error"] = None
         if report["verdict"] == "PASS":
-            state["status"] = "needs_independent_tests"
+            state["repair_feedback"] = None
+            state["status"] = "test_dispatch_pending"
             self._save(state, state["revision"])
+            self._dispatch_tests(state)
         elif report["verdict"] == "CHANGES_REQUESTED":
+            state["repair_feedback"] = report
             if state["attempt"] >= state["max_attempts"]:
                 state["status"] = "repair_budget_exhausted"
                 self._save(state, state["revision"])
@@ -417,11 +503,66 @@ class AgentTeamService:
                 state["attempt"] += 1
                 state["implementation_task_id"] = None
                 state["review_task_id"] = None
+                state["test_task_id"] = None
                 state["status"] = "implementation_dispatch_pending"
                 self._save(state, state["revision"])
                 self._dispatch_implementation(state)
         else:
             self._hold(state, "Independent reviewer returned HOLD. Resolve the evidence gap before another run.")
+
+    def _advance_project_test(self, state, task):
+        from backend.runtime.project_tests import report as project_test_report
+        try:
+            result = project_test_report(task)
+        except Exception:
+            self._hold(state, "Project test report could not verify the retained process receipt.")
+            return
+        state["test_report"] = result
+        if (result.get("task_id") != state.get("test_task_id")
+                or result.get("project") != "kingdom"
+                or result.get("source_revision") != state["base_commit"]):
+            self._hold(state, "Project test report does not match this team's retained task and base revision.")
+            return
+        if (result.get("state") == "tests_passed" and result.get("tests_passed") is True
+                and type(result.get("tests_run")) is int and result["tests_run"] >= 1):
+            state["last_error"] = None
+            state["status"] = "needs_owner_review"
+            self._save(state, state["revision"])
+            return
+        if result.get("state") == "process_failed":
+            output = ""
+            try:
+                output = task["result"]["results"][0]["outcome"]["output"].get("output", "")
+            except (KeyError, IndexError, TypeError, AttributeError):
+                output = ""
+            summary_line = str(output).strip().splitlines()[-1][:300] if str(output).strip() else "No test summary was emitted."
+            state["repair_feedback"] = {
+                "verdict": "CHANGES_REQUESTED",
+                "summary": "Receipt-verified focused pytest failed. " + summary_line,
+                "findings": [{
+                    "severity": "high", "file": None, "line": None,
+                    "message": "Fix the failing focused tests without deleting or weakening them.",
+                    "evidence": summary_line,
+                }],
+                "tests_observed": [{
+                    "command": "python -m pytest -q -p no:cacheprovider tests/test_agent_team.py tests/test_harness_connections.py",
+                    "status": "failed", "note": "Failure is backed by the retained process task receipt.",
+                }],
+            }
+            if state["attempt"] >= state["max_attempts"]:
+                state["status"] = "repair_budget_exhausted"
+                state["last_error"] = "Focused Kingdom tests failed and the selected repair budget is exhausted."
+                self._save(state, state["revision"])
+            else:
+                state["attempt"] += 1
+                state["implementation_task_id"] = None
+                state["review_task_id"] = None
+                state["test_task_id"] = None
+                state["status"] = "implementation_dispatch_pending"
+                self._save(state, state["revision"])
+                self._dispatch_implementation(state)
+            return
+        self._hold(state, "Project tests did not produce a receipt-verified nonempty passing suite. Inspect the retained test task and report.")
 
     def _advance(self, state):
         if state["status"] == "implementation_dispatch_pending":
@@ -432,6 +573,10 @@ class AgentTeamService:
             self._dispatch_review(state)
         elif state["status"] in {"review_queued", "review_running", "review_waiting_approval"}:
             self._advance_task(state, state.get("review_task_id"), "review")
+        elif state["status"] == "test_dispatch_pending":
+            self._dispatch_tests(state)
+        elif state["status"] in {"test_queued", "test_running", "test_waiting_approval"}:
+            self._advance_task(state, state.get("test_task_id"), "test")
 
     def tick(self):
         from backend.cluster.task_leasing import TaskLeaseManager
@@ -458,9 +603,13 @@ class AgentTeamService:
             if state["status"] in self.TERMINAL:
                 return state
             uncertain = False
-            for task_id in (state.get("implementation_task_id"), state.get("review_task_id")):
-                if not task_id:
-                    continue
+            task_ids = [state.get("implementation_task_id"), state.get("review_task_id"),
+                        state.get("test_task_id")]
+            task_ids.extend(entry.get("task_id") for entry in state.get("task_history", []))
+            known_task_ids = [task_id for task_id in dict.fromkeys(task_ids) if task_id]
+            if not known_task_ids and state["status"] not in self.TERMINAL:
+                uncertain = True
+            for task_id in known_task_ids:
                 try:
                     task = self.engine.tasks.get(task_id)
                     status = str(task.get("status", "")).lower() if task else "missing"
