@@ -18,6 +18,12 @@ The canonical version is the literal `STATE['version']` in backend/state.py.
 Native CI resolves it once, validates the four package versions and three lockfile
 root versions, and requires reviewed version-specific release notes. All platform
 builds and aggregate publication use that version and the exact candidate SHA.
+
+Stable publication additionally requires the existing completion ledger to be
+classified `public-ready` (or the stronger `security-ready`) with every P0/P1
+dependency satisfied. A source candidate can still build preview artifacts but
+cannot publish stable. Existing draft or published releases are never deleted or
+replaced; a pre-existing tag must already point at the exact reviewed commit.
 This removes workflow version edits; it does not remove test or publication gates.
 
 Run `python scripts/prepare_version.py X.Y.Z` first. This is a dry-run: it reports
