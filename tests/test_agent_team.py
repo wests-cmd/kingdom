@@ -286,3 +286,13 @@ def test_receipt_must_match_the_admitted_profile_revision(tmp_path, monkeypatch)
     state = team.get(run["id"])
     assert state["status"] == "needs_owner_review"
     assert state["review_task_id"] is None
+
+
+
+def test_failed_task_with_partial_workspace_effects_requires_owner_review_on_stop(tmp_path, monkeypatch):
+    team, engine, _ = service(tmp_path, monkeypatch)
+    run = create(team)
+    engine.tasks.rows[run["implementation_task_id"]]["status"] = "failed"
+    stopped = team.cancel(run["id"])
+    assert stopped["status"] == "needs_owner_review"
+    assert "workspace effects" in stopped["last_error"].lower()

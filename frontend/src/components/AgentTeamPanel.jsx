@@ -34,7 +34,7 @@ export default function AgentTeamPanel({profiles=[]}){
   <p>Kingdom queues the workspace-editing agent, then automatically sends the resulting working tree to a different provider in read-only review mode. Review findings can trigger another implementation/review cycle, up to the selected attempt limit.</p>
   {error&&<p role="alert">{error}</p>}
   {implementers.length===0||reviewers.length===0?
-   <p>Connect both Codex and Claude above. Save one workspace-write profile and one read-only profile for each provider.</p>:
+   <p>Save one workspace-write profile for one provider and a read-only profile for the other provider.</p>:
    <form onSubmit={create}>
     <label>Engineering objective<textarea required rows={4} maxLength={4000} value={objective} onChange={e=>setObjective(e.target.value)} placeholder="Describe the exact change, expected behavior, and acceptance criteria."/></label>
     <label>Project folder<input required maxLength={300} value={cwd} onChange={e=>setCwd(e.target.value)}/></label>

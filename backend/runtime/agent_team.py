@@ -164,7 +164,7 @@ class AgentTeamService:
             state = {
                 "id": ident, "idempotency_key": idempotency_key, "input_sha256": digest,
                 "owner_id": owner_id, "usage_confirmed": True,
-                "usage_policy": "existing_included_usage_only",
+                "usage_attestation": "owner_confirmed_existing_included_usage_only",
                 "objective": objective.strip(), "workspace": cwd,
                 "implementer_id": implementer_id, "implementer_kind": implementer["kind"],
                 "implementer_revision": implementer["revision"],
@@ -419,7 +419,7 @@ class AgentTeamService:
                         self.engine.cancel_task(task_id)
                         task = self.engine.tasks.get(task_id)
                         status = str(task.get("status", "")).lower() if task else "missing"
-                    if status not in {"cancelled", "failed"}:
+                    if status != "cancelled":
                         uncertain = True
                 except Exception:
                     uncertain = True
