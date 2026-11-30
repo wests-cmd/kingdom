@@ -315,3 +315,20 @@ def test_team_requires_an_existing_clean_git_repository_root(tmp_path, monkeypat
     dirty_file.write_text("owner work must not be overwritten")
     with pytest.raises(ValueError, match="clean Git working tree"):
         create(team, key="dirty-workspace")
+
+
+
+def test_repair_prompt_stays_within_harness_prompt_budget(tmp_path, monkeypatch):
+    team, _, _ = service(tmp_path, monkeypatch)
+    run = create(team)
+    run["objective"] = "x" * 1800
+    run["review"] = {
+        "verdict": "CHANGES_REQUESTED",
+        "summary": "s" * 1600,
+        "findings": [{
+            "severity": "high", "file": "f" * 300, "line": 42,
+            "message": "m" * 1200, "evidence": "e" * 2000,
+        } for _ in range(40)],
+        "tests_observed": [],
+    }
+    assert len(team._implementation_prompt(run)) <= 4000

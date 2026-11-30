@@ -21,7 +21,7 @@ def service():
 class CreateTeam(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
     idempotency_key: str = Field(pattern=r"^[A-Za-z0-9_.:-]{1,100}$")
-    objective: str = Field(min_length=1, max_length=4000)
+    objective: str = Field(min_length=1, max_length=1800)
     cwd: str = Field(default="projects/default", min_length=1, max_length=300)
     implementer_id: str = Field(pattern=r"^[a-z][a-z0-9_-]{0,63}$")
     reviewer_id: str = Field(pattern=r"^[a-z][a-z0-9_-]{0,63}$")
