@@ -152,3 +152,16 @@ def test_verified_item_requires_verified_dependencies(ledger):
     assert any("RUNTIME-01: VERIFIED with unresolved dependencies: CORE-01" in e for e in validate(ledger))
     _get(ledger, "CORE-01").update(status="VERIFIED", evidence=[_valid_proof()])
     assert not validate(ledger)
+
+
+def test_stable_publication_requires_public_ready_ledger(ledger, tmp_path):
+    path = tmp_path / "completion-evidence.json"
+    path.write_text(json.dumps(ledger), encoding="utf-8")
+    assert main(["--file", str(path), "--require-public-ready"]) == 1
+
+    for row in ledger["items"]:
+        if row["priority"] in {"P0", "P1"}:
+            row.update(status="VERIFIED", evidence=[_valid_proof()])
+    ledger["release_classification"] = "public-ready"
+    path.write_text(json.dumps(ledger), encoding="utf-8")
+    assert main(["--file", str(path), "--require-public-ready"]) == 0
