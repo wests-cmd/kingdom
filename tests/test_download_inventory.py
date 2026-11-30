@@ -86,7 +86,7 @@ def test_stable_readme_must_match_latest_published_release_assets():
     readme = fixture_readme().replace("Kingdom-Setup-1.2.11.exe", "Kingdom-Setup-1.2.10.exe")
     errors = validate_live(readme, fixture_release(), fixture_pr(), fixture_run(),
                            fixture_artifacts(), now=datetime(2026, 11, 30, tzinfo=timezone.utc))
-    assert any("pinned README stable asset links differ" in error for error in errors)
+    assert any("pinned readme stable asset links differ" in error.lower() for error in errors)
 
 
 def test_preview_must_match_current_pr_head_and_native_run():
