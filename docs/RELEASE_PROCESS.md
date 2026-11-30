@@ -26,19 +26,11 @@ cannot publish stable. Existing draft or published releases are never deleted or
 replaced; a pre-existing tag must already point at the exact reviewed commit.
 This removes workflow version edits; it does not remove test or publication gates.
 
-Run `python scripts/prepare_version.py X.Y.Z` first. This is a dry-run: it reports
-the proposed files and performs no writes. Choose an explicit newer stable
-version. Review that plan, then use the same command with `--apply` when ready.
-If old package metadata diverges, the command stops; inspect it before explicitly
-adding `--repair-existing-metadata`. This migration option repairs metadata only,
-not runtime or acceptance failures.
-
 Preparation synchronizes backend/state.py, frontend/desktop/mobile/native-mobile
 package versions, their existing lockfile root entries, Android versionName and
 iOS MARKETING_VERSION. It also resets frontend/ui-compatibility.json to the new
 backend version only, preserving other catalog keys. Older-backend compatibility
 is not inherited; add it only after independent compatibility acceptance.
-Validation requires that the explicit catalog include the canonical version.
 Dependency versions and Android/iOS store build numbers
 are preserved; store publication and signing remain separate work. Historical
 release notes and README download links are not blindly rewritten.
@@ -56,6 +48,13 @@ exact-source validation and remaining limits, then remove that marker. Native CI
 rejects missing or unreviewed notes. A scaffold is never evidence of passing tests,
 trusted signing, general autonomous coding or hardware acceptance.
 
+Run `python scripts/prepare_version.py X.Y.Z` first. This is a dry-run: it reports
+the proposed files and performs no writes. Choose an explicit newer stable
+version. Review that plan, then use the same command with `--apply` when ready.
+If old package metadata diverges, the command stops; inspect it before explicitly
+adding `--repair-existing-metadata`. This migration option repairs metadata only,
+not runtime or acceptance failures.
+
 Run `python scripts/validate_version.py --tag vX.Y.Z` and relevant tests locally.
 Commit the reviewed metadata, notes and actual implementation together through
 the normal PR process. Native CI still builds/tests three platforms, exercises
@@ -64,6 +63,20 @@ requires the exact current main SHA and matching tag, refuses to replace an
 already published release, creates a draft, downloads/verifies its bytes, and
 only then makes it stable. Preparation never pushes, tags, builds or publishes.
 
-Version-script and versioned release-note changes trigger native checks. PR
-checks and branch protections remain applicable; docs-only changes are not a
-reason to assume required checks are waived.
+## Automated README and channel-drift guard
+
+The documentation workflow runs `python scripts/check_download_inventory.py --offline`
+on pull requests to validate that the README keeps stable and preview channels
+separate, pins a stable asset inventory, names all three supported x86_64 preview
+artifacts, and discloses that those artifacts are temporary and not updater-visible.
+On main, the same workflow uses read-only GitHub metadata to compare pinned stable
+URLs with the actual latest published release, then checks that PR #200's recorded
+head matches the successful native workflow run and that each platform artifact
+still exists and has not expired. A stale preview link or an out-of-date stable
+asset list fails the documentation check.
+
+This metadata check does not download installers or certify their bytes. The
+native release workflow remains responsible for archive manifests, per-file
+hashes, installer smoke tests and source identity. Physical installation,
+multi-computer recovery, real model tiers and installed-security acceptance remain
+separate ledger gates; this guard never changes their status.
