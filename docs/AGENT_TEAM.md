@@ -18,10 +18,14 @@ runtime.
 5. Start Runtime and grant the local Apprentice the existing **process.execute**
    capability. Each task still follows Kingdom's normal authorization and
    approval policy.
+6. Confirm that both CLI accounts use existing included usage before launching a team run.
 
-The profiles use the provider CLI's existing local sign-in. Provider account
-quotas, plan limits, and any provider-side usage charges still apply. Kingdom
-does not add API keys or buy credits.
+The profiles use the provider CLI's existing local sign-in. Before starting a
+team run, confirm that both CLIs are using existing included subscription or
+free-tier usage, not pay-as-you-go API keys. Kingdom does not add API keys or
+buy credits, and the coordinator requires this confirmation. Kingdom cannot
+independently inspect which billing source the CLI account is using; provider
+quotas and plan limits still apply.
 
 ## Execution loop
 
