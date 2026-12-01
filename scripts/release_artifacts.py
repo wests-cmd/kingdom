@@ -38,6 +38,22 @@ def require(condition, message):
 
 
 
+def expected_artifact_names(platform, version):
+    if platform not in INVENTORY:
+        raise ValueError("Unknown release platform")
+    parts = tuple(map(int, version.split(".")[:3]))
+    names = {item.format(version=version) for item in INVENTORY[platform]}
+    names.update(f"{platform}-{kind}-evidence.json" for kind in ("backend", "desktop", "dependencies"))
+    names.add(f"{platform}-desktop.png")
+    if parts >= (1, 2, 1):
+        names.add(f"{platform}-updates.png")
+    if parts >= (1, 2, 0):
+        names.update({f"{platform}-mission-workspace.png", f"{platform}-governance.png"})
+        if platform == "linux":
+            names.add(f"Kingdom-UI-{version}.zip")
+    return names
+
+
 def digest(path):
     with path.open("rb") as handle:
         return hashlib.file_digest(handle, "sha256").hexdigest()
@@ -59,10 +75,12 @@ def verify_accessibility_evidence(evidence, version):
             raise RuntimeError(f'Native {group} evidence incomplete')
 
 
-def stage(platform, version, commit, channel='development'):
+def stage(platform, version, commit, channel='development', directory=Path("release_staging")):
     channel = validate_channel(channel)
-    destination = Path("release_staging")
-    destination.mkdir(exist_ok=True)
+    destination = Path(directory)
+    destination.mkdir(parents=True, exist_ok=True)
+    if any(destination.iterdir()):
+        raise RuntimeError("Release staging directory must be empty before staging")
     if platform == 'linux' and tuple(map(int,version.split('.')[:3])) >= (1,2,0):
         from scripts.build_ui_component import build
         compatibility=json.loads(Path('frontend/ui-compatibility.json').read_text())['compatible_backends']
@@ -109,6 +127,8 @@ def stage(platform, version, commit, channel='development'):
         if not all(json.loads((destination/f'{platform}-desktop-evidence.json').read_text()).get('missionWorkspace',{}).get(key) is True
                    for key in ('fiveLevels','largeEditor','attachmentRoundtrip','missionVerified')):
             raise RuntimeError('Native mission workspace evidence is incomplete')
+    require({p.name for p in destination.iterdir()} == expected_artifact_names(platform, version),
+            "Staged artifacts do not match the platform allowlist")
     artifacts = [{"filename": name, "size": (destination / name).stat().st_size,
                   "sha256": digest(destination / name), "platform": platform, "arch": "x86_64"}
                  for name in sorted(p.name for p in destination.iterdir())]
@@ -123,15 +143,23 @@ def verify(directory, version, commit, channel='development'):
     for platform, templates in INVENTORY.items():
         manifest_path = directory / f"{platform}-manifest.json"
         manifest = json.loads(manifest_path.read_text())
+        require(isinstance(manifest, dict), f"Invalid {platform} manifest")
+        require(isinstance(manifest.get("artifacts"), list)
+                and all(isinstance(item, dict) for item in manifest["artifacts"]),
+                f"Invalid artifact list for {platform}")
         require(manifest.get("version") == version and manifest.get("commit") == commit,
                 f"Release version/source mismatch for {platform} manifest")
         require(manifest.get("platform") == platform and manifest.get("tag") == f"v{version}",
                 f"Release platform/tag mismatch for {platform} manifest")
         require(manifest.get("release_channel") == channel,
                 f"Release channel mismatch for {platform} manifest")
-        names = {item["filename"] for item in manifest["artifacts"]}
-        require({name.format(version=version) for name in templates} <= names,
-                f"Required installer missing from {platform} manifest")
+        artifact_names = [item.get("filename") for item in manifest["artifacts"]]
+        require(all(isinstance(name, str) for name in artifact_names),
+                f"Invalid artifact filename in {platform} manifest")
+        require(len(artifact_names) == len(set(artifact_names)),
+                f"Duplicate artifact entry in {platform} manifest")
+        require(set(artifact_names) == expected_artifact_names(platform, version),
+                f"Unexpected or missing artifact in {platform} manifest")
         desktop_evidence = json.loads((directory / f'{platform}-desktop-evidence.json').read_text())
         require(desktop_evidence.get('version') == version, f"Desktop evidence version mismatch for {platform}")
         require(desktop_evidence.get('platform') == {'linux':'linux','windows':'win32','macos':'darwin'}[platform],
@@ -141,15 +169,21 @@ def verify(directory, version, commit, channel='development'):
             name = artifact["filename"]
             require(Path(name).name == name and name not in {".", ".."},
                     f"Unsafe artifact filename in {platform} manifest")
+            require(artifact.get("platform") == platform and artifact.get("arch") == "x86_64",
+                    f"Artifact platform/architecture mismatch: {name}")
+            require(isinstance(artifact.get("size"), int) and not isinstance(artifact.get("size"), bool)
+                    and artifact["size"] > 0, f"Invalid artifact size: {name}")
+            require(isinstance(artifact.get("sha256"), str)
+                    and re.fullmatch(r"[0-9a-f]{64}", artifact["sha256"]),
+                    f"Invalid artifact hash: {name}")
             path = directory / name
-            require(path.is_file() and path.stat().st_size == artifact["size"] > 0,
+            require(path.is_file() and path.stat().st_size == artifact["size"],
                     f"Artifact missing or size mismatch: {name}")
             require(digest(path) == artifact["sha256"], f"Artifact hash mismatch: {name}")
             artifacts.append(artifact)
-    expected = {a["filename"] for a in artifacts} | {f"{p}-manifest.json" for p in INVENTORY}
-    if tuple(map(int,version.split('.')[:3])) >= (1,2,0):
-        require(f'Kingdom-UI-{version}.zip' in expected, 'UI component package missing')
-    require({p.name for p in directory.iterdir()} == expected, "Unexpected or duplicate staging files")
+    expected = set().union(*(expected_artifact_names(platform, version) for platform in INVENTORY))
+    expected |= {f"{platform}-manifest.json" for platform in INVENTORY}
+    require({p.name for p in directory.iterdir()} == expected, "Unexpected or missing staging files")
     release = {"product": "Kingdom", "release_name": "Kingdom v1TAS",
                "version": KINGDOM_PRODUCT_VERSION, "release_version": version,
                "kingdom_version": version,
@@ -198,6 +232,6 @@ if __name__ == "__main__":
     parser.add_argument("--directory", type=Path, default=Path("release_staging"))
     args = parser.parse_args()
     if args.command == "stage":
-        stage(args.platform, args.version, args.commit, args.channel)
+        stage(args.platform, args.version, args.commit, args.channel, args.directory)
     else:
         verify(args.directory, args.version, args.commit, args.channel)

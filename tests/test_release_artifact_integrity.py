@@ -4,27 +4,24 @@ from pathlib import Path
 import subprocess
 import sys
 import pytest
-from scripts.release_artifacts import INVENTORY, digest, verify
+from scripts.release_artifacts import INVENTORY, digest, expected_artifact_names, stage, verify
 
 
 def inventory(tmp_path):
-    for platform, names in INVENTORY.items():
+    for platform in INVENTORY:
         artifacts = []
-        evidence = tmp_path / f"{platform}-desktop-evidence.json"
-        evidence.write_text(json.dumps({"version": "1.0.0", "platform": {
-            "linux": "linux", "windows": "win32", "macos": "darwin"}[platform]}))
-        artifacts.append({"filename": evidence.name, "size": evidence.stat().st_size,
-                          "sha256": digest(evidence), "platform": platform, "arch": "x86_64"})
-        for template in names:
-            name = template.format(version="1.0.0")
-            file = tmp_path / name
-            file.write_bytes(b"test fixture bytes")
-            artifacts.append({"filename": name, "size": file.stat().st_size,
-                              "sha256": digest(file), "platform": platform, "arch": "x86_64"})
+        for name in sorted(expected_artifact_names(platform, "1.0.0")):
+            path = tmp_path / name
+            if name == f"{platform}-desktop-evidence.json":
+                path.write_text(json.dumps({"version": "1.0.0", "platform": {
+                    "linux": "linux", "windows": "win32", "macos": "darwin"}[platform]}))
+            else:
+                path.write_bytes(b"test fixture bytes")
+            artifacts.append({"filename": name, "size": path.stat().st_size,
+                              "sha256": digest(path), "platform": platform, "arch": "x86_64"})
         (tmp_path / f"{platform}-manifest.json").write_text(json.dumps({
             "version": "1.0.0", "tag": "v1.0.0", "commit": "source-commit",
             "platform": platform, "release_channel": "development", "artifacts": artifacts}))
-
 
 def test_downloaded_artifact_tampering_blocks_publication(tmp_path):
     inventory(tmp_path)
@@ -79,3 +76,32 @@ def test_release_verification_stays_fail_closed_under_python_optimization(tmp_pa
     result = subprocess.run([sys.executable, "-O", "-c", code], cwd=root, capture_output=True, text=True)
     assert result.returncode != 0
     assert "Release channel mismatch" in result.stderr
+
+
+def test_duplicate_manifest_artifact_is_rejected(tmp_path):
+    inventory(tmp_path)
+    path = tmp_path / "linux-manifest.json"
+    manifest = json.loads(path.read_text())
+    manifest["artifacts"].append(manifest["artifacts"][0])
+    path.write_text(json.dumps(manifest))
+    with pytest.raises(RuntimeError, match="Duplicate artifact entry"):
+        verify(tmp_path, "1.0.0", "source-commit", channel="development")
+
+
+def test_unexpected_manifest_artifact_is_rejected(tmp_path):
+    inventory(tmp_path)
+    path = tmp_path / "linux-manifest.json"
+    manifest = json.loads(path.read_text())
+    extra = tmp_path / "unlisted.bin"
+    extra.write_bytes(b"unexpected")
+    manifest["artifacts"].append({"filename": extra.name, "size": extra.stat().st_size,
+                                  "sha256": digest(extra), "platform": "linux", "arch": "x86_64"})
+    path.write_text(json.dumps(manifest))
+    with pytest.raises(RuntimeError, match="Unexpected or missing artifact"):
+        verify(tmp_path, "1.0.0", "source-commit", channel="development")
+
+
+def test_stage_rejects_stale_files_before_copying_artifacts(tmp_path):
+    (tmp_path / "stale.bin").write_bytes(b"stale")
+    with pytest.raises(RuntimeError, match="must be empty"):
+        stage("linux", "1.0.0", "source-commit", directory=tmp_path)
