@@ -74,17 +74,13 @@ jobs:
           fix_status=$?
           set -e
           npm audit --audit-level=moderate --json > desktop-audit.json
-          printf 'npm_audit_fix_exit=%s\\n' "$fix_status" > desktop-lock-refresh.txt
+          printf 'npm_audit_fix_exit=%s\n' "$fix_status" > desktop-lock-refresh.txt
           sha256sum package-lock.json >> desktop-lock-refresh.txt
           node -e "const p=require('./package-lock.json').packages; for (const n of ['tar','minimatch','glob','uuid']) console.log(n, p['node_modules/'+n]?.version || 'absent')" > desktop-dependency-tree.txt
       - uses: actions/upload-artifact@v4
         with:
           name: kingdom-desktop-lock-refresh
-          path: |
-            desktop/package-lock.json
-            desktop/desktop-audit.json
-            desktop/desktop-lock-refresh.txt
-            desktop/desktop-dependency-tree.txt
+          path: desktop/package-lock.json
           if-no-files-found: error
 
   native-build:
@@ -119,6 +115,11 @@ jobs:
         shell: bash
     steps:
       - uses: actions/checkout@v4
+      - name: Use the audited desktop dependency lock for this run
+        uses: actions/download-artifact@v4
+        with:
+          name: kingdom-desktop-lock-refresh
+          path: desktop
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'

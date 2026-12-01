@@ -93,6 +93,18 @@ jobs:
           cd frontend
           npm ci
           npm run build
+      - name: Refresh and audit desktop dependency lock
+        working-directory: desktop
+        shell: bash
+        run: |
+          npm install --package-lock-only --ignore-scripts --no-audit --no-fund
+          set +e
+          npm audit fix --package-lock-only --ignore-scripts --no-fund
+          fix_status=$?
+          set -e
+          npm audit --audit-level=moderate
+          printf 'npm_audit_fix_exit=%s\n' "$fix_status"
+          sha256sum package-lock.json
       - name: Package Desktop Artifacts (AppImage & DEB)
         run: |
           cd desktop
