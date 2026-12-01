@@ -6,7 +6,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 def job_block(text: str, name: str) -> str:
-    match = re.search(rf"^  {re.escape(name)}:\\n(.*?)(?=^  [A-Za-z0-9_-]+:\\n|\\Z)", text, re.MULTILINE | re.DOTALL)
+    match = re.search(rf"^  {re.escape(name)}:\n(.*?)(?=^  [A-Za-z0-9_-]+:\n|\Z)", text, re.MULTILINE | re.DOTALL)
     assert match, f"missing workflow job: {name}"
     return match.group(1)
 
