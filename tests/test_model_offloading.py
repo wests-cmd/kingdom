@@ -370,8 +370,15 @@ def test_invalid_computer_configuration_rejected(profiles, config):
 
 
 def test_certificate_validation_cannot_be_disabled(profiles):
+    import ssl
     from backend.models.profiles import model_tls_context
-    assert model_tls_context({}) is True
+
+    context = model_tls_context({})
+    assert isinstance(context, ssl.SSLContext)
+    assert context.verify_mode == ssl.CERT_REQUIRED
+    assert context.check_hostname is True
+    assert context.minimum_version >= ssl.TLSVersion.TLSv1_2
+    assert context.keylog_filename is None
     with pytest.raises(ValueError): save(profiles, 'badcert', 'https://example.com', ca_certificate='not a certificate')
     with pytest.raises(ValueError): save(profiles, 'wrongtransport', 'http://127.0.0.1:1', ca_certificate='not a certificate')
 
