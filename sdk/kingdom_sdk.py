@@ -20,8 +20,8 @@ class KingdomSDK:
         parts = urlsplit(self.base_url)
         if parts.scheme not in {"http", "https"} or not parts.hostname or parts.username or parts.password or parts.query or parts.fragment:
             raise ValueError("Use a plain Kingdom HTTP or HTTPS server address")
-        if owner_token and not (parts.scheme == "https" or (parts.scheme == "http" and parts.hostname in {"localhost", "127.0.0.1", "::1"})):
-            raise ValueError("Owner authentication requires HTTPS or loopback HTTP")
+        if parts.scheme == "http" and parts.hostname not in {"localhost", "127.0.0.1", "::1"}:
+            raise ValueError("Remote Kingdom endpoints require HTTPS")
         headers = {"X-Kingdom-Request": "1"}
         if owner_token:
             headers["Authorization"] = "Bearer " + owner_token

@@ -26,3 +26,19 @@ def test_sdk_uses_explicit_owner_auth_and_csrf_header():
 def test_sdk_refuses_unsafe_owner_credential_destinations(address):
     with pytest.raises(ValueError):
         KingdomSDK(address, owner_token="controlled-test-credential-not-a-real-owner")
+
+
+@pytest.mark.parametrize("address", ["http://example.com", "http://192.0.2.10:8000", "http://localhost.attacker.invalid:8000"])
+def test_sdk_refuses_remote_plain_http_without_owner_credentials(address):
+    transport = httpx.MockTransport(lambda request: httpx.Response(200, json={"running": False}))
+    with pytest.raises(ValueError, match="Remote Kingdom endpoints require HTTPS"):
+        KingdomSDK(address, transport=transport)
+
+
+def test_sdk_allows_remote_https_without_owner_credentials():
+    transport = httpx.MockTransport(lambda request: httpx.Response(200, json={"running": False}))
+    sdk = KingdomSDK("https://kingdom.example.invalid", transport=transport)
+    try:
+        assert sdk.get_status() == {"running": False}
+    finally:
+        sdk.close()
