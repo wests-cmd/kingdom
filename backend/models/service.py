@@ -259,11 +259,11 @@ class ModelService:
     async def _generate_openai_compatible(self, model, prompt):
         if not self.openai_url or not self.openai_key:
             raise RuntimeError("OpenAI-compatible provider is not configured")
-        from backend.models.profiles import normalize_model_endpoint
+        from backend.models.profiles import model_tls_context, normalize_model_endpoint
         endpoint = normalize_model_endpoint(self.openai_url)
         headers = {"Authorization": f"Bearer {self.openai_key}"}
         body = {"model": model, "messages": [{"role": "user", "content": prompt}], "stream": False}
-        async with httpx.AsyncClient(timeout=60, follow_redirects=False, trust_env=False) as client:
+        async with httpx.AsyncClient(timeout=60, follow_redirects=False, trust_env=False, verify=model_tls_context({})) as client:
             response = await client.post(f"{endpoint}/chat/completions", headers=headers, json=body)
             response.raise_for_status()
         payload = response.json()
