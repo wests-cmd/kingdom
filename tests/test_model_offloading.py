@@ -67,8 +67,9 @@ def profiles(monkeypatch, tmp_path):
     database = Database(tmp_path / 'models.db')
     monkeypatch.setattr('backend.storage.db.db', database)
     monkeypatch.setattr('backend.models.capacity.capacity', ModelCapacity())
-    # HTTP fixtures do not load a model; admission cases override these metrics.
+    # HTTP fixtures do not load a model; keep their host and cgroup metrics deterministic.
     memory_snapshot(monkeypatch)
+    monkeypatch.setattr('backend.models.capacity.visible_cgroup_memory', lambda: None)
     return ModelProfiles(database)
 
 
