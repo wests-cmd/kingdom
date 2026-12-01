@@ -294,3 +294,32 @@ jobs:
         with:
           name: kingdom-android-debug-evidence
           path: apps/mobile/native/platform-output/android/
+
+  refresh-mobile-lockfile:
+    if: ${{ github.event_name == 'pull_request' && github.head_ref == 'feat/v1.3.0-unified-runtime-model-matrix' }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Regenerate lockfile without lifecycle scripts or forced upgrades
+        working-directory: apps/mobile/native
+        run: npm install --package-lock-only --ignore-scripts --no-audit --no-fund
+      - name: Apply only semver-compatible npm audit fixes
+        working-directory: apps/mobile/native
+        shell: bash
+        run: |
+          set +e
+          npm audit fix --package-lock-only --ignore-scripts --no-fund
+          fix_status=$?
+          set -e
+          npm audit --json > mobile-audit.json || true
+          printf 'npm_audit_fix_exit=%s\n' "$fix_status" > mobile-lock-refresh.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: kingdom-mobile-lock-refresh
+          path: |
+            apps/mobile/native/package-lock.json
+            apps/mobile/native/mobile-audit.json
+            apps/mobile/native/mobile-lock-refresh.txt
