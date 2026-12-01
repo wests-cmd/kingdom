@@ -7,6 +7,19 @@ class ModelSelectionError(ValueError):
     """Safe configuration diagnostic; never includes endpoint credentials."""
 
 from backend.models.profiles import model_tls_context, validate_model_profile_transport
+from backend.models.planner_routing import automatic_hosting_allowed
+
+
+def automatic_profile_eligible(profile, *, characters=0, images=False, tools=False):
+    """Shared static eligibility for auto and named-pool routing."""
+    return (
+        not profile.get('disabled', False)
+        and profile.get('auto_select', True) is True
+        and automatic_hosting_allowed(profile)
+        and (not images or profile.get('vision') is True)
+        and (not tools or profile.get('supports_tools') is True)
+        and characters <= profile.get('context_characters', 24000)
+    )
 
 
 async def availability(profile):
@@ -40,10 +53,8 @@ async def available(profile):
 
 
 async def eligible_profiles(profiles, *, characters=0, images=False, tools=False):
-    candidates = [p for p in profiles if not p.get('disabled', False) and p.get('auto_select', True)
-                  and (not images or p.get('vision') is True)
-                  and (not tools or p.get('supports_tools') is True)
-                  and characters <= p.get('context_characters', 24000)]
+    candidates = [p for p in profiles if automatic_profile_eligible(
+        p, characters=characters, images=images, tools=tools)]
     # Bound total probing concurrency even for a large saved catalogue.
     semaphore = asyncio.Semaphore(4)
     async def probe(profile):
@@ -55,5 +66,5 @@ async def eligible_profiles(profiles, *, characters=0, images=False, tools=False
 
 def selection_reason(profile):
     return {'mode': 'auto', 'profile': profile['id'],
-            'reason': 'Installed model confirmed by live server model list; configured request requirements fit; selected using available shared computer capacity.',
+            'reason': 'Installed model confirmed by live server model list; configured request requirements fit; remote cloud is included in automatic routing only after owner-selected Cloud hosting.',
             'capability_basis': 'Owner-configured capabilities; no model quality or capability inferred from its name.'}

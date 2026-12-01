@@ -46,6 +46,16 @@ def hosting(profile):
     return 'local' if profile['provider'] == 'ollama' and is_loopback_endpoint(profile['endpoint']) else 'cloud'
 
 
+def automatic_hosting_allowed(profile):
+    """Require an owner-selected cloud mode before automatic routing can use cloud."""
+    configured = profile.get('hosting', 'auto')
+    if configured in {'local', 'cloud'}:
+        return True
+    if configured != 'auto':
+        return False
+    return hosting(profile) == 'local'
+
+
 async def routed_stage(models, prompt, mode, stage, record, unavailable=None, preferred_profile=None):
     from backend.models.profiles import ModelProfiles
     from backend.models.capacity import capacity

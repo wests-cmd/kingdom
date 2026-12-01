@@ -13,7 +13,7 @@ Definition of done: a single durable objective lifecycle, one existing identity 
 7. Isolated self-improvement loop with independent tests, reviewed promotion, rollback that preserves security state, verified memory and skills.
 8. Commission physical devices, signed installers and mobile packages where credentials/platforms permit. Issue #172 is not closed by unit tests.
 
-Every slice must retain existing regressions and add its own tests. The model matrix is permanent from v1.3.0 onward; report real small, medium and large evidence separately from fixture tests. Source correctness is not installed production certification.
+Every slice must retain existing regressions and add its own tests. The model matrix is permanent from v1.3.0 onward; report real small, medium and large evidence separately from fixture tests. Source correctness is not installed production certification. Automatic model routing excludes remote profiles left in hosting auto; the owner must explicitly select Cloud to permit automatic cloud routing. Auto and named pools share request-capability, context, disabled-state and live-availability checks. Planner cloud/mixed modes remain explicit owner choices.
 
 ### Conversation admission consolidation (incremental)
 

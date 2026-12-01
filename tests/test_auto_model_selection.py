@@ -183,3 +183,75 @@ async def test_model_profile_auto_ignores_ambient_proxy(profiles, monkeypatch):
         assert (await service.generate('fixture'))['profile'] == 'candidate'
         assert (await service.chat('auto', {'messages': [{'role': 'user', 'content': 'fixture'}]}))['kingdom_profile'] == 'candidate'
         assert len(calls) == 2
+
+@pytest.mark.asyncio
+async def test_remote_auto_hosting_is_excluded_from_automatic_selection_without_probe(profiles, monkeypatch):
+    remote = profiles.save('remote_auto', {
+        'provider': 'openai_compatible', 'endpoint': 'https://models.example/v1',
+        'model': 'remote', 'variant': 'standard', 'hosting': 'auto',
+    })
+    probes = []
+    async def available(profile):
+        probes.append(profile['id'])
+        return True
+    monkeypatch.setattr('backend.models.selection.available', available)
+    from backend.models.selection import eligible_profiles
+    assert await eligible_profiles([remote]) == []
+    assert probes == []
+
+
+@pytest.mark.asyncio
+async def test_owner_selected_cloud_hosting_is_explicit_automatic_selection_consent(profiles, monkeypatch):
+    cloud = profiles.save('cloud', {
+        'provider': 'openai_compatible', 'endpoint': 'https://models.example/v1',
+        'model': 'remote', 'variant': 'standard', 'hosting': 'cloud',
+    })
+    async def available(profile):
+        assert profile['id'] == 'cloud'
+        return True
+    monkeypatch.setattr('backend.models.selection.available', available)
+    from backend.models.selection import eligible_profiles
+    assert await eligible_profiles([cloud]) == [cloud]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('route', ['generate', 'chat'])
+async def test_named_pool_does_not_auto_route_to_remote_profile_with_automatic_hosting(profiles, monkeypatch, route):
+    profiles.save('remote_auto', {
+        'provider': 'openai_compatible', 'endpoint': 'https://models.example/v1',
+        'model': 'remote', 'variant': 'standard', 'hosting': 'auto', 'pool_group': 'shared',
+    })
+    async def forbidden(_profile):
+        pytest.fail('A remote auto-classified profile must be excluded before availability probing')
+    monkeypatch.setattr('backend.models.selection.available', forbidden)
+    service = ModelService()
+    with pytest.raises(ValueError, match='eligible|reachable'):
+        if route == 'generate':
+            await service.generate('private fixture', profile='pool:shared')
+        else:
+            await service.chat('pool:shared', {'messages': [{'role': 'user', 'content': 'private fixture'}]})
+
+
+@pytest.mark.asyncio
+async def test_named_pool_uses_declared_tool_capability_filter(profiles, monkeypatch):
+    save(profiles, 'text_only', 'http://127.0.0.1:1234', pool_group='tools', supports_tools=False)
+    async def forbidden(_profile):
+        pytest.fail('A profile missing declared tool capability must not be probed')
+    monkeypatch.setattr('backend.models.selection.available', forbidden)
+    with pytest.raises(ValueError, match='eligible|reachable'):
+        await ModelService().chat('pool:tools', {
+            'messages': [{'role': 'user', 'content': 'question'}],
+            'tools': [{'type': 'function'}],
+        })
+
+
+@pytest.mark.asyncio
+async def test_named_pool_uses_declared_context_budget(profiles, monkeypatch):
+    save(profiles, 'short_context', 'http://127.0.0.1:1234', pool_group='short', context_characters=4000)
+    async def forbidden(_profile):
+        pytest.fail('A profile that cannot fit the request must not be probed')
+    monkeypatch.setattr('backend.models.selection.available', forbidden)
+    with pytest.raises(ValueError, match='eligible|reachable'):
+        await ModelService().chat('pool:short', {
+            'messages': [{'role': 'user', 'content': 'x' * 5000}],
+        })

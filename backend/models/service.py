@@ -78,7 +78,11 @@ class ModelService:
             group = ident.removeprefix('pool:')
             if not group:
                 raise ValueError('Select a named model pool')
-            candidates = [p for p in configured if p.get('pool_group') == group and (not images or p.get('vision'))]
+            from backend.models.selection import eligible_profiles
+            pool_profiles = [profiles.get(p['id'], credential=True) for p in configured if p.get('pool_group') == group]
+            candidates = await eligible_profiles(pool_profiles, characters=len(prompt), images=bool(images))
+            if not candidates:
+                raise ValueError('No eligible model connections in this pool; review hosting consent, installed models and context limits')
         else:
             candidate = profiles.get(ident)
             if images and not candidate.get('vision'):
@@ -177,7 +181,15 @@ class ModelService:
                 raise ModelSelectionError('No reachable eligible model connection fits this request. Check tool support, installed models, model host connectivity and context limits in coding setup.')
         elif ident.startswith('pool:'):
             group = ident.removeprefix('pool:')
-            candidates = [p for p in configured if group and p.get('pool_group') == group and (not has_images or p.get('vision'))]
+            if not group:
+                raise ValueError('Select a named model pool')
+            import json
+            from backend.models.selection import eligible_profiles, ModelSelectionError
+            pool_profiles = [profiles.get(p['id'], credential=True) for p in configured if p.get('pool_group') == group]
+            candidates = await eligible_profiles(pool_profiles, characters=len(json.dumps(request['messages'])),
+                images=has_images, tools=bool(request.get('tools')))
+            if not candidates:
+                raise ModelSelectionError('No reachable eligible model connection in this pool; review hosting consent, capabilities and context limits')
         else:
             candidates = [profiles.get(ident)]
             if has_images and not candidates[0].get('vision'):
