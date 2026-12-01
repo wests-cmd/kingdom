@@ -6,6 +6,7 @@ import re
 import time
 import ssl
 import certifi
+from functools import lru_cache
 from urllib.parse import urlsplit, urlunsplit
 from cryptography.fernet import Fernet
 
@@ -28,11 +29,9 @@ def validate_model_endpoint(endpoint):
     return parts
 
 
-def model_tls_context(config):
-    """Build an explicit TLS client context without ambient CA or key-log environment."""
-    certificate = config.get('ca_certificate', '')
-    if not isinstance(certificate, str) or len(certificate) > 32000:
-        raise ValueError('Invalid model server CA certificate')
+@lru_cache(maxsize=32)
+def _cached_model_tls_context(certificate):
+    """Share immutable trust contexts; never consult ambient OpenSSL variables."""
     context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
     context.check_hostname = True
     context.verify_mode = ssl.CERT_REQUIRED
@@ -40,6 +39,14 @@ def model_tls_context(config):
     context.keylog_filename = None
     context.load_verify_locations(cafile=certifi.where(), cadata=certificate or None)
     return context
+
+
+def model_tls_context(config):
+    """Build or reuse an explicit TLS context without ambient CA or key-log environment."""
+    certificate = config.get('ca_certificate', '')
+    if not isinstance(certificate, str) or len(certificate) > 32000:
+        raise ValueError('Invalid model server CA certificate')
+    return _cached_model_tls_context(certificate)
 
 
 def normalize_model_endpoint(endpoint):
