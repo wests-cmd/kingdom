@@ -692,7 +692,7 @@
       "priority": "P1",
       "status": "IN_PROGRESS",
       "source": "https://github.com/wests-cmd/kingdom/pull/200",
-      "acceptance": "Real small, medium and large model evidence and adapter capability tests; measured routing, authorized fallback, no implicit tool permission.",
+      "acceptance": "Real small, medium and large model evidence and adapter capability tests; measured routing, explicit owner consent for automatic cloud selection across auto and named-pool routes, authorized fallback, no implicit tool permission.",
       "dependencies": [
         "COHERENCE-01",
         "COHERENCE-02"
