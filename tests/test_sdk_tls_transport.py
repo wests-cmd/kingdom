@@ -116,7 +116,7 @@ def test_sdk_uses_explicit_tls_context_over_real_loopback_https_without_key_logg
     sdk = None
     try:
         sdk = KingdomSDK(
-            f"https://localhost:{server.server_port}",
+            f"https://127.0.0.1:{server.server_port}",
             owner_token="loopback-test-owner",
             ca_bundle=ca_path,
         )
