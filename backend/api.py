@@ -277,54 +277,89 @@ def health_readiness():
         "timestamp": time.time(),
     }
 
+def _system_metrics():
+    """Return measured host values; unavailable observations remain unknown."""
+    import shutil
+    try:
+        import psutil
+        memory = psutil.virtual_memory()
+    except (ImportError, OSError, RuntimeError, AttributeError):
+        memory = None
+
+    try:
+        disk = shutil.disk_usage("/")
+    except (OSError, RuntimeError):
+        disk = None
+
+    total = getattr(memory, "total", None)
+    available = getattr(memory, "available", None)
+    free = getattr(disk, "free", None)
+    return {
+        "cpu_cores": os.cpu_count(),
+        "memory_total_gb": round(total / (1024**3), 2)
+            if type(total) is int and total > 0 else None,
+        "memory_available_gb": round(available / (1024**3), 2)
+            if type(available) is int and available >= 0 and (type(total) is not int or available <= total) else None,
+        "disk_free_gb": round(free / (1024**3), 2)
+            if type(free) is int and free >= 0 else None,
+    }
+
+
+def _runtime_ready():
+    """Use the existing readiness authority; diagnostic failure is never healthy."""
+    try:
+        snapshot = health_readiness()
+        return isinstance(snapshot, dict) and snapshot.get("status") == "ready"
+    except Exception:
+        return False
+
+
 @router.get("/system/check")
 def system_check():
-    import platform, psutil, shutil
+    import platform
 
-    cpu_count = os.cpu_count()
-    mem = psutil.virtual_memory() if hasattr(psutil, 'virtual_memory') else None
-    disk = shutil.disk_usage("/")
-
-    strict_mode = os.getenv("STRICT_TRUTH_MODE", "false").lower() == "true"
-
-    mem_total_gb = round(mem.total / (1024**3), 2) if mem else (None if strict_mode else None)
-    mem_avail_gb = round(mem.available / (1024**3), 2) if mem else (None if strict_mode else None)
-    disk_free_gb = round(disk.free / (1024**3), 2)
-
+    metrics = _system_metrics()
     return {
         "os": platform.system(),
         "arch": platform.machine(),
         "python_version": platform.python_version(),
-        "cpu_cores": cpu_count,
-        "memory_total_gb": mem_total_gb,
-        "memory_available_gb": mem_avail_gb,
-        "disk_free_gb": disk_free_gb,
-        "runtime_ready": True
+        **metrics,
+        "runtime_running": STATE.get("running") is True,
+        "runtime_ready": _runtime_ready(),
     }
+
 
 @router.get("/diagnostics/full-scan")
 def run_full_system_diagnostic_scan():
-    import platform, psutil, shutil
-
     checks = []
+    metrics = _system_metrics()
+    cpu_count = metrics["cpu_cores"]
+    mem_avail_gb = metrics["memory_available_gb"]
+    disk_free_gb = metrics["disk_free_gb"]
+    measurements_known = mem_avail_gb is not None and disk_free_gb is not None
 
     # 1. System Hardware & Storage Check
-    cpu_count = os.cpu_count() or 1
-    mem = psutil.virtual_memory() if hasattr(psutil, 'virtual_memory') else None
-    disk = shutil.disk_usage("/")
-    disk_free_gb = round(disk.free / (1024**3), 2)
-    mem_avail_gb = round(mem.available / (1024**3), 2) if mem else 2.0
-
-    sys_status = "PASS" if disk_free_gb > 1.0 and mem_avail_gb > 0.5 else "WARNING"
+    sys_status = ("PASS" if measurements_known and disk_free_gb > 1.0 and mem_avail_gb > 0.5
+                  else "WARNING")
+    if measurements_known:
+        message = (f"System has {cpu_count if cpu_count is not None else 'unknown'} CPU cores, "
+                   f"{mem_avail_gb}GB available RAM, and {disk_free_gb}GB free disk space.")
+    else:
+        message = "One or more host resource measurements are unavailable; unknown values are not healthy."
     checks.append({
         "id": "sys.hardware",
         "category": "system",
         "status": sys_status,
         "severity": "HIGH" if sys_status != "PASS" else "INFO",
         "title": "Hardware & Storage Resources",
-        "plain_language_message": f"System has {cpu_count} CPU cores, {mem_avail_gb}GB available RAM, and {disk_free_gb}GB free disk space.",
+        "plain_language_message": message,
         "technical_message": f"CPUs={cpu_count}, RAM_Avail_GB={mem_avail_gb}, Disk_Free_GB={disk_free_gb}",
-        "evidence": {"cpu_cores": cpu_count, "mem_avail_gb": mem_avail_gb, "disk_free_gb": disk_free_gb},
+        "evidence": {
+            "cpu_cores": cpu_count,
+            "mem_avail_gb": mem_avail_gb,
+            "disk_free_gb": disk_free_gb,
+            "measurements_known": measurements_known,
+        },
         "fix_available": False,
         "fix_action": None,
         "requires_permission": False
@@ -340,7 +375,7 @@ def run_full_system_diagnostic_scan():
             cursor.execute("SELECT COUNT(*) FROM knights")
             knight_cnt = cursor.fetchone()[0]
             db_ok = True
-    except Exception as exc:
+    except Exception:
         task_cnt = 0
         knight_cnt = 0
         db_ok = False
@@ -377,21 +412,83 @@ def run_full_system_diagnostic_scan():
         "requires_permission": False
     })
 
-    # 4. Distributed Node Registry Check
-    node_list = node_registry.list_nodes()
-    connected_nodes = [n for n in node_list if n.status in ["CONNECTED", "APPROVED", "idle", "busy"]]
-    node_status = "PASS" if len(node_list) > 0 else "WARNING"
+    # 4. Runtime readiness uses the same health contract as /health/ready.
+    runtime_ready = _runtime_ready()
+    checks.append({
+        "id": "runtime.readiness",
+        "category": "runtime",
+        "status": "PASS" if runtime_ready else "FAIL",
+        "severity": "INFO" if runtime_ready else "HIGH",
+        "title": "Runtime Readiness",
+        "plain_language_message": "The existing health check confirms readiness." if runtime_ready else "Runtime readiness could not be confirmed; inspect health and service status.",
+        "technical_message": f"Readiness source=/health/ready, ready={runtime_ready}",
+        "evidence": {"ready": runtime_ready, "source": "/health/ready"},
+        "fix_available": False,
+        "fix_action": None,
+        "requires_permission": False
+    })
+
+    # 5. Node liveness comes from authoritative state plus a fresh heartbeat,
+    # never the independent presentation/status label such as idle or busy.
+    registry_ok = True
+    try:
+        node_list = node_registry.list_nodes()
+        if not isinstance(node_list, (list, tuple)):
+            raise TypeError("Node registry returned an invalid snapshot")
+    except Exception:
+        node_list = []
+        registry_ok = False
+
+    observed_at = time.time()
+    heartbeat_window_seconds = 60
+    connected_nodes = []
+    for node in node_list:
+        if isinstance(node, dict):
+            node_state = node.get("node_state")
+            heartbeat = node.get("last_heartbeat")
+        else:
+            node_state = getattr(node, "node_state", None)
+            heartbeat = getattr(node, "last_heartbeat", None)
+        if isinstance(node_state, Enum):
+            node_state = node_state.value
+        fresh_heartbeat = (
+            type(heartbeat) in (int, float)
+            and heartbeat <= observed_at
+            and observed_at - heartbeat <= heartbeat_window_seconds
+        )
+        if node_state == NodeState.CONNECTED.value and fresh_heartbeat:
+            connected_nodes.append(node)
+
+    if not registry_ok:
+        node_status = "FAIL"
+        node_message = "The node registry could not be read."
+    elif connected_nodes:
+        node_status = "PASS"
+        node_message = (f"{len(connected_nodes)} node(s) have connected state and a heartbeat "
+                        f"within the last {heartbeat_window_seconds} seconds.")
+    else:
+        node_status = "WARNING"
+        node_message = (f"No node has connected state and a heartbeat within the last "
+                        f"{heartbeat_window_seconds} seconds.")
+
     checks.append({
         "id": "cluster.nodes",
         "category": "cluster",
         "status": node_status,
-        "severity": "MEDIUM" if len(node_list) == 0 else "INFO",
+        "severity": "CRITICAL" if not registry_ok else ("INFO" if connected_nodes else "MEDIUM"),
         "title": "Distributed Node Registry",
-        "plain_language_message": f"{len(connected_nodes)} active nodes registered in Kingdom cluster.",
-        "technical_message": f"Total_Nodes={len(node_list)}, Connected_Nodes={len(connected_nodes)}",
-        "evidence": {"total_nodes": len(node_list), "connected_nodes": len(connected_nodes)},
-        "fix_available": len(node_list) == 0,
-        "fix_action": "register_local_knights",
+        "plain_language_message": node_message,
+        "technical_message": (f"Registry_Ready={registry_ok}, Total_Nodes={len(node_list)}, "
+                              f"Fresh_Connected_Nodes={len(connected_nodes)}, "
+                              f"Heartbeat_Window_Seconds={heartbeat_window_seconds}"),
+        "evidence": {
+            "registry_ready": registry_ok,
+            "total_nodes": len(node_list),
+            "connected_nodes": len(connected_nodes),
+            "heartbeat_window_seconds": heartbeat_window_seconds,
+        },
+        "fix_available": registry_ok and len(node_list) == 0,
+        "fix_action": "register_local_knights" if registry_ok and len(node_list) == 0 else None,
         "requires_permission": False
     })
 
@@ -403,10 +500,11 @@ def run_full_system_diagnostic_scan():
 
     return {
         "status": overall_status,
-        "timestamp": time.time(),
+        "timestamp": observed_at,
         "kingdom_version": STATE.get("version", "1.0.0"),
         "checks": checks
     }
+
 
 @router.get("/diagnostics/export")
 def export_diagnostics():
