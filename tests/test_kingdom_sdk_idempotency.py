@@ -134,6 +134,63 @@ def test_harness_jobs_use_the_same_direct_admission_key_contract():
     assert body["cwd"] == "workspace"
 
 
+def test_harness_retry_reuses_key_after_response_loss_then_clears_after_receipt():
+    calls = []
+
+    def handler(request):
+        body = json.loads(request.content)
+        calls.append(body)
+        if len(calls) == 1:
+            raise httpx.ReadError("harness response lost after commit", request=request)
+        return httpx.Response(201, json={"id": "harness-retained"})
+
+    sdk = make_sdk(handler)
+    try:
+        with pytest.raises(httpx.ReadError):
+            sdk.submit_harness_job("python", "same job", cwd="workspace")
+        result = sdk.submit_harness_job("python", "same job", cwd="workspace")
+        assert result == {"id": "harness-retained"}
+        assert calls[0]["idempotency_key"] == calls[1]["idempotency_key"]
+
+        sdk.submit_harness_job("python", "same job", cwd="workspace")
+        assert calls[2]["idempotency_key"] != calls[1]["idempotency_key"]
+    finally:
+        sdk.close()
+
+
+def test_harness_explicit_key_survives_sdk_reconstruction():
+    calls = []
+
+    def handler(request):
+        calls.append(json.loads(request.content))
+        if len(calls) == 1:
+            raise httpx.ReadError("harness response lost", request=request)
+        return httpx.Response(201, json={"id": "harness-recovered"})
+
+    first = make_sdk(handler)
+    try:
+        with pytest.raises(httpx.ReadError):
+            first.submit_harness_job(
+                "python", "durable harness job", cwd="workspace",
+                idempotency_key="caller-harness-01",
+            )
+    finally:
+        first.close()
+
+    second = make_sdk(handler)
+    try:
+        assert second.submit_harness_job(
+            "python", "durable harness job", cwd="workspace",
+            idempotency_key="caller-harness-01",
+        ) == {"id": "harness-recovered"}
+    finally:
+        second.close()
+
+    assert [call["idempotency_key"] for call in calls] == [
+        "caller-harness-01", "caller-harness-01"
+    ]
+
+
 def test_success_without_durable_task_id_keeps_key_for_safe_retry():
     calls = []
 
