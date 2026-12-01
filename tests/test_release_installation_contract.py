@@ -64,3 +64,10 @@ def test_updater_release_and_rollback_contract(tmp_path):
     rolled_back = updater_engine.rollback(backup_path, str(dst))
     assert rolled_back is True
     assert (dst / "data.db").read_text() == "v1.0.0 DB State"
+
+def test_native_release_workflow_keeps_each_commit_verification_queued():
+    root = Path(__file__).resolve().parents[1]
+    workflow = (root / ".github" / "workflows" / "release.yml").read_text(encoding="utf-8")
+    assert "group: native-release-${{ github.ref }}-${{ github.run_id }}" in workflow
+    assert "cancel-in-progress: false" in workflow
+
