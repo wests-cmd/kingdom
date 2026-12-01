@@ -1,5 +1,8 @@
 """The publication gate rejects tampered downloads and incomplete platforms."""
 import json
+from pathlib import Path
+import subprocess
+import sys
 import pytest
 from scripts.release_artifacts import INVENTORY, digest, verify
 
@@ -26,7 +29,7 @@ def inventory(tmp_path):
 def test_downloaded_artifact_tampering_blocks_publication(tmp_path):
     inventory(tmp_path)
     (tmp_path / "Kingdom-Setup-1.0.0.exe").write_bytes(b"tampered data bytes")
-    with pytest.raises(AssertionError):
+    with pytest.raises(RuntimeError, match="Artifact hash mismatch"):
         verify(tmp_path, "1.0.0", "source-commit", channel="development")
 
 
@@ -39,7 +42,7 @@ def test_missing_platform_blocks_publication(tmp_path):
 
 def test_foreign_commit_blocks_publication(tmp_path):
     inventory(tmp_path)
-    with pytest.raises(AssertionError):
+    with pytest.raises(RuntimeError, match="version/source mismatch"):
         verify(tmp_path, "1.0.0", "different-commit", channel="development")
 
 
@@ -60,5 +63,19 @@ def test_release_manifest_exposes_centipede_and_kingdom_contracts(tmp_path):
 
 def test_manifest_channel_mismatch_blocks_publication(tmp_path):
     inventory(tmp_path)
-    with pytest.raises(AssertionError):
+    with pytest.raises(RuntimeError, match="Release channel mismatch"):
         verify(tmp_path, "1.0.0", "source-commit", channel="preview")
+
+
+
+def test_release_verification_stays_fail_closed_under_python_optimization(tmp_path):
+    inventory(tmp_path)
+    root = Path(__file__).resolve().parents[1]
+    code = (
+        "from pathlib import Path; "
+        "from scripts.release_artifacts import verify; "
+        f"verify(Path({str(tmp_path)!r}), '1.0.0', 'source-commit', channel='preview')"
+    )
+    result = subprocess.run([sys.executable, "-O", "-c", code], cwd=root, capture_output=True, text=True)
+    assert result.returncode != 0
+    assert "Release channel mismatch" in result.stderr

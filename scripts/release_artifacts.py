@@ -30,6 +30,12 @@ def validate_channel(channel):
     return channel
 
 
+def require(condition, message):
+    # Release checks must remain active even when Python is invoked with -O.
+    if not condition:
+        raise RuntimeError(message)
+
+
 
 
 def digest(path):
@@ -117,26 +123,33 @@ def verify(directory, version, commit, channel='development'):
     for platform, templates in INVENTORY.items():
         manifest_path = directory / f"{platform}-manifest.json"
         manifest = json.loads(manifest_path.read_text())
-        assert manifest["version"] == version and manifest["commit"] == commit
-        assert manifest["platform"] == platform and manifest["tag"] == f"v{version}"
-        assert manifest.get("release_channel") == channel
+        require(manifest.get("version") == version and manifest.get("commit") == commit,
+                f"Release version/source mismatch for {platform} manifest")
+        require(manifest.get("platform") == platform and manifest.get("tag") == f"v{version}",
+                f"Release platform/tag mismatch for {platform} manifest")
+        require(manifest.get("release_channel") == channel,
+                f"Release channel mismatch for {platform} manifest")
         names = {item["filename"] for item in manifest["artifacts"]}
-        assert {name.format(version=version) for name in templates} <= names
+        require({name.format(version=version) for name in templates} <= names,
+                f"Required installer missing from {platform} manifest")
         desktop_evidence = json.loads((directory / f'{platform}-desktop-evidence.json').read_text())
-        assert desktop_evidence.get('version') == version
-        assert desktop_evidence.get('platform') == {'linux':'linux','windows':'win32','macos':'darwin'}[platform]
+        require(desktop_evidence.get('version') == version, f"Desktop evidence version mismatch for {platform}")
+        require(desktop_evidence.get('platform') == {'linux':'linux','windows':'win32','macos':'darwin'}[platform],
+                f"Desktop evidence platform mismatch for {platform}")
         verify_accessibility_evidence(desktop_evidence, version)
         for artifact in manifest["artifacts"]:
             name = artifact["filename"]
-            assert Path(name).name == name and name not in {".", ".."}
+            require(Path(name).name == name and name not in {".", ".."},
+                    f"Unsafe artifact filename in {platform} manifest")
             path = directory / name
-            assert path.is_file() and path.stat().st_size == artifact["size"] > 0
-            assert digest(path) == artifact["sha256"], name
+            require(path.is_file() and path.stat().st_size == artifact["size"] > 0,
+                    f"Artifact missing or size mismatch: {name}")
+            require(digest(path) == artifact["sha256"], f"Artifact hash mismatch: {name}")
             artifacts.append(artifact)
     expected = {a["filename"] for a in artifacts} | {f"{p}-manifest.json" for p in INVENTORY}
     if tuple(map(int,version.split('.')[:3])) >= (1,2,0):
-        assert f'Kingdom-UI-{version}.zip' in expected, 'UI component package missing'
-    assert {p.name for p in directory.iterdir()} == expected, "Unexpected or duplicate staging files"
+        require(f'Kingdom-UI-{version}.zip' in expected, 'UI component package missing')
+    require({p.name for p in directory.iterdir()} == expected, "Unexpected or duplicate staging files")
     release = {"product": "Kingdom", "release_name": "Kingdom v1TAS",
                "version": KINGDOM_PRODUCT_VERSION, "release_version": version,
                "kingdom_version": version,
