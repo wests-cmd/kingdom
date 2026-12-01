@@ -273,3 +273,74 @@ def test_pairing_invitation_is_consumed_once_under_concurrency(tmp_path, monkeyp
         consumed = list(pool.map(lambda _index: manager._consume_invitation(code), range(2)))
     assert sorted(consumed) == [False, True]
     assert invitation["used"] is True
+
+
+def test_quarantined_identity_cannot_be_reapproved_with_admin_override(tmp_path, monkeypatch):
+    repository, registry = _registry(tmp_path)
+    monkeypatch.setattr(event_bus, "publish", lambda *args, **kwargs: None)
+    quarantined = repository.get("remote-worker")
+    quarantined["node_state"] = "QUARANTINED"
+    quarantined["status"] = "QUARANTINED"
+    assert repository.save(quarantined) is True
+
+    with pytest.raises(ValueError, match="Quarantined"):
+        registry.update_node_state(
+            "remote-worker", NodeState.APPROVED, reason="unsafe unquarantine", admin_override=True
+        )
+
+    saved = repository.get("remote-worker")
+    assert saved["node_state"] == "QUARANTINED"
+    assert saved["granted_capabilities"] == []
+
+
+def test_unknown_persisted_node_state_fails_closed(tmp_path, monkeypatch):
+    repository, registry = _registry(tmp_path)
+    monkeypatch.setattr(event_bus, "publish", lambda *args, **kwargs: None)
+    with repository.db.get_connection() as conn:
+        conn.execute("UPDATE knights SET node_state='UNKNOWN' WHERE id='remote-worker'")
+        conn.commit()
+
+    with pytest.raises(ValueError, match="Unknown node state"):
+        registry.update_node_state("remote-worker", NodeState.CONNECTED, reason="late heartbeat")
+
+    saved = repository.get("remote-worker")
+    assert saved["node_state"] == "UNKNOWN"
+    assert saved["granted_capabilities"] == ["compute"]
+
+
+def test_legacy_repository_adapter_fails_closed_for_unknown_and_quarantined_states(monkeypatch):
+    class LegacyRepository:
+        def __init__(self):
+            self.data = {
+                "unknown": {"id": "unknown", "node_state": "UNKNOWN", "status": "UNKNOWN",
+                            "granted_capabilities": ["compute"]},
+                "quarantined": {"id": "quarantined", "node_state": "QUARANTINED", "status": "QUARANTINED",
+                                "granted_capabilities": []},
+            }
+        def get(self, node_id):
+            return self.data.get(node_id)
+        def save(self, node):
+            self.data[node["id"]] = node
+            return node
+        def list_all(self):
+            return list(self.data.values())
+
+    registry = NodeRegistry(repository=LegacyRepository())
+    monkeypatch.setattr(event_bus, "publish", lambda *args, **kwargs: None)
+
+    with pytest.raises(ValueError, match="Unknown node state"):
+        registry.update_node_state("unknown", NodeState.CONNECTED)
+    with pytest.raises(ValueError, match="Quarantined"):
+        registry.update_node_state("quarantined", NodeState.APPROVED, admin_override=True)
+
+
+def test_missing_node_does_not_publish_approval_success(tmp_path, monkeypatch):
+    _repository, registry = _registry(tmp_path)
+    events = []
+    monkeypatch.setattr(capabilities_module, "node_registry", registry)
+    monkeypatch.setattr(event_bus, "publish", lambda name, *args, **kwargs: events.append(name))
+
+    assert capabilities_module.CapabilityAuthorizer.approve_node_and_capabilities(
+        "missing-node", ["compute"]
+    ) is None
+    assert events == []
