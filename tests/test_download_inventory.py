@@ -7,6 +7,9 @@ from scripts.check_download_inventory import validate_live, validate_structure
 REPO = "https://github.com/wests-cmd/kingdom"
 TAG = "v1.2.11"
 HEAD = "a" * 40
+BASE = "d" * 40
+MERGE = "c" * 40
+CURRENT = "b" * 40
 RUN = 12345
 IDS = {"windows": 101, "macos": 102, "linux": 103}
 EXPIRY = "2026-12-30T12:00:00Z"
@@ -30,7 +33,9 @@ def fixture_readme():
 
 The links below are temporary, opt-in CI artifacts—not a GitHub Release, not a durable preview channel, and not discoverable by the stable updater.
 
-PR head: `{HEAD}`.
+Artifact source PR head: `{HEAD}`.
+Artifact merge-build base: `{BASE}`.
+Manifest merge-build commit: `{MERGE}`.
 Artifact retention ends December 30, 2026 (UTC).
 
 | Computer | Temporary CI artifact |
@@ -53,7 +58,7 @@ def fixture_release():
 
 
 def fixture_pr():
-    return {"number": 200, "head": {"sha": HEAD, "ref": "feat/v1.3.0-unified-runtime-model-matrix"}}
+    return {"number": 200, "head": {"sha": CURRENT, "ref": "feat/v1.3.0-unified-runtime-model-matrix"}}
 
 
 def fixture_run():
@@ -61,6 +66,19 @@ def fixture_run():
             "head_branch": "feat/v1.3.0-unified-runtime-model-matrix",
             "event": "pull_request", "status": "completed", "conclusion": "success"}
 
+
+
+def fixture_compare():
+    return {"status": "ahead", "ahead_by": 1, "behind_by": 0, "files": [
+        {"filename": "README.md"},
+        {"filename": "docs/completion-evidence.json"},
+        {"filename": "scripts/check_download_inventory.py"},
+        {"filename": "tests/test_download_inventory.py"},
+    ]}
+
+
+def fixture_merge_commit():
+    return {"sha": MERGE, "parents": [{"sha": BASE}, {"sha": HEAD}]}
 
 def fixture_artifacts():
     return {"artifacts": [
@@ -78,6 +96,7 @@ def test_live_inventory_accepts_exact_stable_release_and_preview_run():
     errors = validate_live(
         fixture_readme(), fixture_release(), fixture_pr(), fixture_run(),
         fixture_artifacts(), now=datetime(2026, 11, 30, tzinfo=timezone.utc),
+        compare=fixture_compare(), merge_commit=fixture_merge_commit(),
     )
     assert errors == []
 
@@ -85,15 +104,43 @@ def test_live_inventory_accepts_exact_stable_release_and_preview_run():
 def test_stable_readme_must_match_latest_published_release_assets():
     readme = fixture_readme().replace("Kingdom-Setup-1.2.11.exe", "Kingdom-Setup-1.2.10.exe")
     errors = validate_live(readme, fixture_release(), fixture_pr(), fixture_run(),
-                           fixture_artifacts(), now=datetime(2026, 11, 30, tzinfo=timezone.utc))
+                           fixture_artifacts(), now=datetime(2026, 11, 30, tzinfo=timezone.utc),
+                           compare=fixture_compare(), merge_commit=fixture_merge_commit())
     assert any("pinned readme stable asset links differ" in error.lower() for error in errors)
 
 
-def test_preview_must_match_current_pr_head_and_native_run():
-    readme = fixture_readme().replace(HEAD, "b" * 40)
+def test_preview_must_match_recorded_artifact_source_and_merge_commit():
+    readme = fixture_readme().replace(HEAD, "f" * 40)
     errors = validate_live(readme, fixture_release(), fixture_pr(), fixture_run(),
-                           fixture_artifacts(), now=datetime(2026, 11, 30, tzinfo=timezone.utc))
-    assert any("PR head is stale" in error for error in errors)
+                           fixture_artifacts(), now=datetime(2026, 11, 30, tzinfo=timezone.utc),
+                           compare=fixture_compare(), merge_commit=fixture_merge_commit())
+    assert any("not built from the recorded artifact source" in error for error in errors)
+    assert any("does not bind the recorded base and artifact source" in error for error in errors)
+
+
+def test_preview_allows_only_pointer_files_after_artifact_source():
+    compare = fixture_compare()
+    compare["files"].append({"filename": "backend/api.py"})
+    errors = validate_live(fixture_readme(), fixture_release(), fixture_pr(), fixture_run(),
+                           fixture_artifacts(), now=datetime(2026, 11, 30, tzinfo=timezone.utc),
+                           compare=compare, merge_commit=fixture_merge_commit())
+    assert any("non-pointer/product files" in error for error in errors)
+
+
+def test_preview_rejects_diverged_pointer_history():
+    compare = {**fixture_compare(), "status": "diverged", "behind_by": 1}
+    errors = validate_live(fixture_readme(), fixture_release(), fixture_pr(), fixture_run(),
+                           fixture_artifacts(), now=datetime(2026, 11, 30, tzinfo=timezone.utc),
+                           compare=compare, merge_commit=fixture_merge_commit())
+    assert any("not an ancestor" in error for error in errors)
+
+
+def test_preview_merge_commit_must_bind_recorded_source_and_base():
+    merge = {"sha": MERGE, "parents": [{"sha": BASE}, {"sha": "e" * 40}]}
+    errors = validate_live(fixture_readme(), fixture_release(), fixture_pr(), fixture_run(),
+                           fixture_artifacts(), now=datetime(2026, 11, 30, tzinfo=timezone.utc),
+                           compare=fixture_compare(), merge_commit=merge)
+    assert any("does not bind the recorded base and artifact source" in error for error in errors)
 
 
 def test_preview_rejects_missing_expired_or_wrong_platform_artifacts():
@@ -109,5 +156,6 @@ def test_preview_rejects_missing_expired_or_wrong_platform_artifacts():
 def test_preview_run_must_be_completed_successfully():
     run = {**fixture_run(), "conclusion": "failure"}
     errors = validate_live(fixture_readme(), fixture_release(), fixture_pr(), run,
-                           fixture_artifacts(), now=datetime(2026, 11, 30, tzinfo=timezone.utc))
+                           fixture_artifacts(), now=datetime(2026, 11, 30, tzinfo=timezone.utc),
+                           compare=fixture_compare(), merge_commit=fixture_merge_commit())
     assert any("has not completed successfully" in error for error in errors)
