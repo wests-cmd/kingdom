@@ -93,10 +93,13 @@ jobs:
           cd frontend
           npm ci
           npm run build
+      - name: Refresh and audit desktop dependency lock
+        run: python scripts/desktop_lock.py refresh
       - name: Package Desktop Artifacts (AppImage & DEB)
         run: |
           cd desktop
           npm ci
+          npm audit --audit-level=moderate
           n=0
           until [ $n -ge 3 ]; do
             npm run build && break
