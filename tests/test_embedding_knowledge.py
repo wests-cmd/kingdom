@@ -92,7 +92,8 @@ def embedding_server(after_request=None):
 @pytest.mark.asyncio
 @pytest.mark.parametrize('provider, path', [('ollama', '/api/embed'), ('openai_compatible', '/embeddings')])
 async def test_knowledge_ingest_and_search_use_direct_model_transport(tmp_path, monkeypatch, provider, path):
-    for key in ('HTTP_PROXY', 'ALL_PROXY', 'http_proxy', 'all_proxy'):
+    monkeypatch.setattr('backend.models.capacity.require_local_headroom', lambda profile: None)
+    for key in ('HTTP_PROXY', 'HTTPS_PROXY', 'ALL_PROXY', 'http_proxy', 'https_proxy', 'all_proxy'):
         monkeypatch.setenv(key, 'http://127.0.0.1:1')
     for key in ('NO_PROXY', 'no_proxy'):
         monkeypatch.setenv(key, '')
@@ -147,9 +148,10 @@ async def test_knowledge_rejects_profile_changes_while_waiting_for_model_capacit
 
 
 @pytest.mark.asyncio
-async def test_knowledge_stops_multibatch_ingest_when_the_profile_destination_changes(tmp_path):
+async def test_knowledge_stops_multibatch_ingest_when_the_profile_destination_changes(tmp_path, monkeypatch):
     profiles = ModelProfiles(Database(tmp_path / 'profiles.db'), tmp_path / 'vault')
     knowledge = service(tmp_path, ProfileEmbeddingProvider(profiles))
+    monkeypatch.setattr('backend.models.capacity.require_local_headroom', lambda profile: None)
     config = {'provider': 'ollama', 'model': 'fixture', 'variant': 'standard'}
 
     with embedding_server() as (replacement, replacement_calls):
@@ -174,6 +176,7 @@ def test_discord_import_stops_before_next_document_when_profile_changes(tmp_path
 
     profiles = ModelProfiles(Database(tmp_path / 'profiles.db'), tmp_path / 'vault')
     knowledge = service(tmp_path, ProfileEmbeddingProvider(profiles))
+    monkeypatch.setattr('backend.models.capacity.require_local_headroom', lambda profile: None)
     config = {'provider': 'ollama', 'model': 'fixture', 'variant': 'standard'}
     monkeypatch.setattr(knowledge_api, 'service', knowledge)
     app = FastAPI()
