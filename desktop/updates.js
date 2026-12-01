@@ -21,12 +21,15 @@ function legacyStableVersion(value) {
     return major < 1 || (major === 1 && minor < 3);
   } catch { return false; }
 }
-function releaseChannelFromResources(isPackaged, resourcesPath) {
+function releaseChannelFromResources(isPackaged, resourcesPath, appVersion) {
   if (!isPackaged) return 'development';
-  if (typeof resourcesPath !== 'string' || !resourcesPath) return 'unknown';
+  if (typeof resourcesPath !== 'string' || !resourcesPath || typeof appVersion !== 'string') return 'unknown';
   try {
     const manifest = JSON.parse(fs.readFileSync(path.join(resourcesPath, 'bin', 'kingdom-release.json'), 'utf8'));
-    if (RELEASE_CHANNELS.has(manifest.release_channel)) return manifest.release_channel;
+    if (manifest.version !== appVersion) return 'unknown';
+    if (Object.prototype.hasOwnProperty.call(manifest, 'release_channel')) {
+      return RELEASE_CHANNELS.has(manifest.release_channel) ? manifest.release_channel : 'unknown';
+    }
     // Preserve published v1.2.x stable installs; unknown v1.3+ builds fail closed.
     return legacyStableVersion(manifest.version) ? 'stable' : 'unknown';
   } catch { return 'unknown'; }
@@ -106,7 +109,7 @@ function launchHandoff(script, receipt) {
   });
 }
 class DesktopUpdates {
-  constructor(app, releaseChannel = 'stable') {
+  constructor(app, releaseChannel = 'unknown') {
     this.app = app;
     this.releaseChannel = RELEASE_CHANNELS.has(releaseChannel) ? releaseChannel : 'unknown';
     this.ready = null; this.busy = false; this.installing = false;

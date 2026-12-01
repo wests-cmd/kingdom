@@ -31,9 +31,9 @@ test('cached downloads survive restarts but cannot select an outside installer',
   fs.writeFileSync(path.join(directory,'updates',saved.name),'abc');
   fs.writeFileSync(path.join(directory,'updates','ready.json'),JSON.stringify(saved));
   const app={getPath:()=>directory,getVersion:()=> '1.2.0',isPackaged:true};
-  assert.equal(new DesktopUpdates(app).ready.update.latest,'1.2.1');
+  assert.equal(new DesktopUpdates(app,'stable').ready.update.latest,'1.2.1');
   saved.name='../outside.exe';fs.writeFileSync(path.join(directory,'updates','ready.json'),JSON.stringify(saved));
-  assert.equal(new DesktopUpdates(app).ready,null);
+  assert.equal(new DesktopUpdates(app,'stable').ready,null);
  }finally{fs.rmSync(directory,{recursive:true,force:true})}
 });
 test('handoff waits for shutdown, rechecks bytes, preserves data and verifies installation',()=>{
@@ -72,15 +72,18 @@ test('packaged updater channel comes from the backend build manifest and fails c
  const bin=path.join(directory,'bin');fs.mkdirSync(bin);
  const manifest=path.join(bin,'kingdom-release.json');
  try{
-  assert.equal(releaseChannelFromResources(false,directory),'development');
+  assert.equal(releaseChannelFromResources(false,directory,'1.3.0'),'development');
   fs.writeFileSync(manifest,JSON.stringify({version:'1.3.0',release_channel:'preview'}));
-  assert.equal(releaseChannelFromResources(true,directory),'preview');
+  assert.equal(releaseChannelFromResources(true,directory,'1.3.0'),'preview');
   fs.writeFileSync(manifest,JSON.stringify({version:'1.3.0'}));
-  assert.equal(releaseChannelFromResources(true,directory),'unknown');
+  assert.equal(releaseChannelFromResources(true,directory,'1.3.0'),'unknown');
   fs.writeFileSync(manifest,JSON.stringify({version:'1.2.11'}));
-  assert.equal(releaseChannelFromResources(true,directory),'stable');
+  assert.equal(releaseChannelFromResources(true,directory,'1.2.11'),'stable');
+  fs.writeFileSync(manifest,JSON.stringify({version:'1.2.11',release_channel:'invalid'}));
+  assert.equal(releaseChannelFromResources(true,directory,'1.2.11'),'unknown');
+  assert.equal(releaseChannelFromResources(true,directory,'1.2.10'),'unknown');
   fs.rmSync(manifest);
-  assert.equal(releaseChannelFromResources(true,directory),'unknown');
+  assert.equal(releaseChannelFromResources(true,directory,'1.3.0'),'unknown');
  }finally{fs.rmSync(directory,{recursive:true,force:true})}
 });
 
@@ -104,4 +107,12 @@ test('preview development and unknown builds cannot use cached stable updater do
    await assert.rejects(()=>updater.install(),/disabled/);
   }
  }finally{fs.rmSync(directory,{recursive:true,force:true,maxRetries:20,retryDelay:100})}
+});
+
+
+test('unidentified updater construction fails closed by default',()=>{
+ const app={getPath:()=>os.tmpdir(),getVersion:()=> '1.3.0',isPackaged:true};
+ const updater=new DesktopUpdates(app);
+ assert.equal(updater.status().releaseChannel,'unknown');
+ assert.equal(updater.status().supported,false);
 });

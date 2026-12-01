@@ -12,7 +12,7 @@ def release(**changes):
             'release_channel':'stable',**changes}
 
 
-@pytest.mark.parametrize('key,value',[('revision','main'),('artifact_sha256','https://code'),('source_sha256','x'),('source_scope','anything'),('version','bad\nlabel')])
+@pytest.mark.parametrize('key,value',[('revision','main'),('artifact_sha256','https://code'),('source_sha256','x'),('source_scope','anything'),('version','bad\nlabel'),('release_channel','stable;publish')])
 def test_release_metadata_rejects_unbounded_or_mutable_values(key,value):
     with pytest.raises(ValueError):ReleaseReport.model_validate(release(**{key:value}))
 

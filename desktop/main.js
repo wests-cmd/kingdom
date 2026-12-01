@@ -38,7 +38,7 @@ const smokeReport = process.env.GITHUB_ACTIONS === 'true' && process.env.KINGDOM
 if (app && smokeReport) app.setPath('userData', path.join(path.dirname(smokeReport), 'user-data'));
 const { DesktopUpdates, releaseChannelFromResources } = require('./updates');
 const desktopUpdates = app
-  ? new DesktopUpdates(app, releaseChannelFromResources(app.isPackaged, process.resourcesPath))
+  ? new DesktopUpdates(app, releaseChannelFromResources(app.isPackaged, process.resourcesPath, app.getVersion()))
   : null;
 
 const VALID_KNIGHTS = new Set(['planner', 'coder', 'researcher', 'memory', 'security']);

@@ -160,6 +160,39 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
+  verify-preview:
+    name: Verify cross-platform preview manifests
+    if: ${{ github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch' }}
+    needs: [identity, native-build]
+    env:
+      RELEASE_VERSION: ${{ needs.identity.outputs.version }}
+      RELEASE_CHANNEL: preview
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: kingdom-verified-*
+          merge-multiple: true
+          path: release_staging
+      - name: Verify all platform manifests and artifact bytes
+        run: |
+          python scripts/release_artifacts.py verify --version "$RELEASE_VERSION" --commit '${{ github.sha }}' --channel "$RELEASE_CHANNEL" --directory release_staging
+          cd release_staging
+          sha256sum -c SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: kingdom-preview-manifest
+          path: release_staging/release-manifest.json
+          if-no-files-found: error
+          retention-days: 30
+
   publish:
     name: Publish verified release
     if: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/main' }}
