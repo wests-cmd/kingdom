@@ -4,13 +4,17 @@
 
 Published stable: [v1.2.11](https://github.com/wests-cmd/kingdom/releases/tag/v1.2.11). The v1.3.0 candidate is on [PR #200](https://github.com/wests-cmd/kingdom/pull/200). Native CI artifacts are opt-in test downloads, not stable releases.
 
-## Two-track delivery
+## Three distinct delivery channels
 
-1. Stable: latest published release only; pin download links and checksums to its exact verified asset inventory.
-2. Preview: immutable source SHA and native workflow run; expose artifacts only after the exact-source native test passes. Label the branch, version, SHA, platform, signing limits and expiry. Use a disposable environment or independent backed-up data. Never replace stable assets with a preview.
-3. Compare against the current stable baseline: reproduce the target improvement, confirm regressions and resource use, verify local startup without a mandatory passcode, check full integrated task/approval/receipt and recovery paths. Record real model and installed security gates separately. A CI success alone is not promotion evidence.
-4. Promote only when all required gates and independent trust-policy review pass. Prepare a new exact stable version and reviewed notes, merge through normal checks, run the existing exact-main native publication pipeline. Do not move existing tags or delete the rollback release.
-5. After publication verify actual release assets and checksums, reconcile the default README, docs/status and updater-facing metadata. Test installation, health and rollback before advertising new capabilities. Continue the next preview from the newly proven stable baseline.
+1. **Development:** the working branch and pull request are source under review, not a downloadable or supported installer channel.
+2. **Opt-in preview:** the current v1.3.0 downloads are temporary, exact-source CI artifacts. They are not a GitHub Release, durable prerelease package or stable-updater target. Pin the source SHA, native workflow run, platform, signing limits, hashes and expiry; never overwrite stable assets.
+3. **Stable:** only the latest published, verified GitHub Release is the supported update source. The current stable baseline remains v1.2.11.
+
+The current preview installers report `1.3.0`. The updater in `backend/system/updater.py` reads only `/releases/latest` and offers an update only when the published stable version is strictly greater than the installed version. Therefore, if the eventual stable release is also `1.3.0`, a `1.3.0` preview installation will not be upgraded in place to that same-version stable release. Keep preview and stable in separate installations and data directories. Back up compatible data and reinstall the stable installer when promotion occurs. A future durable preview channel needs its own explicit channel identity, version/asset validation, opt-in updater path and isolated app-data root; none is published today.
+
+4. Compare against the current stable baseline: reproduce the target improvement, confirm regressions and resource use, verify local startup without a mandatory passcode, and check full integrated task/approval/receipt and recovery paths. Record real model and installed security gates separately. A CI success alone is not promotion evidence.
+5. Promote only when all required gates and independent trust-policy review pass. Prepare a new exact stable version and reviewed notes, merge through normal checks, run the existing exact-main native publication pipeline. Do not move existing tags or delete the rollback release.
+6. After publication verify actual release assets and checksums, reconcile the default README, docs/status and updater-facing metadata. Test installation, health and rollback before advertising new capabilities. Continue the next preview from the newly proven stable baseline.
 
 A preview CI artifact is not a permanent signed prerelease package and must not be advertised as one. The existing stable updater intentionally ignores prereleases. Keep the live-model and physical acceptance gates intact.
 
