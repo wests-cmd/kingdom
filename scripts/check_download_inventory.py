@@ -277,16 +277,19 @@ def main(argv: list[str] | None = None) -> int:
                 raise ValueError("GH_TOKEN or GITHUB_TOKEN is required for live inventory validation")
             preview = parse_preview(readme)
             release = github_get(args.repo, "releases/latest", token)
-            pr = github_get(args.repo, "pulls/200", token)
-            run = github_get(args.repo, f"actions/runs/{preview['run_id']}", token)
-            artifacts = (github_get(args.repo, f"actions/runs/{preview['run_id']}/artifacts?per_page=100", token)
-                         if preview["available"] else {"artifacts": []})
-            current_head = (pr.get("head") or {}).get("sha")
+            pr = {}
+            run = {}
+            artifacts = {"artifacts": []}
             compare = None
-            if current_head and current_head != preview["source_head_sha"]:
-                compare = github_get(args.repo, f"compare/{preview['source_head_sha']}...{current_head}", token)
-            merge_commit = (github_get(args.repo, f"commits/{preview['merge_commit_sha']}", token)
-                            if preview["available"] else None)
+            merge_commit = None
+            if preview["available"]:
+                pr = github_get(args.repo, "pulls/200", token)
+                run = github_get(args.repo, f"actions/runs/{preview['run_id']}", token)
+                artifacts = github_get(args.repo, f"actions/runs/{preview['run_id']}/artifacts?per_page=100", token)
+                current_head = (pr.get("head") or {}).get("sha")
+                if current_head and current_head != preview["source_head_sha"]:
+                    compare = github_get(args.repo, f"compare/{preview['source_head_sha']}...{current_head}", token)
+                merge_commit = github_get(args.repo, f"commits/{preview['merge_commit_sha']}", token)
             errors = validate_live(readme, release, pr, run, artifacts,
                                    compare=compare, merge_commit=merge_commit)
     except (OSError, UnicodeError, ValueError, HTTPError, URLError) as error:
@@ -302,13 +305,13 @@ def main(argv: list[str] | None = None) -> int:
             print("DOWNLOAD INVENTORY STRUCTURE PASS: stable links and three-platform exact-source preview rows.")
         else:
             print("DOWNLOAD INVENTORY STRUCTURE PASS: stable links and explicit no-download preview state.")
-        print("Live release assets and current PR #200 source/run identity are checked on PR #200 and main.")
+        print("Live release assets are checked on PR #200 and main; exact source/run checks apply only when preview downloads are advertised.")
     else:
         if preview["available"]:
             print("DOWNLOAD INVENTORY LIVE PASS: stable assets match; preview artifacts match the exact source, merge base, pointer-only changes and live expiry.")
             print("Scope: GitHub metadata only. Installer bytes and manifest hashes remain the native workflow's responsibility.")
         else:
-            print("DOWNLOAD INVENTORY LIVE PASS: stable assets match; no preview downloads are advertised; source PR head and native run identity match.")
+            print("DOWNLOAD INVENTORY LIVE PASS: stable assets match; no preview downloads are advertised; no self-referential source/run pointer is required.")
     return 0
 
 

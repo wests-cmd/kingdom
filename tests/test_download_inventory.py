@@ -1,7 +1,7 @@
 """Offline and fixture-driven tests for stable/preview README release coherence."""
 from datetime import datetime, timezone
 
-from scripts.check_download_inventory import validate_live, validate_structure
+from scripts.check_download_inventory import main, validate_live, validate_structure
 
 
 REPO = "https://github.com/wests-cmd/kingdom"
@@ -259,3 +259,23 @@ def test_live_inventory_workflow_runs_for_pr_200_and_main():
     assert "github.event.pull_request.number == 200" in workflow
     assert "github.ref == 'refs/heads/main'" in workflow
     assert "python scripts/check_download_inventory.py --live" in workflow
+
+
+def test_live_no_download_skips_self_referential_github_reads(tmp_path, monkeypatch):
+    readme = tmp_path / "README.md"
+    readme.write_text(fixture_readme_unavailable(), encoding="utf-8")
+    calls = []
+
+    def github_get(repo, endpoint, token):
+        calls.append(endpoint)
+        assert repo == "wests-cmd/kingdom"
+        assert token == "fixture-token"
+        if endpoint == "releases/latest":
+            return fixture_release()
+        raise AssertionError(f"No-download state must not fetch {endpoint}")
+
+    monkeypatch.setattr("scripts.check_download_inventory.github_get", github_get)
+    monkeypatch.setenv("GH_TOKEN", "fixture-token")
+
+    assert main(["--live", "--readme", str(readme), "--repo", "wests-cmd/kingdom"]) == 0
+    assert calls == ["releases/latest"]
