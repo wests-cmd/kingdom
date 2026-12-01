@@ -534,7 +534,50 @@
         "COHERENCE-01",
         "COHERENCE-02"
       ],
-      "evidence": []
+      "evidence": [
+        {
+          "source_sha": "d2860f7e559b2cc4de1537c706f96c2a806e53a9",
+          "evidence_url": "https://github.com/wests-cmd/kingdom/actions/runs/46496768426",
+          "verifier": "GitHub Actions hosted native runner; artifact digest reported by Actions API, not a human security review",
+          "platform": "Windows x86_64 hosted native release job",
+          "command": "python -m pytest; build frozen backend; smoke native backend; package installer; smoke actual installer setup and dashboard.",
+          "expected": "Model endpoint transport policy, profile revision fencing and knowledge embedding regressions pass the full backend suite and native installer smoke.",
+          "actual": "Backend CI run 46496768395 and native run 46496768426 completed successfully; frontend contract checks passed. The full backend suite includes tests/test_model_direct_transport.py, tests/test_model_profile_fence.py and tests/test_embedding_knowledge.py. Artifact 15417355939 SHA-256 480a5d9a94802b1029f1ed8d0bc18edbc4ee7d2ab40dad7572cfe48fbe2b4a90. Hosted source/build evidence only: no real model weights, small/medium/large model inference, remote-host attestation or physical device qualification. The ambient SSL_CERT_FILE/SSL_CERT_DIR regression was added later and requires exact integrated rerun.",
+          "observed_at": "2026-11-30T19:51:25Z",
+          "sha256": "480a5d9a94802b1029f1ed8d0bc18edbc4ee7d2ab40dad7572cfe48fbe2b4a90"
+        },
+        {
+          "source_sha": "d2860f7e559b2cc4de1537c706f96c2a806e53a9",
+          "evidence_url": "https://github.com/wests-cmd/kingdom/actions/runs/46496768426",
+          "verifier": "GitHub Actions hosted native runner; artifact digest reported by Actions API, not a human security review",
+          "platform": "Intel macOS x86_64 hosted native release job",
+          "command": "python -m pytest; build frozen backend; smoke native backend; package installer; smoke actual installer setup and dashboard.",
+          "expected": "Model endpoint transport policy, profile revision fencing and knowledge embedding regressions pass the full backend suite and native installer smoke.",
+          "actual": "Backend CI run 46496768395 and native run 46496768426 completed successfully; frontend contract checks passed. The full backend suite includes tests/test_model_direct_transport.py, tests/test_model_profile_fence.py and tests/test_embedding_knowledge.py. Artifact 15419030578 SHA-256 8168c36a595ef1ffbe4a804ae8713779efc8d8e50129169eef53b831b912ef4e. Hosted source/build evidence only: no real model weights, small/medium/large model inference, remote-host attestation or physical device qualification. The ambient SSL_CERT_FILE/SSL_CERT_DIR regression was added later and requires exact integrated rerun.",
+          "observed_at": "2026-11-30T19:57:15Z",
+          "sha256": "8168c36a595ef1ffbe4a804ae8713779efc8d8e50129169eef53b831b912ef4e"
+        },
+        {
+          "source_sha": "d2860f7e559b2cc4de1537c706f96c2a806e53a9",
+          "evidence_url": "https://github.com/wests-cmd/kingdom/actions/runs/46496768426",
+          "verifier": "GitHub Actions hosted native runner; artifact digest reported by Actions API, not a human security review",
+          "platform": "Linux x86_64 hosted native release job",
+          "command": "python -m pytest; build frozen backend; smoke native backend; package installer; smoke actual installer setup and dashboard.",
+          "expected": "Model endpoint transport policy, profile revision fencing and knowledge embedding regressions pass the full backend suite and native installer smoke.",
+          "actual": "Backend CI run 46496768395 and native run 46496768426 completed successfully; frontend contract checks passed. The full backend suite includes tests/test_model_direct_transport.py, tests/test_model_profile_fence.py and tests/test_embedding_knowledge.py. Artifact 15413724753 SHA-256 9cb41dfa200b17ba1fc9c17b645620e4ec2e84cf07ea9054eb6d4b6b18c51cb3. Hosted source/build evidence only: no real model weights, small/medium/large model inference, remote-host attestation or physical device qualification. The ambient SSL_CERT_FILE/SSL_CERT_DIR regression was added later and requires exact integrated rerun.",
+          "observed_at": "2026-11-30T19:42:44Z",
+          "sha256": "9cb41dfa200b17ba1fc9c17b645620e4ec2e84cf07ea9054eb6d4b6b18c51cb3"
+        }
+      ],
+      "source_checkpoint": {
+        "source_sha": "15fbc08a5c124a2b5d236e59cedb22ddb83e525b",
+        "platform": "Windows x64, Python 3.12.14, SQLite and loopback HTTP",
+        "command": "python -m pytest -q tests/test_embedding_knowledge.py tests/test_model_direct_transport.py tests/test_auto_model_selection.py tests/test_model_profile_fence.py tests/test_model_capacity_inventory.py tests/test_model_offloading.py tests/test_approved_model_proxy.py tests/test_completion_evidence.py",
+        "expected": "Knowledge operations contact the initial model profile directly, enforce URL policy on retained profiles, and stop if the revision changes before an embedding request.",
+        "actual": "112 passed and one opt-in installed model test skipped. All seven new regressions failed against their respective baselines and passed with the fix. The replacement and retained invalid destinations received zero requests. An unfinished document left no stored chunks, and the Discord fixture preserved the completed document.",
+        "remaining": "Collect exact-head CI, installed model evidence and native platform acceptance. Discord preview confirms the profile name, and import binds a revision when the request begins.",
+        "rollback": "No stored schema or profile migration. Reverting restores the previous embedding transport and profile handling."
+      }
     },
     {
       "id": "COHERENCE-05",
