@@ -45,6 +45,10 @@ const server=await createServer({root:fileURLToPath(new URL('..',import.meta.url
   // retry hook has its own tests; isolate it here instead of invoking React useRef
   // without a renderer/dispatcher.
   if(id===prefix+'retryable')return `export default ()=> (path,body)=>globalThis.${context}.api.post(path,body);`
+  // This suite calls the component function directly with fixture hooks. The
+  // retry hook has its own tests; isolate it here instead of invoking React useRef
+  // without a renderer/dispatcher.
+  if(id===prefix+'retryable')return `export default ()=> (path,body)=>globalThis.${context}.api.post(path,body);`
   if(id===prefix+'empty')return 'export default ()=>null;'
  }
 }],server:{middlewareMode:true,hmr:false,watch:null},appType:'custom'})
