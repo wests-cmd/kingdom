@@ -163,7 +163,7 @@ def validate_live(readme: str, release: dict, pr: dict, run: dict,
         else:
             changed = compare.get("files")
             allowed_pointer_files = {
-                "README.md", "docs/completion-evidence.json",
+                "README.md", "docs/completion-evidence.json", ".github/workflows/docs.yml",
                 "scripts/check_download_inventory.py", "tests/test_download_inventory.py",
             }
             if not isinstance(changed, list):
