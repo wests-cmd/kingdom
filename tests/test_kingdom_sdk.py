@@ -1,4 +1,5 @@
 import json
+import re
 
 import httpx
 import pytest
@@ -7,19 +8,10 @@ from sdk.kingdom_sdk import KingdomSDK
 
 
 def make_sdk(handler):
-    sdk = KingdomSDK("http://localhost:8000")
-    sdk.client.close()
-    sdk.client = httpx.Client(
-        base_url=sdk.base_url,
-        timeout=10.0,
-        headers={"X-Kingdom-Request": "1"},
-        follow_redirects=False,
-        transport=httpx.MockTransport(handler),
-    )
-    return sdk
+    return KingdomSDK("http://localhost:8000", transport=httpx.MockTransport(handler))
 
 
-def test_submit_task_forwards_same_retry_key_and_preserves_legacy_calls():
+def test_submit_task_forwards_explicit_key_and_generates_identity_for_legacy_calls():
     calls = []
 
     def handler(request):
@@ -37,7 +29,8 @@ def test_submit_task_forwards_same_retry_key_and_preserves_legacy_calls():
     assert [call[1] for call in calls] == ["/tasks", "/tasks", "/tasks"]
     assert calls[0][2] == calls[1][2]
     assert calls[0][2]["idempotency_key"] == "retry-123"
-    assert "idempotency_key" not in calls[2][2]
+    assert re.fullmatch(r"[a-f0-9]{32}", calls[2][2]["idempotency_key"])
+    assert calls[2][2]["idempotency_key"] != "retry-123"
 
 
 def test_sdk_rejects_malformed_retry_keys_before_network_io():
