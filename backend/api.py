@@ -34,6 +34,7 @@ from backend.skills.learning_engine import skill_learning_engine
 from backend.integrations.financial import financial_engine
 from backend.storage.db import db
 from backend.state import STATE
+from backend.cluster.release_status import build_revision, release_channel
 from backend.system.compatibility import (
     CENTIPEDE_API_CONTRACT_VERSION,
     CENTIPEDE_PROTOCOL,
@@ -197,11 +198,12 @@ def get_system_version():
         "name": "Kingdom",
         "version": STATE.get("version", "unknown"),
         "mode": mode,
-        "release_channel": "stable",
+        "release_channel": release_channel(),
         "environment": mode,
         "python_version": platform.python_version(),
         "architecture": platform.machine(),
-        "os": platform.system()
+        "os": platform.system(),
+        "build_revision": build_revision()
     }
 
 @router.get("/api/system/compatibility")
@@ -210,6 +212,8 @@ def get_system_compatibility():
         "kingdom_version": STATE.get("version", "1.0.0"),
         "version": KINGDOM_PRODUCT_VERSION,
         "release_version": STATE.get("version", "1.0.0"),
+        "release_channel": release_channel(),
+        "build_revision": build_revision(),
         "contract_version": CENTIPEDE_API_CONTRACT_VERSION,
         "protocol": dict(CENTIPEDE_PROTOCOL),
         "capabilities": sorted(ALL_CAPABILITIES),
