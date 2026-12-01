@@ -158,7 +158,7 @@ class ModelService:
     async def chat(self, ident, request, *, planner=False, planner_hosting=None):
         """Forward a complete chat/tool conversation to one owner-approved computer."""
         from backend.models.profiles import ModelProfiles
-        from backend.models.profiles import model_tls_context
+        from backend.models.profiles import model_tls_context, validate_model_profile_transport
         from backend.models.capacity import capacity, require_local_headroom
         from backend.storage.db import db
         profiles = ModelProfiles(db)
