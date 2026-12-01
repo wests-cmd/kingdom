@@ -7,27 +7,23 @@ Published stable: [v1.2.11](https://github.com/wests-cmd/kingdom/releases/tag/v1
 ## Three distinct delivery channels
 
 1. **Development:** the working branch and pull request are source under review, not a downloadable or supported installer channel.
-2. **Opt-in preview:** v1.3.0 downloads exist only after the exact current PR #200 source has a completed successful native workflow and its platform manifests and hashes have been checked. Until then, README must explicitly say that no downloads are available and must not retain links to older-source artifacts. When available, pin the source SHA, native workflow run, platform, signing limits, hashes and expiry. These are temporary CI artifacts, not a GitHub Release, durable prerelease package or stable-updater target; never overwrite stable assets.
-3. **Stable:** only the latest published, verified GitHub Release is the supported update source. The current stable baseline remains v1.2.11.
+2. **Opt-in preview:** expose a downloadable candidate only after the exact current PR #200 source has completed backend, frontend, documentation, mobile and native checks. Verify the native run's source SHA, platform manifests, archive digests, per-file hashes and artifact expiry. Label every artifact as temporary, unsigned where applicable, and not a GitHub Release or stable-updater target. Use a separate disposable installation and data directory. Never replace stable assets.
+3. **Stable:** only the latest published, verified GitHub Release is the supported download and update source. The current stable baseline is v1.2.11.
 
-The current preview installers report `1.3.0`. The updater in `backend/system/updater.py` reads only `/releases/latest` and offers an update only when the published stable version is strictly greater than the installed version. Therefore, if the eventual stable release is also `1.3.0`, a `1.3.0` preview installation will not be upgraded in place to that same-version stable release. Keep preview and stable in separate installations and data directories. Back up compatible data and reinstall the stable installer when promotion occurs. A future durable preview channel needs its own explicit channel identity, version/asset validation, opt-in updater path and isolated app-data root; none is published today.
+The v1.3.0 preview uses the same application version as the planned release. The current updater in `backend/system/updater.py` reads only `/releases/latest` and offers an update only when the published stable version is strictly greater than the installed version. Therefore a 1.3.0 preview cannot be upgraded in place to a 1.3.0 stable release. Keep preview and stable in separate installations and data directories; back up compatible data and reinstall the stable package when promotion occurs. A durable preview channel would require its own explicit channel identity, version/asset validation, opt-in updater path and isolated app-data root. No such durable channel is published today.
 
-4. Compare against the current stable baseline: reproduce the target improvement, confirm regressions and resource use, verify local startup without a mandatory passcode, and check full integrated task/approval/receipt and recovery paths. Record real model and installed security gates separately. A CI success alone is not promotion evidence.
-5. Promote only when all required gates and independent trust-policy review pass. Prepare a new exact stable version and reviewed notes, merge through normal checks, run the existing exact-main native publication pipeline. Do not move existing tags or delete the rollback release.
-6. After publication verify actual release assets and checksums, reconcile the default README, docs/status and updater-facing metadata. Test installation, health and rollback before advertising new capabilities. Continue the next preview from the newly proven stable baseline.
+Compare each preview against the current stable baseline: reproduce the target improvement, confirm regressions and resource use, verify local startup without mandatory protection, and test the integrated task/approval/receipt and recovery paths. Record real model-size and installed-security gates separately. A CI success alone is not promotion evidence.
 
-A preview CI artifact is not a permanent signed prerelease package and must not be advertised as one. The existing stable updater intentionally ignores prereleases. Keep the live-model and physical acceptance gates intact.
+Promote only when every required gate and independent protected-policy review passes. Prepare a new exact stable version and reviewed notes, merge through normal checks, and run the existing exact-main native publication pipeline. Never move existing tags or delete the rollback release.
+
+After publication, verify actual release assets and checksums; reconcile the default README, documentation, version metadata and updater-facing metadata. Test installation, health and rollback before advertising new capabilities. Continue the next preview from the newly proven stable baseline.
+
+A preview CI artifact is temporary test output, not a permanent signed prerelease package. The stable updater intentionally ignores prereleases. Keep live-model, physical installed and security acceptance gates intact.
 
 The canonical version is the literal `STATE['version']` in backend/state.py.
 Native CI resolves it once, validates the four package versions and three lockfile
 root versions, and requires reviewed version-specific release notes. All platform
 builds and aggregate publication use that version and the exact candidate SHA.
-
-Stable publication additionally requires the existing completion ledger to be
-classified `public-ready` (or the stronger `security-ready`) with every P0/P1
-dependency satisfied. A source candidate can still build preview artifacts but
-cannot publish stable. Existing draft or published releases are never deleted or
-replaced; a pre-existing tag must already point at the exact reviewed commit.
 This removes workflow version edits; it does not remove test or publication gates.
 
 Run `python scripts/prepare_version.py X.Y.Z` first. This is a dry-run: it reports
@@ -90,3 +86,4 @@ native release workflow remains responsible for archive manifests, per-file
 hashes, installer smoke tests and source identity. Physical installation,
 multi-computer recovery, real model tiers and installed-security acceptance remain
 separate ledger gates; this guard never changes their status.
+
