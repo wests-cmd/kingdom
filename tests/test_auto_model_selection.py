@@ -255,3 +255,45 @@ async def test_named_pool_uses_declared_context_budget(profiles, monkeypatch):
         await ModelService().chat('pool:short', {
             'messages': [{'role': 'user', 'content': 'x' * 5000}],
         })
+
+@pytest.mark.asyncio
+async def test_direct_profile_generation_remains_explicit_for_remote_auto_hosting(profiles, monkeypatch):
+    remote = profiles.save('remote_direct', {
+        'provider': 'openai_compatible', 'endpoint': 'https://models.example/v1',
+        'model': 'remote', 'variant': 'standard', 'hosting': 'auto',
+    })
+    calls = []
+    async def generate_connection(self, prompt, profile, images):
+        calls.append(profile['id'])
+        return {'provider': profile['provider'], 'model': profile['model'],
+                'text': 'fixture response', 'usage': {}, 'profile': profile['id']}
+    monkeypatch.setattr(ModelService, '_generate_connection', generate_connection)
+    result = await ModelService().generate('private fixture', profile=remote['id'])
+    assert result['profile'] == 'remote_direct'
+    assert calls == ['remote_direct']
+
+
+@pytest.mark.asyncio
+async def test_direct_profile_chat_remains_explicit_for_remote_auto_hosting(profiles, monkeypatch):
+    remote = profiles.save('remote_direct_chat', {
+        'provider': 'openai_compatible', 'endpoint': 'https://models.example/v1',
+        'model': 'remote', 'variant': 'standard', 'hosting': 'auto',
+    })
+    calls = []
+    class Response:
+        def raise_for_status(self):
+            return None
+        def json(self):
+            return {'choices': [{'message': {'content': 'fixture response'}, 'finish_reason': 'stop'}], 'usage': {}}
+    class Client:
+        async def __aenter__(self):
+            return self
+        async def __aexit__(self, *_args):
+            return None
+        async def post(self, url, **_kwargs):
+            calls.append(url)
+            return Response()
+    monkeypatch.setattr('backend.models.service.httpx.AsyncClient', lambda *args, **kwargs: Client())
+    result = await ModelService().chat(remote['id'], {'messages': [{'role': 'user', 'content': 'private fixture'}]})
+    assert result['kingdom_profile'] == 'remote_direct_chat'
+    assert calls == ['https://models.example/v1/chat/completions']
