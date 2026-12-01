@@ -164,7 +164,7 @@
       "priority": "P1",
       "status": "IN_PROGRESS",
       "source": "https://github.com/wests-cmd/kingdom/issues/188",
-      "acceptance": "Download published matching installers and prove first launch, updated version, preserved data/authority, rollback and exit cleanup on supported OS; verify the API, frozen backend manifest and desktop updater agree on development/preview/stable channel, cross-platform manifests bind the same source/channel and hashes, and preview/development cannot invoke the stable updater.",
+      "acceptance": "Download published matching installers and prove first launch, updated version, preserved data/authority, rollback and exit cleanup on supported OS; verify the API, frozen backend manifest and desktop updater agree on development/preview/stable channel and full source revision, cross-platform manifests bind the same source/channel and hashes, and preview/development cannot invoke the stable updater.",
       "dependencies": [
         "SEC-08"
       ],

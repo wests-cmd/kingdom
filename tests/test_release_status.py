@@ -1,7 +1,7 @@
 import copy
 import json
 import pytest
-from backend.cluster.release_status import ReleaseReport, ReleasePreferences, local_release, reconciliation, release_channel
+from backend.cluster.release_status import ReleaseReport, ReleasePreferences, local_release, reconciliation, release_channel, build_revision
 from backend.cluster.apprentice_inventory import validate_inventory, aggregate_inventories
 from backend.storage.db import Database
 
@@ -122,6 +122,10 @@ def test_source_release_channel_defaults_to_development_and_rejects_unknown_valu
     assert release_channel() == 'stable'
     monkeypatch.setenv('KINGDOM_RELEASE_CHANNEL', 'stable;publish')
     assert release_channel() == 'unknown'
+    monkeypatch.setenv('KINGDOM_BUILD_REVISION', 'abc123')
+    assert build_revision() is None
+    monkeypatch.setenv('KINGDOM_BUILD_REVISION', 'b' * 40)
+    assert build_revision() == 'b' * 40
 
 
 def test_frozen_release_channel_uses_manifest_and_legacy_stable_fallback(tmp_path, monkeypatch):
@@ -131,6 +135,7 @@ def test_frozen_release_channel_uses_manifest_and_legacy_stable_fallback(tmp_pat
     manifest = tmp_path / 'kingdom-release.json'
     manifest.write_text(json.dumps(release(version='1.3.0', release_channel='preview')), encoding='utf-8')
     assert release_channel() == 'preview'
+    assert build_revision() == 'a' * 40
     manifest.write_text(json.dumps({'version': '1.2.11'}), encoding='utf-8')
     assert release_channel() == 'stable'
     manifest.write_text(json.dumps({'version': '1.3.0'}), encoding='utf-8')
@@ -144,8 +149,12 @@ def test_system_version_reports_the_runtime_build_channel(monkeypatch):
     from tests.auth_support import owner_client
     monkeypatch.setattr('sys.frozen', False, raising=False)
     monkeypatch.setenv('KINGDOM_RELEASE_CHANNEL', 'preview')
+    monkeypatch.setenv('KINGDOM_BUILD_REVISION', 'c' * 40)
     client = owner_client(app)
     result = client.get('/api/system/version')
     assert result.status_code == 200
     assert result.json()['release_channel'] == 'preview'
-    assert client.get('/api/system/compatibility').json()['release_channel'] == 'preview'
+    assert result.json()['build_revision'] == 'c' * 40
+    compatibility = client.get('/api/system/compatibility').json()
+    assert compatibility['release_channel'] == 'preview'
+    assert compatibility['build_revision'] == 'c' * 40

@@ -46,6 +46,10 @@ def _validated_channel(value):
     return value if isinstance(value, str) and value in RELEASE_CHANNELS else 'unknown'
 
 
+def _validated_revision(value):
+    return value if isinstance(value, str) and re.fullmatch(r'[0-9a-f]{40}', value) else None
+
+
 def _legacy_stable_version(value):
     try:
         parts = tuple(int(part) for part in value.split('.'))
@@ -75,6 +79,12 @@ def release_channel():
     return _validated_channel(os.environ.get('KINGDOM_RELEASE_CHANNEL', 'development'))
 
 
+def build_revision():
+    if getattr(sys, 'frozen', False):
+        return _validated_revision(_frozen_build_metadata().get('revision'))
+    return _validated_revision(os.environ.get('KINGDOM_BUILD_REVISION'))
+
+
 def local_release(root=None):
     from backend.state import STATE
     if getattr(sys,'frozen',False):
@@ -99,7 +109,7 @@ def local_release(root=None):
             from backend.runtime.knight_updates import load_profile
             load_profile(os.environ['KINGDOM_KNIGHT_UPDATE_PROFILE']);adapter='configured'
         except (OSError,ValueError,KeyError):adapter='invalid'
-    return ReleaseReport(version=STATE.get('version','unknown'),update_adapter=adapter,revision=metadata.get('revision'),
+    return ReleaseReport(version=STATE.get('version','unknown'),update_adapter=adapter,revision=metadata.get('revision') or build_revision(),
                          artifact_sha256=metadata.get('artifact_sha256'),source_sha256=digest,
                          source_evidence='observed_files' if digest else 'unknown',
                          release_channel=_validated_channel(os.environ.get('KINGDOM_RELEASE_CHANNEL', 'development'))).model_dump()
