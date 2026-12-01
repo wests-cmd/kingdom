@@ -70,15 +70,20 @@ class ModelService:
         from backend.models.capacity import capacity
         profiles = ModelProfiles(db)
         configured = profiles.list()
+        pooled = isinstance(ident, str) and ident.startswith('pool:')
         if ident == 'auto':
             from backend.models.selection import eligible_profiles
             candidates = await eligible_profiles([profiles.get(p['id'], credential=True) for p in configured],
                                                  characters=len(prompt), images=bool(images))
-        elif ident.startswith('pool:'):
+        elif pooled:
             group = ident.removeprefix('pool:')
             if not group:
                 raise ValueError('Select a named model pool')
-            candidates = [p for p in configured if p.get('pool_group') == group and (not images or p.get('vision'))]
+            from backend.models.selection import eligible_profiles
+            pool_profiles = [profiles.get(p['id'], credential=True) for p in configured if p.get('pool_group') == group]
+            candidates = await eligible_profiles(pool_profiles, characters=len(prompt), images=bool(images))
+            if not candidates:
+                raise ValueError('No eligible model connections in this pool; review hosting consent, installed models and context limits')
         else:
             candidate = profiles.get(ident)
             if images and not candidate.get('vision'):
@@ -87,7 +92,7 @@ class ModelService:
         async with capacity.acquire(candidates, server_profiles=configured) as selected:
             profile = profiles.get(selected['id'], credential=True)
             from backend.models.profile_fence import require_current_profile
-            require_current_profile(selected, profile, automatic=ident == 'auto')
+            require_current_profile(selected, profile, automatic=ident == 'auto' or pooled)
             result = await self._generate_connection(prompt, profile, images)
             if ident == 'auto':
                 from backend.models.selection import selection_reason
@@ -145,11 +150,14 @@ class ModelService:
         self._record(result.usage)
         return {**result.export(), 'profile': ident, 'context': {k:v for k,v in context.items() if k != 'text'}}
 
-    async def plan_chat(self, prompt, profile='auto', hosting=None):
+    async def plan_chat(self, prompt, profile='auto', hosting=None, profile_revision=None):
         """Plan through chat connections; coding models are not planner fallbacks."""
-        payload = await self.chat(profile, {'messages': [
+        request = {'messages': [
             {'role': 'system', 'content': 'You are Kingdom’s planning assistant. Identify uncertainty, ask a specific question when needed, and reconsider the answer before proposing work. Never execute or grant authority.'},
-            {'role': 'user', 'content': prompt}]}, planner=True, **({'planner_hosting': hosting} if hosting else {}))
+            {'role': 'user', 'content': prompt}]}
+        if profile_revision is not None:
+            request['_kingdom_profile_revision'] = profile_revision
+        payload = await self.chat(profile, request, planner=True, **({'planner_hosting': hosting} if hosting else {}))
         choice = payload['choices'][0]
         if choice.get('finish_reason') == 'length':
             raise RuntimeError('Planner response was incomplete')
@@ -167,6 +175,7 @@ class ModelService:
             isinstance(part, dict) and part.get('type') in {'image_url', 'input_image', 'image'}
             for part in m['content']) for m in request['messages'])
         automatic = not ident or ident == 'auto'
+        pooled = isinstance(ident, str) and ident.startswith('pool:')
         if automatic:
             import json
             from backend.models.selection import eligible_profiles
@@ -175,9 +184,17 @@ class ModelService:
             if not candidates:
                 from backend.models.selection import ModelSelectionError
                 raise ModelSelectionError('No reachable eligible model connection fits this request. Check tool support, installed models, model host connectivity and context limits in coding setup.')
-        elif ident.startswith('pool:'):
+        elif pooled:
             group = ident.removeprefix('pool:')
-            candidates = [p for p in configured if group and p.get('pool_group') == group and (not has_images or p.get('vision'))]
+            if not group:
+                raise ValueError('Select a named model pool')
+            import json
+            from backend.models.selection import eligible_profiles, ModelSelectionError
+            pool_profiles = [profiles.get(p['id'], credential=True) for p in configured if p.get('pool_group') == group]
+            candidates = await eligible_profiles(pool_profiles, characters=len(json.dumps(request['messages'])),
+                images=has_images, tools=bool(request.get('tools')))
+            if not candidates:
+                raise ModelSelectionError('No reachable eligible model connection in this pool; review hosting consent, capabilities and context limits')
         else:
             candidates = [profiles.get(ident)]
             if has_images and not candidates[0].get('vision'):
@@ -196,7 +213,7 @@ class ModelService:
         async with capacity.acquire(candidates, server_profiles=configured) as selected:
             profile = profiles.get(selected['id'], credential=True)
             from backend.models.profile_fence import require_current_profile
-            require_current_profile(selected, profile, automatic=automatic)
+            require_current_profile(selected, profile, automatic=automatic or pooled)
             endpoint = validate_model_profile_transport(profile)
             if '_kingdom_profile_revision' in request and (
                     profile.get('updated_at')!=request['_kingdom_profile_revision'] or profile.get('disabled')):
