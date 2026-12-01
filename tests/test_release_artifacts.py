@@ -1,4 +1,6 @@
 import pytest
+import subprocess
+from pathlib import Path
 
 from scripts.release_artifacts import validate_channel
 
@@ -21,3 +23,15 @@ def test_stable_publication_is_limited_to_a_main_push_and_other_builds_are_verif
     assert "if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}" in workflow
     assert "verify-build:" in workflow
     assert "python scripts/release_artifacts.py verify" in workflow
+
+
+def test_desktop_update_channel_contract_runs_under_backend_ci():
+    root = Path(__file__).resolve().parents[1]
+    result = subprocess.run(
+        ["node", "--test", "desktop/updates.test.js"],
+        cwd=root,
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
