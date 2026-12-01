@@ -105,7 +105,12 @@ async def routed_stage(models, prompt, mode, stage, record, unavailable=None, pr
             # Only proposal generation is retried, never a tool or execution action.
             # Honour the configured CPU model budget; a blanket 60-second cutoff
             # made slow, healthy local workers indistinguishable from outages.
-            response = await asyncio.wait_for(models.plan_chat(prompt, profile=profile['id'], hosting=kind), budget)
+            call_options = {'profile': profile['id'], 'hosting': kind}
+            # Carry the exact revision selected before availability probing into the
+            # provider call. The profile may change while the planner is preparing.
+            if profile.get('updated_at') is not None:
+                call_options['profile_revision'] = profile['updated_at']
+            response = await asyncio.wait_for(models.plan_chat(prompt, **call_options), budget)
             if not isinstance(response.get('text'), str) or not 1 <= len(response['text']) <= 8000:
                 raise ValueError('Planner stage response exceeded its budget')
         except asyncio.CancelledError:
