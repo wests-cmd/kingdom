@@ -80,11 +80,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: kingdom-desktop-lock-refresh
-          path: |
-            desktop/package-lock.json
-            desktop/desktop-audit.json
-            desktop/desktop-lock-refresh.txt
-            desktop/desktop-dependency-tree.txt
+          path: desktop/package-lock.json
           if-no-files-found: error
 
   native-build:
