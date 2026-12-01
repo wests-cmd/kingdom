@@ -5,7 +5,7 @@ import re
 import threading
 import uuid
 from typing import Any, Dict, List, Optional
-from urllib.parse import quote, urlsplit
+from urllib.parse import quote, urlsplit, urlunsplit
 
 
 MAX_PENDING_DIRECT_SUBMISSIONS = 64
@@ -22,6 +22,14 @@ class KingdomSDK:
             raise ValueError("Use a plain Kingdom HTTP or HTTPS server address")
         if parts.scheme == "http" and parts.hostname not in {"localhost", "127.0.0.1", "::1"}:
             raise ValueError("Remote Kingdom endpoints require HTTPS")
+        if parts.scheme == "http" and parts.hostname == "localhost":
+            # Do not let a hosts-file or resolver override turn an HTTP loopback
+            # endpoint into a remote destination. Pin the socket target to IPv4
+            # loopback while preserving the configured port and path.
+            authority = "127.0.0.1"
+            if parts.port is not None:
+                authority += f":{parts.port}"
+            self.base_url = urlunsplit((parts.scheme, authority, parts.path, "", ""))
         headers = {"X-Kingdom-Request": "1"}
         if owner_token:
             headers["Authorization"] = "Bearer " + owner_token
