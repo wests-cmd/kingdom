@@ -72,6 +72,7 @@ def fixture_compare():
     return {"status": "ahead", "ahead_by": 1, "behind_by": 0, "files": [
         {"filename": "README.md"},
         {"filename": "docs/completion-evidence.json"},
+        {"filename": ".github/workflows/docs.yml"},
         {"filename": "scripts/check_download_inventory.py"},
         {"filename": "tests/test_download_inventory.py"},
     ]}
@@ -159,3 +160,14 @@ def test_preview_run_must_be_completed_successfully():
                            fixture_artifacts(), now=datetime(2026, 11, 30, tzinfo=timezone.utc),
                            compare=fixture_compare(), merge_commit=fixture_merge_commit())
     assert any("has not completed successfully" in error for error in errors)
+
+
+def test_live_inventory_workflow_runs_for_pr_200_and_main():
+    from pathlib import Path
+
+    workflow = (Path(__file__).resolve().parents[1] / ".github" / "workflows" / "docs.yml").read_text(encoding="utf-8")
+    assert "actions: read" in workflow
+    assert "pull-requests: read" in workflow
+    assert "github.event.pull_request.number == 200" in workflow
+    assert "github.ref == 'refs/heads/main'" in workflow
+    assert "python scripts/check_download_inventory.py --live" in workflow
