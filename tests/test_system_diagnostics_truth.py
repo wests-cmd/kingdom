@@ -64,11 +64,14 @@ def test_system_check_does_not_invent_measurements_or_runtime_readiness(monkeypa
     import psutil
     import shutil
 
-    def unavailable():
+    def unavailable_memory():
+        raise psutil.AccessDenied(pid=123)
+
+    def unavailable_disk(_path):
         raise OSError("private diagnostic detail")
 
-    monkeypatch.setattr(psutil, "virtual_memory", unavailable)
-    monkeypatch.setattr(shutil, "disk_usage", unavailable)
+    monkeypatch.setattr(psutil, "virtual_memory", unavailable_memory)
+    monkeypatch.setattr(shutil, "disk_usage", unavailable_disk)
     monkeypatch.setattr(api_module, "health_readiness", lambda: (_ for _ in ()).throw(HTTPException(503)))
 
     result = api_module.system_check()
@@ -85,11 +88,14 @@ def test_system_metrics_preserve_unknown_when_host_measurement_fails(monkeypatch
     import psutil
     import shutil
 
-    def unavailable():
+    def unavailable_memory():
+        raise psutil.AccessDenied(pid=123)
+
+    def unavailable_disk(_path):
         raise OSError("not for users")
 
-    monkeypatch.setattr(psutil, "virtual_memory", unavailable)
-    monkeypatch.setattr(shutil, "disk_usage", unavailable)
+    monkeypatch.setattr(psutil, "virtual_memory", unavailable_memory)
+    monkeypatch.setattr(shutil, "disk_usage", unavailable_disk)
 
     result = api_module._system_metrics()
 

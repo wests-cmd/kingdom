@@ -283,12 +283,13 @@ def _system_metrics():
     try:
         import psutil
         memory = psutil.virtual_memory()
-    except (ImportError, OSError, RuntimeError, AttributeError):
+    except Exception:
+        # Diagnostics must report unknown instead of failing or fabricating a value.
         memory = None
 
     try:
         disk = shutil.disk_usage("/")
-    except (OSError, RuntimeError):
+    except Exception:
         disk = None
 
     total = getattr(memory, "total", None)
