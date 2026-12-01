@@ -10,6 +10,9 @@ import httpx
 import pytest
 
 from backend.models.capacity import ModelCapacity
+import backend.models.capacity as capacity_module
+
+_ORIGINAL_VISIBLE_CGROUP_MEMORY = capacity_module.visible_cgroup_memory
 from backend.models.profiles import ModelProfiles
 from backend.models.service import ModelService
 from backend.storage.db import Database
@@ -79,7 +82,6 @@ def memory_snapshot(monkeypatch, total=4*2**30, available=2*2**30, swap_total=2*
     from types import SimpleNamespace
     monkeypatch.setattr(psutil, 'virtual_memory', lambda: SimpleNamespace(total=total, available=available))
     monkeypatch.setattr(psutil, 'swap_memory', lambda: SimpleNamespace(total=swap_total, used=swap_used))
-    monkeypatch.setattr('backend.models.capacity.visible_cgroup_memory', lambda: None)
 
 
 @pytest.mark.asyncio
@@ -465,6 +467,7 @@ def set_cgroup_v2(monkeypatch, tmp_path, limit, usage=None):
         (root / 'memory.current').write_text(str(usage), encoding='ascii')
     monkeypatch.setattr('backend.models.capacity.CGROUP_ROOT', root)
     monkeypatch.setattr('backend.models.capacity.CGROUP_V1_MEMORY_ROOT', tmp_path / 'missing-v1')
+    monkeypatch.setattr('backend.models.capacity.visible_cgroup_memory', _ORIGINAL_VISIBLE_CGROUP_MEMORY)
     return root
 
 
@@ -528,6 +531,7 @@ def test_cgroup_v1_finite_limit_caps_host_memory(tmp_path, monkeypatch):
     (root / 'memory.usage_in_bytes').write_text(str(768 * 2**20), encoding='ascii')
     monkeypatch.setattr('backend.models.capacity.CGROUP_ROOT', tmp_path / 'missing-v2')
     monkeypatch.setattr('backend.models.capacity.CGROUP_V1_MEMORY_ROOT', root)
+    monkeypatch.setattr('backend.models.capacity.visible_cgroup_memory', _ORIGINAL_VISIBLE_CGROUP_MEMORY)
     total, available, _, _ = collect_memory_snapshot()
     assert total == 1 * 2**30 and available == 256 * 2**20
 
@@ -567,49 +571,6 @@ def test_local_pressure_guard_covers_normalized_loopback_literals(monkeypatch, e
         require_local_headroom({'provider': 'ollama', 'endpoint': endpoint, 'hosting': 'local'})
     assert failure.value.code == 'model_resource_pressure'
 
-
-def test_visible_cgroup_v2_memory_caps_available(tmp_path, monkeypatch):
-    from backend.models import capacity as module
-    root = tmp_path / 'v2'
-    root.mkdir()
-    (root / 'memory.max').write_text(str(2 * 2**30), encoding='ascii')
-    (root / 'memory.current').write_text(str(1500 * 2**20), encoding='ascii')
-    monkeypatch.setattr(module, 'CGROUP_ROOT', root)
-    monkeypatch.setattr(module, 'CGROUP_V1_MEMORY_ROOT', tmp_path / 'v1')
-    assert module.visible_cgroup_memory() == (2 * 2**30, 512 * 2**20)
-
-
-def test_visible_cgroup_v2_finite_limit_without_usage_fails_closed(tmp_path, monkeypatch):
-    from backend.models import capacity as module
-    root = tmp_path / 'v2'
-    root.mkdir()
-    (root / 'memory.max').write_text(str(2 * 2**30), encoding='ascii')
-    monkeypatch.setattr(module, 'CGROUP_ROOT', root)
-    monkeypatch.setattr(module, 'CGROUP_V1_MEMORY_ROOT', tmp_path / 'v1')
-    with pytest.raises(ValueError, match='usage is unavailable'):
-        module.visible_cgroup_memory()
-
-
-def test_visible_cgroup_v1_memory_caps_available(tmp_path, monkeypatch):
-    from backend.models import capacity as module
-    root = tmp_path / 'v1'
-    root.mkdir()
-    (root / 'memory.limit_in_bytes').write_text(str(3 * 2**30), encoding='ascii')
-    (root / 'memory.usage_in_bytes').write_text(str(1 * 2**30), encoding='ascii')
-    monkeypatch.setattr(module, 'CGROUP_ROOT', tmp_path / 'v2')
-    monkeypatch.setattr(module, 'CGROUP_V1_MEMORY_ROOT', root)
-    assert module.visible_cgroup_memory() == (3 * 2**30, 2 * 2**30)
-
-
-def test_memory_snapshot_caps_host_measurements_by_visible_cgroup(monkeypatch):
-    from types import SimpleNamespace
-    from backend.models import capacity as module
-    metrics = SimpleNamespace(
-        virtual_memory=lambda: SimpleNamespace(total=4*2**30, available=3*2**30),
-        swap_memory=lambda: SimpleNamespace(total=2*2**30, used=0),
-    )
-    monkeypatch.setattr(module, 'visible_cgroup_memory', lambda: (2*2**30, 512*2**20))
-    assert module.memory_snapshot(metrics) == (2*2**30, 512*2**20, 2*2**30, 0)
 
 
 def test_memory_snapshot_reads_fresh_measurements(monkeypatch):
