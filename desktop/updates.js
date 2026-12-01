@@ -34,6 +34,13 @@ function releaseChannelFromResources(isPackaged, resourcesPath, appVersion) {
     return legacyStableVersion(manifest.version) ? 'stable' : 'unknown';
   } catch { return 'unknown'; }
 }
+function userDataPathForChannel(appDataPath, channel) {
+  if (typeof appDataPath !== 'string' || !appDataPath) throw new Error('Invalid application data directory');
+  if (channel === 'stable') return null; // Preserve the existing stable profile location.
+  const directory = channel === 'preview' ? 'Kingdom-preview'
+    : channel === 'development' ? 'Kingdom-development' : 'Kingdom-unverified';
+  return path.join(appDataPath, directory);
+}
 function newer(a, b) {
   const x = version(a), y = version(b);
   for (let i = 0; i < 3; i++) if (x[i] !== y[i]) return x[i] > y[i];
@@ -171,4 +178,4 @@ class DesktopUpdates {
     } catch (error) { this.installing = false; throw error; }
   }
 }
-module.exports = { DesktopUpdates, candidate, newer, verifyFile, handoffScript, launchHandoff, releaseChannelFromResources };
+module.exports = { DesktopUpdates, candidate, newer, verifyFile, handoffScript, launchHandoff, releaseChannelFromResources, userDataPathForChannel };
