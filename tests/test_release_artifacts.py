@@ -190,6 +190,12 @@ def test_release_and_ci_packaging_share_the_audited_desktop_lock_contract():
     assert native_download < native_apply < native_install
 
     ci_steps = ci["jobs"]["build-desktop-release"]["steps"]
+    ci_pre_audit = next(i for i, step in enumerate(ci_steps)
+                        if "python scripts/audit_known_compromises.py" in step.get("run", ""))
+    ci_python_install = next(i for i, step in enumerate(ci_steps)
+                             if step.get("name") == "Install Python PyInstaller & Requirements")
+    assert ci_pre_audit < ci_python_install
+    assert "python scripts/audit_known_compromises.py --installed" in ci_steps[ci_python_install]["run"]
     ci_refresh = next(i for i, step in enumerate(ci_steps)
                       if "python scripts/desktop_lock.py refresh" in step.get("run", ""))
     ci_package = next(i for i, step in enumerate(ci_steps)
