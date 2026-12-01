@@ -345,12 +345,14 @@ class NodeRegistry:
             if not node:
                 return None
             current_state_str = node.get("node_state", NodeState.CONNECTED.value)
-            try:
-                current_state = NodeState(current_state_str)
-            except ValueError:
-                current_state = NodeState.CONNECTED
+            if current_state_str not in transitions:
+                raise ValueError(f"Unknown node state '{current_state_str}'; refusing transition")
+            current_state = NodeState(current_state_str)
             if current_state == NodeState.REVOKED and state_val != NodeState.REVOKED:
                 raise ValueError("Revoked node identities are terminal; use a new node ID and key")
+            if (current_state == NodeState.QUARANTINED
+                    and state_val.value not in transitions[current_state_str]):
+                raise ValueError("Quarantined node identities cannot be reactivated; only reject or revoke")
             if state_val != current_state and state_val not in VALID_TRANSITIONS.get(current_state, []):
                 if not admin_override:
                     raise ValueError(
