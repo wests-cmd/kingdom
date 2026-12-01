@@ -44,8 +44,15 @@ def test_task_lease_manager_fencing_and_expiration(tmp_path):
     # Valid execution on Node B with active fencing token 2
     assert mgr.validate_lease_execution("task_100", "node_B", fencing_token=2) is True
 
-    # 5. Lease expiration test
-    time.sleep(0.25)
+    # 5. Lease expiration test. Set the persisted expiry directly so the
+    # fencing assertion above cannot be masked by a 200 ms wall-clock timeout
+    # on slower Windows/macOS runners.
+    with mgr.db.get_connection() as conn:
+        conn.execute(
+            "UPDATE leases SET expires_at=? WHERE lease_id=?",
+            (time.time() - 1, lease2.lease_id),
+        )
+        conn.commit()
     with pytest.raises(PermissionError, match="has expired"):
         mgr.validate_lease_execution("task_100", "node_B", fencing_token=2)
 
