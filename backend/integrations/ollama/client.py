@@ -1,6 +1,7 @@
 import httpx
 import os
 import json
+from backend.models.profiles import normalize_model_endpoint
 
 class OllamaClient:
 
@@ -9,10 +10,11 @@ class OllamaClient:
 
     async def generate(self, model, prompt, stream=False):
 
-        async with httpx.AsyncClient(timeout=60) as client:
+        endpoint = normalize_model_endpoint(self.base_url)
+        async with httpx.AsyncClient(timeout=60, follow_redirects=False, trust_env=False) as client:
 
             response = await client.post(
-                f"{self.base_url}/api/generate",
+                f"{endpoint}/api/generate",
                 json={
                     "model": model,
                     "prompt": prompt,
@@ -24,16 +26,18 @@ class OllamaClient:
 
     async def health(self):
         try:
-            async with httpx.AsyncClient(timeout=3) as client:
-                response = await client.get(f"{self.base_url}/api/tags")
+            endpoint = normalize_model_endpoint(self.base_url)
+            async with httpx.AsyncClient(timeout=3, follow_redirects=False, trust_env=False) as client:
+                response = await client.get(f"{endpoint}/api/tags")
                 response.raise_for_status()
                 return {"available": True, "models": [model["name"] for model in response.json().get("models", [])]}
-        except httpx.HTTPError:
+        except (httpx.HTTPError, ValueError):
             return {"available": False, "models": []}
 
     async def stream(self, model, prompt):
-        async with httpx.AsyncClient(timeout=60) as client:
-            async with client.stream("POST", f"{self.base_url}/api/generate", json={"model": model, "prompt": prompt, "stream": True}) as response:
+        endpoint = normalize_model_endpoint(self.base_url)
+        async with httpx.AsyncClient(timeout=60, follow_redirects=False, trust_env=False) as client:
+            async with client.stream("POST", f"{endpoint}/api/generate", json={"model": model, "prompt": prompt, "stream": True}) as response:
                 response.raise_for_status()
                 async for line in response.aiter_lines():
                     if line:
