@@ -1,6 +1,7 @@
 """Regression tests: progress labels cannot replace independent release evidence."""
 from copy import deepcopy
 import json
+import re
 from pathlib import Path
 
 import pytest
@@ -165,3 +166,18 @@ def test_stable_publication_requires_public_ready_ledger(ledger, tmp_path):
     ledger["release_classification"] = "public-ready"
     path.write_text(json.dumps(ledger), encoding="utf-8")
     assert main(["--file", str(path), "--require-public-ready"]) == 0
+
+def test_whole_project_ledger_gate_references_exist(ledger):
+    root = Path(__file__).resolve().parents[1]
+    plan = (root / "docs" / "WHOLE_PROJECT_COHERENCE.md").read_text(encoding="utf-8")
+    table = plan.split("## Execution sequence and acceptance", 1)[1].split("## Initial audit", 1)[0]
+    referenced = set()
+    for line in table.splitlines():
+        if not line.lstrip().startswith("|"):
+            continue
+        cells = line.strip().strip("|").split("|")
+        if len(cells) >= 4:
+            referenced.update(re.findall(r"\\b[A-Z][A-Z0-9]*-\\d{2}\\b", cells[-1]))
+    available = {item["id"] for item in ledger["items"]}
+    assert referenced <= available, f"Coherence plan references missing ledger gates: {sorted(referenced - available)}"
+

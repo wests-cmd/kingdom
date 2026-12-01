@@ -822,6 +822,26 @@
         "remaining": "Physical install/upgrade/rollback, data and authority continuity, physical multi-computer, signed update and installed-security acceptance.",
         "rollback": "No stable assets, tags, updater state or installed data changed. Retain v1.2.11 as rollback baseline; temporary artifacts expire."
       }
+    },
+    {
+      "id": "OBS-01",
+      "area": "observability",
+      "title": "Truthful runtime, host and fleet diagnostics",
+      "priority": "P1",
+      "status": "IN_PROGRESS",
+      "source": "https://github.com/wests-cmd/kingdom/blob/e2b3f773e2ea22727c1f9fbbd2ccc68c52101ae6/backend/api.py",
+      "acceptance": "Installed health and diagnostics use the existing readiness authority; host measurements are measured or explicitly unknown; fleet liveness requires authoritative CONNECTED state plus a fresh heartbeat; registry and readiness failures fail closed; diagnostic output remains redacted and consistent through the owner UI/API after restart and reconnect.",
+      "dependencies": [],
+      "source_checkpoint": {
+        "source_sha": "e2b3f773e2ea22727c1f9fbbd2ccc68c52101ae6",
+        "platform": "Ubuntu GitHub-hosted runner; Python 3.12",
+        "command": "Kingdom CI run 46638605401: python3 -m pytest",
+        "expected": "tests/test_system_diagnostics_truth.py proves unavailable memory/disk remain null, stale/disconnected/revoked nodes are not counted as connected, registry errors fail, and readiness failure is not reported ready.",
+        "actual": "Exact-head backend CI completed successfully: 2,349 passed, 5 skipped, 1 existing Starlette deprecation warning. The full pytest run included tests/test_system_diagnostics_truth.py. This is hosted source-test evidence only, not installed telemetry, multi-host liveness or security attestation.",
+        "remaining": "Exercise the same diagnostics on installed Windows/Linux/DT1 hosts, restart and reconnect boundaries, prolonged heartbeat staleness, registry/database outage, and verify desktop/mobile projections do not turn unknown or stale values into healthy status.",
+        "rollback": "No schema or trust-policy changes. Revert diagnostic implementation and regression tests together; retain the existing readiness endpoint and fail-closed behavior."
+      },
+      "evidence": []
     }
   ]
 }
