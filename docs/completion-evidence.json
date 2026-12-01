@@ -234,6 +234,39 @@
           "actual": "2,303 passed, 5 skipped, 1 warning; native installer setup/dashboard smoke passed. Artifact 15465768963 ZIP SHA-256 871ee67e7e7c875d0fc3640f86a3da22eae3fa3501a41879a4f73c34d23d54aa; manifest installer digest: AppImage ebb12811a9d36922e368b8aa43b6f7586bd3f3e387108956d02a2c443613ea48; DEB 6c17859d1dc20d97c0c1fba0cfa8c6bf68039a7f2a9e2c5acbff169e3728e96e. Downloaded archive digest matched GitHub metadata and all manifest-listed file sizes/hashes matched. Expires 2026-12-31. Windows/macOS are unsigned; Intel macOS is not notarized. Hosted only; no physical install, upgrade/rollback, or multi-computer acceptance.",
           "observed_at": "2026-12-01T08:21:33Z",
           "sha256": "871ee67e7e7c875d0fc3640f86a3da22eae3fa3501a41879a4f73c34d23d54aa"
+        },
+        {
+          "source_sha": "67a887153855d31a566966bc8e24125be20be23e",
+          "evidence_url": "https://github.com/wests-cmd/kingdom/actions/runs/46620217950",
+          "verifier": "GitHub Actions hosted runner plus independent ZIP and manifest read-back in this run; not a human security review",
+          "command": "Verified native release run 46620217950: python -m pytest --maxfail=1; python scripts/smoke_native_backend.py; npm --prefix desktop run build -- --x64 --publish never; python scripts/smoke_native_installer.py <platform>; python scripts/release_artifacts.py stage --platform <platform> --version 1.3.0 --commit 18f73cfe9a5dab97243a69f6086b2112761e0721; downloaded ZIP and verified every manifest-listed file size and SHA-256.",
+          "expected": "The exact PR source and main base produce a native x86_64 installer; platform tests, frozen backend, installer setup/dashboard smoke and every manifest-listed file digest pass.",
+          "platform": "Windows x86_64 hosted runner; native installer setup/dashboard smoke, ephemeral CI",
+          "actual": "2,316 passed, 24 skipped, 1 warning; frozen backend and native installer setup/dashboard smoke passed. Artifact 15473991398 archive SHA-256 8ef3403173259b35fa43444a30eea14586d5acb2e512febcba6e3d2cbe22d135; manifest installer SHA-256 Kingdom-Setup-1.3.0.exe c0c6f8ccf73bfcf9775942e4c7701b99a57ec4aeaf69222ae3b65047ab7a630f. The downloaded archive digest matched GitHub metadata and all 9 manifest-listed files matched size and SHA-256. Manifest build commit 18f73cfe9a5dab97243a69f6086b2112761e0721; expires 2026-12-31. PR artifact only; unsigned; no physical user-machine install, upgrade/rollback or multi-computer acceptance.",
+          "observed_at": "2026-12-01T10:06:23Z",
+          "sha256": "8ef3403173259b35fa43444a30eea14586d5acb2e512febcba6e3d2cbe22d135"
+        },
+        {
+          "source_sha": "67a887153855d31a566966bc8e24125be20be23e",
+          "evidence_url": "https://github.com/wests-cmd/kingdom/actions/runs/46620217950",
+          "verifier": "GitHub Actions hosted runner plus independent ZIP and manifest read-back in this run; not a human security review",
+          "command": "Verified native release run 46620217950: python -m pytest --maxfail=1; python scripts/smoke_native_backend.py; npm --prefix desktop run build -- --x64 --publish never; python scripts/smoke_native_installer.py <platform>; python scripts/release_artifacts.py stage --platform <platform> --version 1.3.0 --commit 18f73cfe9a5dab97243a69f6086b2112761e0721; downloaded ZIP and verified every manifest-listed file size and SHA-256.",
+          "expected": "The exact PR source and main base produce a native x86_64 installer; platform tests, frozen backend, installer setup/dashboard smoke and every manifest-listed file digest pass.",
+          "platform": "Intel macOS x86_64 hosted runner; native installer setup/dashboard smoke, ephemeral CI",
+          "actual": "2,349 passed, 5 skipped, 1 warning; frozen backend and native installer setup/dashboard smoke passed. Artifact 15474450804 archive SHA-256 8522da2e281a3ffc2c2b0a6cc3a6a9dec245e69e10b54f10ac8b3feb06a0d210; manifest installer SHA-256 Kingdom-1.3.0.dmg 2226f4732c546041dee0779d0931a5e4b5203fc2e55c543856e614831f9e3480. The downloaded archive digest matched GitHub metadata and all 9 manifest-listed files matched size and SHA-256. Manifest build commit 18f73cfe9a5dab97243a69f6086b2112761e0721; expires 2026-12-31. PR artifact only; unsigned and not notarized; no physical user-machine install, upgrade/rollback or multi-computer acceptance.",
+          "observed_at": "2026-12-01T10:07:40Z",
+          "sha256": "8522da2e281a3ffc2c2b0a6cc3a6a9dec245e69e10b54f10ac8b3feb06a0d210"
+        },
+        {
+          "source_sha": "67a887153855d31a566966bc8e24125be20be23e",
+          "evidence_url": "https://github.com/wests-cmd/kingdom/actions/runs/46620217950",
+          "verifier": "GitHub Actions hosted runner plus independent ZIP and manifest read-back in this run; not a human security review",
+          "command": "Verified native release run 46620217950: python -m pytest --maxfail=1; python scripts/smoke_native_backend.py; npm --prefix desktop run build -- --x64 --publish never; python scripts/smoke_native_installer.py <platform>; python scripts/release_artifacts.py stage --platform <platform> --version 1.3.0 --commit 18f73cfe9a5dab97243a69f6086b2112761e0721; downloaded ZIP and verified every manifest-listed file size and SHA-256.",
+          "expected": "The exact PR source and main base produce a native x86_64 installer; platform tests, frozen backend, installer setup/dashboard smoke and every manifest-listed file digest pass.",
+          "platform": "Linux x86_64 hosted runner; native installer setup/dashboard smoke, ephemeral CI",
+          "actual": "2,349 passed, 5 skipped, 1 warning; frozen backend and native installer setup/dashboard smoke passed. Artifact 15473326170 archive SHA-256 74b2fcc73383ce2150369092b3fe26138c9db5b7d2090bf437a7cc348ddf31ff; manifest installer SHA-256 Kingdom-1.3.0.AppImage 7a7be50864ff21d9c9c7991bef03e7112c3ddd18e416788cfdc45aa99b89c425; DEB 954cbdc0cf3614445a7ddfc54aa5f0515355c56a3b0875f76cb9635bb8deec91. The downloaded archive digest matched GitHub metadata and all 11 manifest-listed files matched size and SHA-256. Manifest build commit 18f73cfe9a5dab97243a69f6086b2112761e0721; expires 2026-12-31. PR artifact only; no physical user-machine install, upgrade/rollback or multi-computer acceptance.",
+          "observed_at": "2026-12-01T09:58:58Z",
+          "sha256": "74b2fcc73383ce2150369092b3fe26138c9db5b7d2090bf437a7cc348ddf31ff"
         }
       ],
       "source_checkpoint": {
