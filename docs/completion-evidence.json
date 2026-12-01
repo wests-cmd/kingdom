@@ -692,7 +692,7 @@
       "priority": "P1",
       "status": "IN_PROGRESS",
       "source": "https://github.com/wests-cmd/kingdom/pull/200",
-      "acceptance": "Real small, medium and large model evidence and adapter capability tests; measured routing, authorized fallback, no implicit tool permission.",
+      "acceptance": "Real small, medium and large model evidence and adapter capability tests; measured routing, authorized fallback, no implicit tool permission. Model and embedding HTTP clients must use explicit certifi plus owner-CA TLS contexts, ignore ambient proxy/CA/key-log environment, reject redirects, validate endpoints at save and use, and fence profile revisions after capacity waits and across multi-batch imports; remote HTTPS SSRF/network allowlisting and host attestation remain separate gates.",
       "dependencies": [
         "COHERENCE-01",
         "COHERENCE-02"
