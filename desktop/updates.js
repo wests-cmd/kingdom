@@ -14,6 +14,23 @@ function version(value) {
   if (!/^\d+\.\d+\.\d+$/.test(value)) throw new Error('Unsupported release version');
   return value.split('.').map(Number);
 }
+const RELEASE_CHANNELS = new Set(['development', 'preview', 'stable']);
+function legacyStableVersion(value) {
+  try {
+    const [major, minor] = version(value);
+    return major < 1 || (major === 1 && minor < 3);
+  } catch { return false; }
+}
+function releaseChannelFromResources(isPackaged, resourcesPath) {
+  if (!isPackaged) return 'development';
+  if (typeof resourcesPath !== 'string' || !resourcesPath) return 'unknown';
+  try {
+    const manifest = JSON.parse(fs.readFileSync(path.join(resourcesPath, 'bin', 'kingdom-release.json'), 'utf8'));
+    if (RELEASE_CHANNELS.has(manifest.release_channel)) return manifest.release_channel;
+    // Preserve published v1.2.x stable installs; unknown v1.3+ builds fail closed.
+    return legacyStableVersion(manifest.version) ? 'stable' : 'unknown';
+  } catch { return 'unknown'; }
+}
 function newer(a, b) {
   const x = version(a), y = version(b);
   for (let i = 0; i < 3; i++) if (x[i] !== y[i]) return x[i] > y[i];
@@ -89,9 +106,12 @@ function launchHandoff(script, receipt) {
   });
 }
 class DesktopUpdates {
-  constructor(app) {
-    this.app = app; this.ready = null; this.busy = false; this.installing = false;
+  constructor(app, releaseChannel = 'stable') {
+    this.app = app;
+    this.releaseChannel = RELEASE_CHANNELS.has(releaseChannel) ? releaseChannel : 'unknown';
+    this.ready = null; this.busy = false; this.installing = false;
     this.directory = path.join(app.getPath('userData'), 'updates');
+    if (this.releaseChannel !== 'stable') return;
     try {
       const saved = JSON.parse(fs.readFileSync(path.join(this.directory, 'ready.json'), 'utf8'));
       const update = candidate({tag_name: `v${saved.latest}`, assets: [{name: saved.name, browser_download_url: saved.url, size: saved.size, digest: `sha256:${saved.sha256}`}]}, app.getVersion());
@@ -100,14 +120,21 @@ class DesktopUpdates {
   }
   status() {
     let previous = null;
-    try { const result = JSON.parse(fs.readFileSync(path.join(this.directory, 'result.json'), 'utf8').replace(/^\uFEFF/, ''));
-      if (typeof result.success === 'boolean') previous = { success: result.success, message: result.success ? 'The previous desktop upgrade completed.' : 'The previous upgrade could not finish. Your data is retained; download and retry the update.' };
-    } catch { /* No previous attempt. */ }
-    return { current: this.app.getVersion(), supported: process.platform === 'win32' && this.app.isPackaged,
-      ready: this.ready ? { latest: this.ready.update.latest } : null, previous };
+    if (this.releaseChannel === 'stable') {
+      try { const result = JSON.parse(fs.readFileSync(path.join(this.directory, 'result.json'), 'utf8').replace(/^\uFEFF/, ''));
+        if (typeof result.success === 'boolean') previous = { success: result.success, message: result.success ? 'The previous desktop upgrade completed.' : 'The previous upgrade could not finish. Your data is retained; download and retry the update.' };
+      } catch { /* No previous attempt. */ }
+    }
+    const supported = this.releaseChannel === 'stable' && process.platform === 'win32' && this.app.isPackaged;
+    const reason = this.releaseChannel !== 'stable'
+      ? `Stable in-app updates are disabled for ${this.releaseChannel} builds.`
+      : supported ? null : 'Native in-app upgrades currently support installed Windows desktops. Compatible UI updates work separately below.';
+    return { current: this.app.getVersion(), releaseChannel: this.releaseChannel, supported,
+      ready: this.releaseChannel === 'stable' && this.ready ? { latest: this.ready.update.latest } : null, previous, reason };
   }
   async check() {
-    if (!this.status().supported) return { ...this.status(), available: false, reason: 'Native in-app upgrades currently support installed Windows desktops. Compatible UI updates work separately below.' };
+    const status = this.status();
+    if (this.releaseChannel !== 'stable' || !status.supported) return { ...status, available: false, reason: status.reason };
     const response = await request(RELEASES); let bytes = 0, chunks = [];
     for await (const chunk of response) { bytes += chunk.length; if (bytes > 2 * 1024 * 1024) { response.destroy(); throw new Error('Release metadata exceeds limits'); } chunks.push(chunk); }
     return candidate(JSON.parse(Buffer.concat(chunks)), this.app.getVersion());
@@ -118,7 +145,7 @@ class DesktopUpdates {
     let temporary;
     try {
       const update = await this.check();
-      if (!update.available) throw new Error('No newer Windows release is available');
+      if (!update.available) throw new Error(update.reason || 'No newer Windows release is available');
       const directory = this.directory; fs.mkdirSync(directory, { recursive: true });
       const file = path.join(directory, update.name); temporary = file + '.part';
       const response = await request(update.url); let bytes = 0;
@@ -130,6 +157,7 @@ class DesktopUpdates {
     } finally { this.busy = false; if (temporary && fs.existsSync(temporary)) fs.unlinkSync(temporary); }
   }
   async install() {
+    if (this.releaseChannel !== 'stable') throw new Error('Stable in-app updates are disabled for non-stable builds');
     if (this.installing || this.busy) throw new Error('An update operation is already running');
     if (!this.status().supported || !this.ready) throw new Error('Download and verify an update first');
     this.installing = true;
@@ -140,4 +168,4 @@ class DesktopUpdates {
     } catch (error) { this.installing = false; throw error; }
   }
 }
-module.exports = { DesktopUpdates, candidate, newer, verifyFile, handoffScript, launchHandoff };
+module.exports = { DesktopUpdates, candidate, newer, verifyFile, handoffScript, launchHandoff, releaseChannelFromResources };

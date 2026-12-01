@@ -1,18 +1,21 @@
-# Preparing native stable and preview releases
+# Preparing native development, preview and stable releases
 
 ## Current preparation checkpoint
 
 Published stable: [v1.2.11](https://github.com/wests-cmd/kingdom/releases/tag/v1.2.11). The v1.3.0 candidate is on [PR #200](https://github.com/wests-cmd/kingdom/pull/200). Native CI artifacts are opt-in test downloads, not stable releases.
 
-## Two-track delivery
+## Three distinct channels
 
-1. Stable: latest published release only; pin download links and checksums to its exact verified asset inventory.
-2. Preview: immutable source SHA and native workflow run; expose artifacts only after the exact-source native test passes. Label the branch, version, SHA, platform, signing limits and expiry. Use a disposable environment or independent backed-up data. Never replace stable assets with a preview.
-3. Compare against the current stable baseline: reproduce the target improvement, confirm regressions and resource use, verify local startup without a mandatory passcode, check full integrated task/approval/receipt and recovery paths. Record real model and installed security gates separately. A CI success alone is not promotion evidence.
-4. Promote only when all required gates and independent trust-policy review pass. Prepare a new exact stable version and reviewed notes, merge through normal checks, run the existing exact-main native publication pipeline. Do not move existing tags or delete the rollback release.
-5. After publication verify actual release assets and checksums, reconcile the default README, docs/status and updater-facing metadata. Test installation, health and rollback before advertising new capabilities. Continue the next preview from the newly proven stable baseline.
+1. **Development:** source checkouts and local builds. The API reports release_channel=development; the stable in-app updater is disabled.
+2. **Preview:** opt-in, temporary native CI artifacts tied to an exact source SHA and workflow run. The packaged API and build manifest report release_channel=preview; the stable in-app updater is disabled. Label the branch, version, SHA, platform, signing limits and expiry. Use a disposable environment or independent backed-up data. Never replace stable assets with a preview.
+3. **Stable:** the latest published release only; pin download links and checksums to its exact verified asset inventory. Only a packaged build whose manifest reports release_channel=stable may use the existing stable updater.
 
-A preview CI artifact is not a permanent signed prerelease package and must not be advertised as one. The existing stable updater intentionally ignores prereleases. Keep the live-model and physical acceptance gates intact.
+4. Compare against the current stable baseline: reproduce the target improvement, confirm regressions and resource use, verify local startup without a mandatory passcode, check full integrated task/approval/receipt and recovery paths. Record real model and installed security gates separately. A CI success alone is not promotion evidence.
+5. Promote only when all required gates and independent trust-policy review pass. Prepare a new exact stable version and reviewed notes, merge through normal checks, run the existing exact-main native publication pipeline. Do not move existing tags or delete the rollback release.
+6. After publication verify actual release assets and checksums, reconcile the default README, docs/status and updater-facing metadata. Test installation, health and rollback before advertising new capabilities. Continue the next preview from the newly proven stable baseline.
+
+The native build writes one immutable kingdom-release.json identity into both the frozen backend and Electron resources. /api/system/version and /api/system/compatibility read the same channel. Electron reads the bundled manifest before enabling updates and fails closed for unknown or missing v1.3+ channel metadata. Legacy published versions below v1.3.0 remain stable for compatibility; v1.3.0+ must carry an explicit channel. Preview and development builds never query or install from the stable updater.
+A preview CI artifact is not a permanent signed prerelease package and must not be advertised as one. Keep the live-model and physical acceptance gates intact.
 
 The canonical version is the literal `STATE['version']` in backend/state.py.
 Native CI resolves it once, validates the four package versions and three lockfile

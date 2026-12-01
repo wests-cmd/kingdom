@@ -21,6 +21,15 @@ INVENTORY = {
     "windows": ["Kingdom-Setup-{version}.exe", "kingdom-backend-windows-x86_64.exe"],
     "macos": ["Kingdom-{version}.dmg", "kingdom-backend-macos-x86_64"],
 }
+CHANNELS = ("development", "preview", "stable")
+
+
+def validate_channel(channel):
+    if channel not in CHANNELS:
+        raise ValueError("Release channel must be development, preview, or stable")
+    return channel
+
+
 
 
 def digest(path):
@@ -44,7 +53,8 @@ def verify_accessibility_evidence(evidence, version):
             raise RuntimeError(f'Native {group} evidence incomplete')
 
 
-def stage(platform, version, commit):
+def stage(platform, version, commit, channel='development'):
+    channel = validate_channel(channel)
     destination = Path("release_staging")
     destination.mkdir(exist_ok=True)
     if platform == 'linux' and tuple(map(int,version.split('.')[:3])) >= (1,2,0):
@@ -97,17 +107,19 @@ def stage(platform, version, commit):
                   "sha256": digest(destination / name), "platform": platform, "arch": "x86_64"}
                  for name in sorted(p.name for p in destination.iterdir())]
     manifest = {"version": version, "tag": f"v{version}", "commit": commit,
-                "platform": platform, "artifacts": artifacts}
+                "platform": platform, "release_channel": channel, "artifacts": artifacts}
     (destination / f"{platform}-manifest.json").write_text(json.dumps(manifest, indent=2) + "\n")
 
 
-def verify(directory, version, commit):
+def verify(directory, version, commit, channel='development'):
+    channel = validate_channel(channel)
     artifacts = []
     for platform, templates in INVENTORY.items():
         manifest_path = directory / f"{platform}-manifest.json"
         manifest = json.loads(manifest_path.read_text())
         assert manifest["version"] == version and manifest["commit"] == commit
         assert manifest["platform"] == platform and manifest["tag"] == f"v{version}"
+        assert manifest.get("release_channel") == channel
         names = {item["filename"] for item in manifest["artifacts"]}
         assert {name.format(version=version) for name in templates} <= names
         desktop_evidence = json.loads((directory / f'{platform}-desktop-evidence.json').read_text())
@@ -132,7 +144,7 @@ def verify(directory, version, commit):
                "protocol": dict(CENTIPEDE_PROTOCOL),
                "protocol_version": "kingdom.cluster.v1",
                "capabilities": sorted(ALL_CAPABILITIES),
-               "tag": f"v{version}", "commit": commit, "release_channel": "stable",
+               "tag": f"v{version}", "commit": commit, "release_channel": channel,
                "artifacts": artifacts, "limitations": ["Windows installers are unsigned.",
                "macOS Intel build is unsigned and not notarized; Apple Silicon native build is not supplied."]}
     (directory / "release-manifest.json").write_text(json.dumps(release, indent=2) + "\n")
@@ -169,9 +181,10 @@ if __name__ == "__main__":
     parser.add_argument("--platform", choices=list(INVENTORY))
     parser.add_argument("--version", required=True)
     parser.add_argument("--commit", required=True)
+    parser.add_argument("--channel", choices=CHANNELS, default="development")
     parser.add_argument("--directory", type=Path, default=Path("release_staging"))
     args = parser.parse_args()
     if args.command == "stage":
-        stage(args.platform, args.version, args.commit)
+        stage(args.platform, args.version, args.commit, args.channel)
     else:
-        verify(args.directory, args.version, args.commit)
+        verify(args.directory, args.version, args.commit, args.channel)
