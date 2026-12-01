@@ -214,7 +214,41 @@
       "dependencies": [
         "DB-01"
       ],
-      "evidence": [],
+      "evidence": [
+        {
+          "source_sha": "8c1f1f63a8ccde26891ee31af0f87cde80c531f8",
+          "evidence_url": "https://github.com/wests-cmd/kingdom/actions/runs/46503367193",
+          "verifier": "GitHub Actions hosted runner; artifact digest reported by the Actions API (not a human security review)",
+          "platform": "Windows x86_64 hosted native package",
+          "command": "python3 -m pytest (Backend Tests & Distributed E2E); Verified native release platform build/smoke steps",
+          "expected": "The async network loop remains responsive while mesh membership, peer lookup, receipt persistence, first-use worker initialization and RPC acceptance are delayed.",
+          "actual": "Backend CI run 46503366862 and native run 46503367193 completed successfully; tests/test_mesh_async_storage.py was included in the full pytest suite. This is hosted CI evidence only, not a physical three-node or installed-system test. Artifact 15420376912 has SHA-256 7d2519cb430bb50dea242475377f0d87b07effbad9cd23633060884a9c6cfdf7. Physical multi-computer recovery remains unverified.",
+          "observed_at": "2026-11-30T20:26:15Z",
+          "sha256": "7d2519cb430bb50dea242475377f0d87b07effbad9cd23633060884a9c6cfdf7"
+        },
+        {
+          "source_sha": "8c1f1f63a8ccde26891ee31af0f87cde80c531f8",
+          "evidence_url": "https://github.com/wests-cmd/kingdom/actions/runs/46503367193",
+          "verifier": "GitHub Actions hosted runner; artifact digest reported by the Actions API (not a human security review)",
+          "platform": "Intel macOS x86_64 hosted native package",
+          "command": "python3 -m pytest (Backend Tests & Distributed E2E); Verified native release platform build/smoke steps",
+          "expected": "The async network loop remains responsive while mesh membership, peer lookup, receipt persistence, first-use worker initialization and RPC acceptance are delayed.",
+          "actual": "Backend CI run 46503366862 and native run 46503367193 completed successfully; tests/test_mesh_async_storage.py was included in the full pytest suite. This is hosted CI evidence only, not a physical three-node or installed-system test. Artifact 15420997347 has SHA-256 4eab678c7397988fc0f92cafb09d243862e626fb744bc2ce0ad74ba3cca3df75. Physical multi-computer recovery remains unverified.",
+          "observed_at": "2026-11-30T20:30:19Z",
+          "sha256": "4eab678c7397988fc0f92cafb09d243862e626fb744bc2ce0ad74ba3cca3df75"
+        },
+        {
+          "source_sha": "8c1f1f63a8ccde26891ee31af0f87cde80c531f8",
+          "evidence_url": "https://github.com/wests-cmd/kingdom/actions/runs/46503367193",
+          "verifier": "GitHub Actions hosted runner; artifact digest reported by the Actions API (not a human security review)",
+          "platform": "Linux x86_64 hosted native package",
+          "command": "python3 -m pytest (Backend Tests & Distributed E2E); Verified native release platform build/smoke steps",
+          "expected": "The async network loop remains responsive while mesh membership, peer lookup, receipt persistence, first-use worker initialization and RPC acceptance are delayed.",
+          "actual": "Backend CI run 46503366862 and native run 46503367193 completed successfully; tests/test_mesh_async_storage.py was included in the full pytest suite. This is hosted CI evidence only, not a physical three-node or installed-system test. Artifact 15420785208 has SHA-256 ab800f16df9702e9992688046b15d68da4d5fa4e958805f4dffbdd62436d72a3. Physical multi-computer recovery remains unverified.",
+          "observed_at": "2026-11-30T20:19:00Z",
+          "sha256": "ab800f16df9702e9992688046b15d68da4d5fa4e958805f4dffbdd62436d72a3"
+        }
+      ],
       "source_checkpoint": {
         "source_sha": "1334e60da6c9c6d4221c56dcfd87e7b033408d57",
         "platform": "GitHub-hosted Windows x86_64, Linux x86_64, and Intel macOS x86_64 native release runners; Python 3.12",
@@ -285,7 +319,41 @@
         "remaining": "Collect CI for this candidate and qualify remaining clients, installed recovery, external effect reconciliation and cross-computer authority.",
         "rollback": "If reverted before deployment, no schema rollback is needed. If deployed, reconcile any previously keyed client submissions before allowing retries against an older runtime."
       },
-      "evidence": []
+      "evidence": [
+        {
+          "source_sha": "a21f267d4cbd9cac8c014f86b968e9b0dc8316b6",
+          "evidence_url": "https://github.com/wests-cmd/kingdom/actions/runs/46515119526",
+          "verifier": "GitHub Actions hosted runner; artifact digest reported by the Actions API (not a human security review)",
+          "platform": "Windows x86_64 hosted native package",
+          "command": "python3 -m pytest; node --test frontend/tests/*.test.js apps/mobile/mobile-client.test.js desktop/*.test.js; Verified native release platform build/smoke steps",
+          "expected": "A same-tab retry after a lost response or remount reuses the same key; changed payloads conflict; storage failure sends no request.",
+          "actual": "Backend CI run 46515119180 and native run 46515119526 completed successfully. The backend suite includes direct admission and durable harness retry cases; the frontend contract suite runs node --test frontend/tests/*.test.js apps/mobile/mobile-client.test.js desktop/*.test.js and includes retryableSubmission.test.js. This proves source behavior and hosted packaging only: browser retry is per-tab and physical installed multi-host acceptance remains unverified. Artifact 15424828886 has SHA-256 c66d0d9da8bfd1c2445344d9a190e9f42c3148b0931f1f0c8beabb451e45f89e. Cross-tab and installed multi-host acceptance remain unverified.",
+          "observed_at": "2026-11-30T21:32:31Z",
+          "sha256": "c66d0d9da8bfd1c2445344d9a190e9f42c3148b0931f1f0c8beabb451e45f89e"
+        },
+        {
+          "source_sha": "a21f267d4cbd9cac8c014f86b968e9b0dc8316b6",
+          "evidence_url": "https://github.com/wests-cmd/kingdom/actions/runs/46515119526",
+          "verifier": "GitHub Actions hosted runner; artifact digest reported by the Actions API (not a human security review)",
+          "platform": "Intel macOS x86_64 hosted native package",
+          "command": "python3 -m pytest; node --test frontend/tests/*.test.js apps/mobile/mobile-client.test.js desktop/*.test.js; Verified native release platform build/smoke steps",
+          "expected": "A same-tab retry after a lost response or remount reuses the same key; changed payloads conflict; storage failure sends no request.",
+          "actual": "Backend CI run 46515119180 and native run 46515119526 completed successfully. The backend suite includes direct admission and durable harness retry cases; the frontend contract suite runs node --test frontend/tests/*.test.js apps/mobile/mobile-client.test.js desktop/*.test.js and includes retryableSubmission.test.js. This proves source behavior and hosted packaging only: browser retry is per-tab and physical installed multi-host acceptance remains unverified. Artifact 15425762835 has SHA-256 d7c31e0640966f773ea99aca9ca0dac1d36cdca3bef56d4e1b36a937b2947189. Cross-tab and installed multi-host acceptance remain unverified.",
+          "observed_at": "2026-11-30T21:29:56Z",
+          "sha256": "d7c31e0640966f773ea99aca9ca0dac1d36cdca3bef56d4e1b36a937b2947189"
+        },
+        {
+          "source_sha": "a21f267d4cbd9cac8c014f86b968e9b0dc8316b6",
+          "evidence_url": "https://github.com/wests-cmd/kingdom/actions/runs/46515119526",
+          "verifier": "GitHub Actions hosted runner; artifact digest reported by the Actions API (not a human security review)",
+          "platform": "Linux x86_64 hosted native package",
+          "command": "python3 -m pytest; node --test frontend/tests/*.test.js apps/mobile/mobile-client.test.js desktop/*.test.js; Verified native release platform build/smoke steps",
+          "expected": "A same-tab retry after a lost response or remount reuses the same key; changed payloads conflict; storage failure sends no request.",
+          "actual": "Backend CI run 46515119180 and native run 46515119526 completed successfully. The backend suite includes direct admission and durable harness retry cases; the frontend contract suite runs node --test frontend/tests/*.test.js apps/mobile/mobile-client.test.js desktop/*.test.js and includes retryableSubmission.test.js. This proves source behavior and hosted packaging only: browser retry is per-tab and physical installed multi-host acceptance remains unverified. Artifact 15423983511 has SHA-256 475beb8e752773b4ccb3c67dc79805484557f56e59fa82b15198b9bed1fa413f. Cross-tab and installed multi-host acceptance remain unverified.",
+          "observed_at": "2026-11-30T21:25:51Z",
+          "sha256": "475beb8e752773b4ccb3c67dc79805484557f56e59fa82b15198b9bed1fa413f"
+        }
+      ]
     },
     {
       "id": "COHERENCE-02",

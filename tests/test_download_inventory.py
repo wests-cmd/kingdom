@@ -76,6 +76,8 @@ def fixture_compare():
         {"filename": "scripts/check_download_inventory.py"},
         {"filename": "tests/test_download_inventory.py"},
         {"filename": "docs/RELEASE_PROCESS.md"},
+        {"filename": "docs/V1_3_REDESIGN.md"},
+        {"filename": "docs/WHOLE_PROJECT_COHERENCE.md"},
     ]}
 
 
@@ -236,7 +238,7 @@ def test_no_download_preview_requires_exact_native_run_source():
     assert any("not built from the recorded artifact source" in error for error in errors)
 
 
-def test_artifact_pointer_may_follow_release_process_documentation_only():
+def test_artifact_pointer_may_follow_approved_program_documentation_only():
     compare = fixture_compare()
     errors = validate_live(
         fixture_readme(), fixture_release(), fixture_pr(), fixture_run(), fixture_artifacts(),

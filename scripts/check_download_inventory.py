@@ -194,6 +194,7 @@ def validate_live(readme: str, release: dict, pr: dict, run: dict,
             changed = compare.get("files")
             allowed_pointer_files = {
                 "README.md", "docs/completion-evidence.json", "docs/RELEASE_PROCESS.md",
+                "docs/V1_3_REDESIGN.md", "docs/WHOLE_PROJECT_COHERENCE.md",
                 ".github/workflows/docs.yml", "scripts/check_download_inventory.py",
                 "tests/test_download_inventory.py",
             }
