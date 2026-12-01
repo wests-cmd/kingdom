@@ -177,7 +177,7 @@ def test_whole_project_ledger_gate_references_exist(ledger):
             continue
         cells = line.strip().strip("|").split("|")
         if len(cells) >= 4:
-            referenced.update(re.findall(r"\\b[A-Z][A-Z0-9]*-\\d{2}\\b", cells[-1]))
+            referenced.update(re.findall(r"\b[A-Z][A-Z0-9]*-\d{2}\b", cells[-1]))
     available = {item["id"] for item in ledger["items"]}
     assert referenced <= available, f"Coherence plan references missing ledger gates: {sorted(referenced - available)}"
 
