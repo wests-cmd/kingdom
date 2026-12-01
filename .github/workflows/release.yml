@@ -44,10 +44,12 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           name: kingdom-desktop-lock-refresh
-          path: desktop
+          path: desktop-lock-refresh
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
+      - name: Apply audited desktop dependency lock
+        run: python scripts/desktop_lock.py apply
       - name: Reject fabricated completion evidence before packaging
         run: python scripts/check_completion_evidence.py
       - id: release
@@ -62,30 +64,14 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
-      - name: Resolve package lock without lifecycle scripts
-        working-directory: desktop
-        run: npm install --package-lock-only --ignore-scripts --no-audit --no-fund
-      - name: Apply only compatible fixes and require a clean audit
-        working-directory: desktop
-        shell: bash
-        run: |
-          set +e
-          npm audit fix --package-lock-only --ignore-scripts --no-fund
-          fix_status=$?
-          set -e
-          npm audit --audit-level=moderate --json > desktop-audit.json
-          printf 'npm_audit_fix_exit=%s\n' "$fix_status" > desktop-lock-refresh.txt
-          sha256sum package-lock.json >> desktop-lock-refresh.txt
-          node -e "const p=require('./package-lock.json').packages; for (const n of ['tar','minimatch','glob','uuid']) console.log(n, p['node_modules/'+n]?.version || 'absent')" > desktop-dependency-tree.txt
+      - name: Refresh and audit desktop dependency lock
+        run: python scripts/desktop_lock.py refresh
       - uses: actions/upload-artifact@v4
+        if: always()
         with:
           name: kingdom-desktop-lock-refresh
-          path: |
-            desktop/package-lock.json
-            desktop/desktop-audit.json
-            desktop/desktop-lock-refresh.txt
-            desktop/desktop-dependency-tree.txt
-          if-no-files-found: error
+          path: desktop-lock-refresh/
+          if-no-files-found: warn
 
   native-build:
     name: Verify ${{ matrix.platform }} x86_64
@@ -128,30 +114,9 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           name: kingdom-desktop-lock-refresh
-          path: .desktop-lock-refresh
+          path: desktop-lock-refresh
       - name: Apply audited desktop dependency lock
-        run: |
-          python - <<'PY'
-          from hashlib import sha256
-          from pathlib import Path
-
-          artifact = Path(".desktop-lock-refresh")
-          lock = artifact / "package-lock.json"
-          report = artifact / "desktop-lock-refresh.txt"
-          if not lock.is_file() or not report.is_file():
-              raise SystemExit("Audited desktop lock artifact is incomplete.")
-          expected = None
-          for line in report.read_text(encoding="utf-8").splitlines():
-              fields = line.split()
-              if (len(fields) == 2 and fields[1] == "package-lock.json"
-                      and len(fields[0]) == 64
-                      and all(char in "0123456789abcdef" for char in fields[0])):
-                  expected = fields[0]
-                  break
-          if expected is None or sha256(lock.read_bytes()).hexdigest() != expected:
-              raise SystemExit("Audited desktop lock checksum is invalid.")
-          Path("desktop/package-lock.json").write_bytes(lock.read_bytes())
-          PY
+        run: python scripts/desktop_lock.py apply
       - name: Reject known compromised dependency manifests before pip and npm
         run: python scripts/audit_known_compromises.py
       - name: Install test and build dependencies
