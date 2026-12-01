@@ -16,6 +16,8 @@ Compare each preview against the current stable baseline: reproduce the target i
 
 Promote only when every required gate and independent protected-policy review passes. Prepare a new exact stable version and reviewed notes, merge through normal checks, and run the existing exact-main native publication pipeline. Never move existing tags or delete the rollback release.
 
+Stable publication is separately blocked by `scripts/check_completion_evidence.py --require-public-ready`: the existing ledger must be classified `public-ready` or `security-ready`, every P0/P1 item must be `VERIFIED`, and verified items must have verified dependencies plus attributable immutable evidence. The current `source-candidate` classification is not publishable. Preview CI does not change the ledger or unlock stable publication.
+
 After publication, verify actual release assets and checksums; reconcile the default README, documentation, version metadata and updater-facing metadata. Test installation, health and rollback before advertising new capabilities. Continue the next preview from the newly proven stable baseline.
 
 A preview CI artifact is temporary test output, not a permanent signed prerelease package. The stable updater intentionally ignores prereleases. Keep live-model, physical installed and security acceptance gates intact.
