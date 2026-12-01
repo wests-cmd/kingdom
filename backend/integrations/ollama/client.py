@@ -1,7 +1,7 @@
 import httpx
 import os
 import json
-from backend.models.profiles import normalize_model_endpoint
+from backend.models.profiles import model_tls_context, normalize_model_endpoint
 
 class OllamaClient:
 
@@ -11,7 +11,7 @@ class OllamaClient:
     async def generate(self, model, prompt, stream=False):
 
         endpoint = normalize_model_endpoint(self.base_url)
-        async with httpx.AsyncClient(timeout=60, follow_redirects=False, trust_env=False) as client:
+        async with httpx.AsyncClient(timeout=60, follow_redirects=False, trust_env=False, verify=model_tls_context({})) as client:
 
             response = await client.post(
                 f"{endpoint}/api/generate",
@@ -27,7 +27,7 @@ class OllamaClient:
     async def health(self):
         try:
             endpoint = normalize_model_endpoint(self.base_url)
-            async with httpx.AsyncClient(timeout=3, follow_redirects=False, trust_env=False) as client:
+            async with httpx.AsyncClient(timeout=3, follow_redirects=False, trust_env=False, verify=model_tls_context({})) as client:
                 response = await client.get(f"{endpoint}/api/tags")
                 response.raise_for_status()
                 return {"available": True, "models": [model["name"] for model in response.json().get("models", [])]}
@@ -36,7 +36,7 @@ class OllamaClient:
 
     async def stream(self, model, prompt):
         endpoint = normalize_model_endpoint(self.base_url)
-        async with httpx.AsyncClient(timeout=60, follow_redirects=False, trust_env=False) as client:
+        async with httpx.AsyncClient(timeout=60, follow_redirects=False, trust_env=False, verify=model_tls_context({})) as client:
             async with client.stream("POST", f"{endpoint}/api/generate", json={"model": model, "prompt": prompt, "stream": True}) as response:
                 response.raise_for_status()
                 async for line in response.aiter_lines():
