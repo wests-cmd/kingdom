@@ -178,6 +178,7 @@ def test_workflow_uses_setup_identity_and_retains_failclosed_publish_gates():
     import yaml
     workflow = yaml.safe_load((REPO / '.github/workflows/release.yml').read_text())
     jobs = workflow['jobs']
+    assert jobs['identity']['needs'] == 'refresh-desktop-lockfile'
     assert jobs['native-build']['needs'] == 'identity'
     assert set(jobs['publish']['needs']) == {'identity', 'native-build'}
     assert jobs['publish']['env']['RELEASE_TAG'] == '${{ needs.identity.outputs.tag }}'
