@@ -104,6 +104,14 @@ jobs:
           node-version: 24
       - run: npm ci && npm test && npm run build && npx cap sync ios
         working-directory: apps/mobile/native
+      - name: Clear stale Capacitor SwiftPM binary artifact cache
+        shell: bash
+        run: |
+          artifact_cache="$HOME/Library/Caches/org.swift.swiftpm/artifacts"
+          if [ -d "$artifact_cache" ]; then
+            find "$artifact_cache" -mindepth 1 -maxdepth 1 \
+              \( -iname '*Capacitor*' -o -iname '*Cordova*' \) -exec rm -rf -- {} +
+          fi
       - name: Build simulator app
         working-directory: apps/mobile/native
         run: |
