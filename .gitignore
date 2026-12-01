@@ -228,3 +228,4 @@ kingdom.db
 data/
 data/logs/
 configs/local_profile.json
+desktop-lock-refresh/
