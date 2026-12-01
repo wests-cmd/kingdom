@@ -52,6 +52,8 @@ def test_desired_release_persists_for_future_peers_without_granting_updates(tmp_
 def test_local_source_fingerprint_changes_on_real_edit_and_manifest_is_optional(tmp_path,monkeypatch):
     monkeypatch.delenv('KINGDOM_RELEASE_MANIFEST',raising=False)
     monkeypatch.delenv('KINGDOM_KNIGHT_UPDATE_PROFILE',raising=False)
+    monkeypatch.delenv('KINGDOM_RELEASE_CHANNEL',raising=False)
+    monkeypatch.delenv('KINGDOM_BUILD_REVISION',raising=False)
     (tmp_path/'backend').mkdir();source=tmp_path/'backend/main.py';source.write_text('a=1',encoding='utf-8')
     first=local_release(tmp_path)
     assert first['revision'] is None and first['artifact_sha256'] is None
