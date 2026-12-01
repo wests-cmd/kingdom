@@ -93,6 +93,9 @@ jobs:
     env:
       RELEASE_VERSION: ${{ needs.identity.outputs.version }}
       RELEASE_TAG: ${{ needs.identity.outputs.tag }}
+      RELEASE_CHANNEL: ${{ github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/')) && 'stable' || 'preview' }}
+      KINGDOM_RELEASE_CHANNEL: ${{ github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/')) && 'stable' || 'preview' }}
+      KINGDOM_BUILD_REVISION: ${{ github.sha }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     strategy:
@@ -169,6 +172,7 @@ jobs:
         run: |
           python scripts/validate_version.py --tag "$RELEASE_TAG"
           node --test desktop/launcher.test.js
+          node --test desktop/updates.test.js
           python -m pytest --maxfail=1
       - name: Build native frozen backend
         run: python scripts/build_native_backend.py
@@ -191,7 +195,7 @@ jobs:
           path: evidence/
           retention-days: 3
       - name: Stage required installers, hashes, and evidence
-        run: python scripts/release_artifacts.py stage --platform '${{ matrix.platform }}' --version "$RELEASE_VERSION" --commit '${{ github.sha }}'
+        run: python scripts/release_artifacts.py stage --platform '${{ matrix.platform }}' --version "$RELEASE_VERSION" --commit '${{ github.sha }}' --channel "$RELEASE_CHANNEL"
       - uses: actions/upload-artifact@v4
         with:
           name: kingdom-verified-${{ matrix.platform }}
@@ -199,14 +203,48 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
+  verify-build:
+    name: Verify cross-platform build manifests
+    if: ${{ github.event_name != 'push' || github.ref != 'refs/heads/main' }}
+    needs: [identity, native-build]
+    env:
+      RELEASE_VERSION: ${{ needs.identity.outputs.version }}
+      RELEASE_CHANNEL: ${{ github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/')) && 'stable' || 'preview' }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: kingdom-verified-*
+          merge-multiple: true
+          path: release_staging
+      - name: Verify all platform manifests and artifact bytes
+        run: |
+          python scripts/release_artifacts.py verify --version "$RELEASE_VERSION" --commit '${{ github.sha }}' --channel "$RELEASE_CHANNEL" --directory release_staging
+          cd release_staging
+          sha256sum -c SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: kingdom-build-manifest
+          path: release_staging/release-manifest.json
+          if-no-files-found: error
+          retention-days: 30
+
   publish:
     name: Publish verified release
-    if: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/main' }}
+    if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
     needs: [identity, native-build]
     env:
       RELEASE_VERSION: ${{ needs.identity.outputs.version }}
       RELEASE_TAG: ${{ needs.identity.outputs.tag }}
       RELEASE_NOTES: ${{ needs.identity.outputs.notes }}
+      RELEASE_CHANNEL: stable
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -223,7 +261,7 @@ jobs:
           path: release_staging
       - name: Independently verify downloaded build artifacts
         run: |
-          python scripts/release_artifacts.py verify --version "$RELEASE_VERSION" --commit '${{ github.sha }}'
+          python scripts/release_artifacts.py verify --version "$RELEASE_VERSION" --commit '${{ github.sha }}' --channel "$RELEASE_CHANNEL"
           cd release_staging
           sha256sum -c SHA256SUMS
       - name: Require release-ready P0/P1 ledger and dependencies
