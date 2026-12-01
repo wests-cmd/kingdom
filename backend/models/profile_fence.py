@@ -13,8 +13,8 @@ def require_current_profile(selected, current, *, automatic=False):
             or (automatic and not current.get('auto_select', True))):
         raise ValueError('The selected model connection changed or was disabled; review a new request')
     # Defend against revision reuse or a stale/malformed storage record.
-    fields = ('provider', 'endpoint', 'model', 'computer_id', 'max_parallel',
-              'hosting', 'ca_certificate', 'context_characters', 'supports_tools',
+    fields = ('provider', 'endpoint', 'model', 'computer_id', 'pool_group', 'max_parallel',
+              'hosting', 'auto_select', 'ca_certificate', 'context_characters', 'supports_tools',
               'vision', 'max_output_tokens', 'num_ctx', 'timeout_seconds',
               'tool_choice_mode', 'ollama_think')
     if any(selected.get(key) != current.get(key) for key in fields):
