@@ -102,7 +102,7 @@ class KingdomSDK:
                 self._pending_direct_inflight[fingerprint] = self._pending_direct_inflight.get(fingerprint, 0) + 1
         else:
             if not isinstance(idempotency_key, str) or not ADMISSION_KEY.fullmatch(idempotency_key):
-                raise ValueError("Invalid idempotency_key")
+                raise ValueError("Idempotency keys must be 1–100 letters, digits, underscores, dots, colons or hyphens")
             key = idempotency_key
 
         snapshot_payload["idempotency_key"] = key
@@ -144,7 +144,7 @@ class KingdomSDK:
                            idempotency_key: Optional[str] = None) -> Dict[str, Any]:
         """Submit an approved harness job through the same durable task admission."""
         if not isinstance(harness_id, str) or not re.fullmatch(r"[a-z][a-z0-9_-]{0,63}", harness_id):
-            raise ValueError("Invalid harness connection name")
+            raise ValueError("Invalid harness ID")
         payload = {"prompt": prompt, "cwd": cwd}
         path = f"/harnesses/{quote(harness_id, safe='')}/jobs"
         return self._submit_direct(path, payload, idempotency_key=idempotency_key)
