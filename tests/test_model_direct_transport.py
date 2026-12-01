@@ -291,10 +291,14 @@ def test_model_tls_ignores_ambient_ca_but_accepts_owner_configured_private_ca(tm
             self.wfile.write(b'{"response":"fixture answer","done":true,"prompt_eval_count":1,"eval_count":1}')
 
     server = ThreadingHTTPServer(('127.0.0.1', 0), Handler)
-    tls = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
-    # Keep the local TLS fixture on modern protocol versions; test CA isolation,
-    # not compatibility with deprecated TLS 1.0/1.1.
+    # This fixture server does not authenticate clients. Use the secure default
+    # server context and pin its protocol floor before accepting a socket.
+    # The test deliberately sets SSLKEYLOGFILE, so clear context key logging:
+    # only the model client's behavior is under test.
+    tls = ssl.create_default_context(ssl.Purpose.CLIENT_AUTH)
     tls.minimum_version = ssl.TLSVersion.TLSv1_2
+    tls.keylog_filename = None
+    assert tls.verify_mode == ssl.CERT_NONE
     tls.load_cert_chain(str(cert_path), str(key_path))
     server.socket = tls.wrap_socket(server.socket, server_side=True)
     thread = Thread(target=server.serve_forever, daemon=True)
