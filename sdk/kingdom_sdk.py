@@ -2,7 +2,10 @@ import hashlib
 import httpx
 import json
 import re
+import ssl
 import threading
+from pathlib import Path
+import certifi
 import uuid
 from typing import Any, Dict, List, Optional
 from urllib.parse import quote, urlsplit, urlunsplit
@@ -12,9 +15,29 @@ MAX_PENDING_DIRECT_SUBMISSIONS = 64
 ADMISSION_KEY = re.compile(r"^[A-Za-z0-9_.:-]{1,100}$")
 
 
+def _build_tls_context(ca_bundle: str | Path | None = None) -> ssl.SSLContext:
+    """Build a verified TLS context without ambient CA or key-log environment."""
+    context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+    context.minimum_version = ssl.TLSVersion.TLSv1_2
+    context.check_hostname = True
+    context.verify_mode = ssl.CERT_REQUIRED
+    context.load_verify_locations(cafile=certifi.where())
+    if ca_bundle is not None:
+        bundle = Path(ca_bundle).expanduser()
+        if not bundle.is_file():
+            raise ValueError("Owner CA bundle must be an existing PEM file")
+        context.load_verify_locations(cafile=str(bundle))
+    # ssl.create_default_context() implicitly honours SSLKEYLOGFILE on Python
+    # versions that support it. Constructing the context directly and explicitly
+    # clearing this field prevents TLS session secrets from being written.
+    context.keylog_filename = None
+    return context
+
+
 class KingdomSDK:
 
     def __init__(self, base_url: str = "http://localhost:8000", *, owner_token: str | None = None,
+                 ca_bundle: str | Path | None = None,
                  transport: httpx.BaseTransport | None = None):
         if not isinstance(base_url, str) or any(ord(char) <= 32 or ord(char) == 127 or char == "\\" for char in base_url):
             raise ValueError("Use a valid Kingdom server URL without embedded credentials")
@@ -42,8 +65,10 @@ class KingdomSDK:
         headers = {"X-Kingdom-Request": "1"}
         if owner_token:
             headers["Authorization"] = "Bearer " + owner_token
+        self._tls_context = _build_tls_context(ca_bundle)
         self.client = httpx.Client(base_url=self.base_url, timeout=10.0, headers=headers,
-                                   follow_redirects=False, trust_env=False, transport=transport)
+                                   verify=self._tls_context, follow_redirects=False,
+                                   trust_env=False, transport=transport)
         # Only opaque hashes and keys are retained. Prompts and metadata are never
         # written to disk; callers that need retry across SDK restarts supply a
         # caller-persisted idempotency_key explicitly.
