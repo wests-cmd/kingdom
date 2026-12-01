@@ -158,3 +158,18 @@ def test_system_version_reports_the_runtime_build_channel(monkeypatch):
     compatibility = client.get('/api/system/compatibility').json()
     assert compatibility['release_channel'] == 'preview'
     assert compatibility['build_revision'] == 'c' * 40
+
+
+def test_reconciliation_requires_matching_release_channel():
+    desired = release(release_channel='stable')
+    assert reconciliation(release(release_channel='stable'), desired) == 'current'
+    assert reconciliation(release(release_channel='preview'), desired) == 'update_required'
+    assert reconciliation(release(release_channel='unknown'), desired) == 'unknown'
+
+
+def test_desired_release_defaults_to_stable_and_rejects_development_channel():
+    from backend.cluster.release_status import DesiredRelease
+    desired = DesiredRelease.model_validate({'version':'1.3.0','source_sha256':'b'*64})
+    assert desired.release_channel == 'stable'
+    with pytest.raises(ValueError):
+        DesiredRelease.model_validate({'version':'1.3.0','source_sha256':'b'*64,'release_channel':'development'})
