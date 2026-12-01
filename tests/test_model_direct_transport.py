@@ -292,6 +292,9 @@ def test_model_tls_ignores_ambient_ca_but_accepts_owner_configured_private_ca(tm
 
     server = ThreadingHTTPServer(('127.0.0.1', 0), Handler)
     tls = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    # Keep the local TLS fixture on modern protocol versions; test CA isolation,
+    # not compatibility with deprecated TLS 1.0/1.1.
+    tls.minimum_version = ssl.TLSVersion.TLSv1_2
     tls.load_cert_chain(str(cert_path), str(key_path))
     server.socket = tls.wrap_socket(server.socket, server_side=True)
     thread = Thread(target=server.serve_forever, daemon=True)
