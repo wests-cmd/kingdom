@@ -16,10 +16,19 @@ class KingdomSDK:
 
     def __init__(self, base_url: str = "http://localhost:8000", *, owner_token: str | None = None,
                  transport: httpx.BaseTransport | None = None):
+        if not isinstance(base_url, str) or any(ord(char) <= 32 or ord(char) == 127 or char == "\\" for char in base_url):
+            raise ValueError("Use a valid Kingdom server URL without embedded credentials")
         self.base_url = base_url.rstrip('/')
-        parts = urlsplit(self.base_url)
-        if parts.scheme not in {"http", "https"} or not parts.hostname or parts.username or parts.password or parts.query or parts.fragment:
-            raise ValueError("Use a plain Kingdom HTTP or HTTPS server address")
+        try:
+            parts = urlsplit(self.base_url)
+            port = parts.port
+        except ValueError:
+            raise ValueError("Use a valid Kingdom server URL without embedded credentials") from None
+        if (parts.scheme not in {"http", "https"} or not parts.hostname
+                or parts.username is not None or parts.password is not None
+                or "?" in self.base_url or "#" in self.base_url
+                or port == 0 or parts.netloc.endswith(":")):
+            raise ValueError("Use a valid Kingdom server URL without embedded credentials")
         if parts.scheme == "http" and parts.hostname not in {"localhost", "127.0.0.1", "::1"}:
             raise ValueError("Remote Kingdom endpoints require HTTPS")
         if parts.scheme == "http" and parts.hostname == "localhost":
@@ -27,8 +36,8 @@ class KingdomSDK:
             # endpoint into a remote destination. Pin the socket target to IPv4
             # loopback while preserving the configured port and path.
             authority = "127.0.0.1"
-            if parts.port is not None:
-                authority += f":{parts.port}"
+            if port is not None:
+                authority += f":{port}"
             self.base_url = urlunsplit((parts.scheme, authority, parts.path, "", ""))
         headers = {"X-Kingdom-Request": "1"}
         if owner_token:

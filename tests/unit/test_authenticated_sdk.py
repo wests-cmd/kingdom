@@ -22,10 +22,38 @@ def test_sdk_uses_explicit_owner_auth_and_csrf_header():
         sdk.close()
 
 
-@pytest.mark.parametrize("address", ["http://example.com", "https://user:password@example.com", "https://example.com/?token=secret", "ftp://example.com"])
-def test_sdk_refuses_unsafe_owner_credential_destinations(address):
+@pytest.mark.parametrize("address", [
+    "http://example.com",
+    "https://user:password@example.com",
+    "https://@example.com",
+    "https://example.com/?token=secret",
+    "https://example.com?",
+    "https://example.com#",
+    "https://example.com:0",
+    "https://example.com:",
+    "https://example.com:65536",
+    "https://example.com/a b",
+    "https://example.com/a\\\\b",
+    "ftp://example.com",
+])
+@pytest.mark.parametrize("owner_token", [None, "controlled-test-credential-not-a-real-owner"])
+def test_sdk_refuses_unsafe_owner_credential_destinations(address, owner_token):
     with pytest.raises(ValueError):
-        KingdomSDK(address, owner_token="controlled-test-credential-not-a-real-owner")
+        KingdomSDK(address, owner_token=owner_token)
+
+
+def test_sdk_pins_http_localhost_and_preserves_https_hostname():
+    local = KingdomSDK("http://localhost:8000/api/")
+    try:
+        assert local.base_url == "http://127.0.0.1:8000/api"
+    finally:
+        local.close()
+
+    secure = KingdomSDK("https://localhost:8443")
+    try:
+        assert secure.base_url == "https://localhost:8443"
+    finally:
+        secure.close()
 
 
 @pytest.mark.parametrize("address", ["http://example.com", "http://192.0.2.10:8000", "http://localhost.attacker.invalid:8000"])
