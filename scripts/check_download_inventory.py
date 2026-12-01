@@ -263,7 +263,7 @@ def main(argv: list[str] | None = None) -> int:
         return 1
     if args.offline:
         print("DOWNLOAD INVENTORY STRUCTURE PASS: channel labels, stable links and three-platform preview rows.")
-        print("Live release asset, PR head, workflow result and artifact expiry checks are deferred to main-branch CI.")
+        print("Live release asset, PR head, workflow result and artifact expiry checks run on PR #200 and main.")
     else:
         print("DOWNLOAD INVENTORY LIVE PASS: stable README assets match the published release; preview artifacts match the recorded source, merge base, docs-only pointer changes and live expiry.")
         print("Scope: GitHub metadata only. Installer bytes and manifest hashes remain the native workflow's responsibility.")

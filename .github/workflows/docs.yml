@@ -36,7 +36,7 @@ jobs:
       - name: Check stable and preview channel structure
         run: python scripts/check_download_inventory.py --offline
       - name: Compare README against live release and preview artifact inventory
-        if: github.ref == 'refs/heads/main'
+        if: github.ref == 'refs/heads/main' || (github.event_name == 'pull_request' && github.event.pull_request.number == 200)
         env:
           GH_TOKEN: ${{ github.token }}
         run: python scripts/check_download_inventory.py --live

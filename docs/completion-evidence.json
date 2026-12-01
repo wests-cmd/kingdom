@@ -216,13 +216,13 @@
       ],
       "evidence": [],
       "source_checkpoint": {
-        "source_sha": "9c4fbbd3e6fecda8f9d936e818fb7f07c3c80dc1",
-        "platform": "Windows x86_64 GitHub-hosted native release runner, Python 3.12.10",
-        "command": "Verified native release run 46453071779, Windows job 141968648546; failure diagnostics artifact 15393849683.",
-        "expected": "The real multi-process Commander/Knight lifecycle, task execution, restart and revocation complete without a network/API timeout.",
-        "actual": "FAILED on the Windows runner. The retained stack shows the Commander event loop blocked in mesh_api.sync_mesh -> MeshMembership.config -> db.get_connection while the revoke request and stale-heartbeat worker were also waiting on SQLite. This identifies synchronous SQLite work on an async network-refresh path; it does not establish a TLS, firewall or physical-network failure.",
-        "remaining": "Focused candidate PR #216 at commit 48b0feb5a3b1427aa5ad2ddbe550d8ac541a4e1b moves membership/config/peer lookups off the event loop and adds two blocking-read responsiveness tests. Exact-head CI has not yet appeared. Re-run full native Windows process tests and then perform authorized physical multi-computer reconnect/revocation tests; do not mark this gate verified from fake timers or hosted CI alone.",
-        "rollback": "No database schema or data migration. Revert the focused async-storage candidate if regression appears; no stable release or installed device was modified."
+        "source_sha": "1334e60da6c9c6d4221c56dcfd87e7b033408d57",
+        "platform": "GitHub-hosted Windows x86_64, Linux x86_64, and Intel macOS x86_64 native release runners; Python 3.12",
+        "command": "PR #216 merge commit 18f36d09450301167e1f2b0591024ef259849297 is an ancestor of this preview. Exact PR #200 backend CI 46534211054 (2,281 passed, 5 skipped); native release 46534211084 (Windows job 142255798407: 2,248 passed, 24 skipped; Linux job 142255798428: 2,281 passed, 5 skipped; macOS job 142255798575: 2,281 passed, 5 skipped); mobile 46534211389; documentation 46534211089.",
+        "expected": "The real multi-process Commander/Knight lifecycle, task execution, restart and revocation complete without the previously observed SQLite/event-loop timeout.",
+        "actual": "The diagnosed blocking SQLite membership/config/peer reads were moved off the asynchronous mesh-refresh path in PR #216 and merged into the preview at 18f36d09450301167e1f2b0591024ef259849297. The exact current preview head passed backend, native Windows/Linux/Intel macOS, mobile and documentation workflows. The Windows native suite completed 2,248 passed and 24 skipped; Linux and Intel macOS each completed 2,281 passed and 5 skipped. Installer setup/dashboard and artifact staging passed on all three hosted platforms. The hosted Windows timeout did not recur. This is hosted-runner process evidence, not physical-network certification.",
+        "remaining": "Run authorized physical multi-computer acceptance with the actual Commander and remote Knights, including reconnect after partition, revocation during reconnect, stale heartbeat, offline recovery and durable state across restart. The hosted tests do not establish Laptop 2/DT1 network behavior, firewall/NAT/TLS behavior, installed rollback, or the eight independent installed-security gates. Keep MESH-01 IN_PROGRESS.",
+        "rollback": "PR #216 adds no database schema migration. If a regression appears, revert the focused async mesh storage offload through a reviewed change; do not revert unrelated preview or stable changes. No physical device, stable release, tag or installed data was modified."
       }
     },
     {
