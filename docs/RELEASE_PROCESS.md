@@ -7,7 +7,7 @@ Published stable: [v1.2.11](https://github.com/wests-cmd/kingdom/releases/tag/v1
 ## Three distinct delivery channels
 
 1. **Development:** the working branch and pull request are source under review, not a downloadable or supported installer channel.
-2. **Opt-in preview:** the current v1.3.0 downloads are temporary, exact-source CI artifacts. They are not a GitHub Release, durable prerelease package or stable-updater target. Pin the source SHA, native workflow run, platform, signing limits, hashes and expiry; never overwrite stable assets.
+2. **Opt-in preview:** v1.3.0 downloads exist only after the exact current PR #200 source has a completed successful native workflow and its platform manifests and hashes have been checked. Until then, README must explicitly say that no downloads are available and must not retain links to older-source artifacts. When available, pin the source SHA, native workflow run, platform, signing limits, hashes and expiry. These are temporary CI artifacts, not a GitHub Release, durable prerelease package or stable-updater target; never overwrite stable assets.
 3. **Stable:** only the latest published, verified GitHub Release is the supported update source. The current stable baseline remains v1.2.11.
 
 The current preview installers report `1.3.0`. The updater in `backend/system/updater.py` reads only `/releases/latest` and offers an update only when the published stable version is strictly greater than the installed version. Therefore, if the eventual stable release is also `1.3.0`, a `1.3.0` preview installation will not be upgraded in place to that same-version stable release. Keep preview and stable in separate installations and data directories. Back up compatible data and reinstall the stable installer when promotion occurs. A future durable preview channel needs its own explicit channel identity, version/asset validation, opt-in updater path and isolated app-data root; none is published today.
@@ -77,11 +77,13 @@ The documentation workflow runs `python scripts/check_download_inventory.py --of
 on pull requests to validate that the README keeps stable and preview channels
 separate, pins a stable asset inventory, names all three supported x86_64 preview
 artifacts, and discloses that those artifacts are temporary and not updater-visible.
-On main, the same workflow uses read-only GitHub metadata to compare pinned stable
-URLs with the actual latest published release, then checks that PR #200's recorded
-head matches the successful native workflow run and that each platform artifact
-still exists and has not expired. A stale preview link or an out-of-date stable
-asset list fails the documentation check.
+On main and PR #200, the same workflow uses read-only GitHub metadata to compare pinned stable
+URLs with the actual latest published release. If preview links are present, it checks that
+PR #200's recorded source is an ancestor of the current head with only approved pointer-only
+changes, that the native run built that exact source, and that each platform artifact still
+exists and has not expired. If no preview links are present, it requires an explicit no-download
+state and still verifies the exact source/run identity. A stale preview link or an out-of-date
+stable asset list fails the documentation check.
 
 This metadata check does not download installers or certify their bytes. The
 native release workflow remains responsible for archive manifests, per-file

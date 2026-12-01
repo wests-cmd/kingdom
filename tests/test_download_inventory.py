@@ -75,6 +75,7 @@ def fixture_compare():
         {"filename": ".github/workflows/docs.yml"},
         {"filename": "scripts/check_download_inventory.py"},
         {"filename": "tests/test_download_inventory.py"},
+        {"filename": "docs/RELEASE_PROCESS.md"},
     ]}
 
 
@@ -160,6 +161,89 @@ def test_preview_run_must_be_completed_successfully():
                            fixture_artifacts(), now=datetime(2026, 11, 30, tzinfo=timezone.utc),
                            compare=fixture_compare(), merge_commit=fixture_merge_commit())
     assert any("has not completed successfully" in error for error in errors)
+
+
+def fixture_readme_unavailable():
+    return f"""# Kingdom
+
+**Stable — {TAG} (published November 26, 2026).**
+
+| Computer | Stable download |
+| --- | --- |
+| Windows | [Windows installer]({REPO}/releases/download/{TAG}/Kingdom-Setup-1.2.11.exe) |
+| Intel Mac | [macOS installer]({REPO}/releases/download/{TAG}/Kingdom-1.2.11.dmg) |
+| Linux | [Linux AppImage]({REPO}/releases/download/{TAG}/Kingdom-1.2.11.AppImage) |
+| Debian | [Debian package]({REPO}/releases/download/{TAG}/kingdom-desktop_1.2.11_amd64.deb) |
+
+[Latest stable release]({REPO}/releases/latest) · [SHA256SUMS]({REPO}/releases/download/{TAG}/SHA256SUMS) · [Release manifest]({REPO}/releases/download/{TAG}/release-manifest.json)
+
+## Try the next Kingdom — v1.3.0 development preview
+
+Any future downloads are temporary, opt-in CI artifacts—not a GitHub Release, not a durable preview channel, and not discoverable by the stable updater.
+
+**No downloadable preview artifacts are currently available.** The previous temporary artifacts are superseded and intentionally unlinked.
+
+Artifact source PR head: \x60{HEAD}\x60.
+Current native workflow run: \x60{RUN}\x60 ([check status]({REPO}/actions/runs/{RUN})).
+"""
+
+
+def fixture_pending_run():
+    return {"id": RUN, "name": "Verified native release", "head_sha": HEAD,
+            "head_branch": "feat/v1.3.0-unified-runtime-model-matrix",
+            "event": "pull_request", "status": "pending", "conclusion": None}
+
+
+def test_no_download_preview_state_is_explicit():
+    assert validate_structure(fixture_readme_unavailable()) == []
+
+
+def test_no_download_preview_state_rejects_stale_artifact_links():
+    readme = fixture_readme_unavailable().replace(
+        "The previous temporary artifacts are superseded and intentionally unlinked.",
+        f"[Download ZIP]({REPO}/actions/runs/{RUN}/artifacts/999).",
+    )
+    errors = validate_structure(readme)
+    assert any("must not contain artifact download links" in error for error in errors)
+
+
+def test_no_download_preview_accepts_exact_pending_native_run():
+    pr = {"number": 200, "head": {"sha": HEAD, "ref": "feat/v1.3.0-unified-runtime-model-matrix"}}
+    errors = validate_live(
+        fixture_readme_unavailable(), fixture_release(), pr, fixture_pending_run(),
+        {"artifacts": []}, now=datetime(2026, 11, 30, tzinfo=timezone.utc),
+    )
+    assert errors == []
+
+
+def test_no_download_preview_rejects_product_drift_after_source():
+    compare = fixture_compare()
+    compare["files"].append({"filename": "backend/api.py"})
+    errors = validate_live(
+        fixture_readme_unavailable(), fixture_release(), fixture_pr(), fixture_pending_run(),
+        {"artifacts": []}, now=datetime(2026, 11, 30, tzinfo=timezone.utc), compare=compare,
+    )
+    assert any("non-pointer/product files" in error for error in errors)
+
+
+def test_no_download_preview_requires_exact_native_run_source():
+    run = {**fixture_pending_run(), "head_sha": BASE}
+    pr = {"number": 200, "head": {"sha": HEAD, "ref": "feat/v1.3.0-unified-runtime-model-matrix"}}
+    errors = validate_live(
+        fixture_readme_unavailable(), fixture_release(), pr, run, {"artifacts": []},
+        now=datetime(2026, 11, 30, tzinfo=timezone.utc),
+    )
+    assert any("not built from the recorded artifact source" in error for error in errors)
+
+
+def test_artifact_pointer_may_follow_release_process_documentation_only():
+    compare = fixture_compare()
+    errors = validate_live(
+        fixture_readme(), fixture_release(), fixture_pr(), fixture_run(), fixture_artifacts(),
+        now=datetime(2026, 11, 30, tzinfo=timezone.utc), compare=compare,
+        merge_commit=fixture_merge_commit(),
+    )
+    assert errors == []
 
 
 def test_live_inventory_workflow_runs_for_pr_200_and_main():

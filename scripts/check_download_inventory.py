@@ -47,11 +47,28 @@ def preview_section(readme: str) -> str:
 def parse_preview(readme: str) -> dict:
     section = preview_section(readme)
     source_head = re.search(r"Artifact source PR head:\s*\x60([0-9a-f]{40})\x60", section)
+    if not source_head:
+        raise ValueError("Preview must record the exact artifact-source PR head SHA")
+
+    unavailable = "No downloadable preview artifacts are currently available." in section
+    if unavailable:
+        run = re.search(r"Current native workflow run:\s*\x60?(\d+)\x60?", section)
+        if not run:
+            raise ValueError("No-download preview must identify the exact native workflow run")
+        if "Download ZIP" in section or ARTIFACT_URL.search(section):
+            raise ValueError("Preview marked unavailable must not contain artifact download links")
+        if re.search(r"Artifact merge-build base:|Manifest merge-build commit:|Artifact retention ends", section):
+            raise ValueError("No-download preview must not claim build or artifact-retention metadata")
+        return {
+            "available": False,
+            "source_head_sha": source_head.group(1),
+            "run_id": int(run.group(1)),
+            "section": section,
+        }
+
     build_base = re.search(r"Artifact merge-build base:\s*\x60([0-9a-f]{40})\x60", section)
     merge_commit = re.search(r"Manifest merge-build commit:\s*\x60([0-9a-f]{40})\x60", section)
     retention = re.search(r"Artifact retention ends ([A-Za-z]+ \d{1,2}, \d{4}) \(UTC\)", section)
-    if not source_head:
-        raise ValueError("Preview must record the exact artifact-source PR head SHA")
     if not build_base:
         raise ValueError("Preview must record the merge-build base SHA")
     if not merge_commit:
@@ -85,9 +102,16 @@ def parse_preview(readme: str) -> dict:
     artifact_ids = [row["artifact_id"] for row in rows.values()]
     if len(run_ids) != 1 or len(set(artifact_ids)) != len(artifact_ids):
         raise ValueError("All preview artifacts must come from one run and have distinct IDs")
-    return {"source_head_sha": source_head.group(1), "build_base_sha": build_base.group(1),
-            "merge_commit_sha": merge_commit.group(1), "retention_date": retention_date,
-            "run_id": next(iter(run_ids)), "rows": rows, "section": section}
+    return {
+        "available": True,
+        "source_head_sha": source_head.group(1),
+        "build_base_sha": build_base.group(1),
+        "merge_commit_sha": merge_commit.group(1),
+        "retention_date": retention_date,
+        "run_id": next(iter(run_ids)),
+        "rows": rows,
+        "section": section,
+    }
 
 
 def validate_structure(readme: str) -> list[str]:
@@ -106,10 +130,16 @@ def validate_structure(readme: str) -> list[str]:
     )
     if not pinned:
         errors.append("README stable section has no pinned release asset links")
-    if "temporary, opt-in CI artifacts" not in preview["section"] or "not a GitHub Release" not in preview["section"]:
-        errors.append("Preview must be explicitly labeled as temporary CI artifacts, not a release")
-    if "not a durable preview channel" not in preview["section"] or "not discoverable by the stable updater" not in preview["section"]:
-        errors.append("Preview must disclose that no durable channel or stable-updater integration exists")
+    if "temporary, opt-in CI artifacts" not in preview["section"]:
+        errors.append("Preview must explain that any future downloads are temporary opt-in CI artifacts")
+    if "not a GitHub Release" not in preview["section"]:
+        errors.append("Preview must not be presented as a GitHub Release")
+    if "not a durable preview channel" not in preview["section"]:
+        errors.append("Preview must disclose that no durable preview channel exists")
+    if "not discoverable by the stable updater" not in preview["section"]:
+        errors.append("Preview must disclose that it is not discoverable by the stable updater")
+    if not preview["available"] and "No downloadable preview artifacts are currently available." not in preview["section"]:
+        errors.append("No-download preview state must be explicit")
     if re.search(r"/releases/download/v1\.3\.0/", preview["section"]):
         errors.append("Preview downloads must not masquerade as stable release assets")
     return errors
@@ -163,8 +193,9 @@ def validate_live(readme: str, release: dict, pr: dict, run: dict,
         else:
             changed = compare.get("files")
             allowed_pointer_files = {
-                "README.md", "docs/completion-evidence.json", ".github/workflows/docs.yml",
-                "scripts/check_download_inventory.py", "tests/test_download_inventory.py",
+                "README.md", "docs/completion-evidence.json", "docs/RELEASE_PROCESS.md",
+                ".github/workflows/docs.yml", "scripts/check_download_inventory.py",
+                "tests/test_download_inventory.py",
             }
             if not isinstance(changed, list):
                 errors.append("Could not enumerate changes since the artifact source")
@@ -172,12 +203,20 @@ def validate_live(readme: str, release: dict, pr: dict, run: dict,
                 names = {item.get("filename") for item in changed if isinstance(item, dict)}
                 if not names or not names <= allowed_pointer_files:
                     errors.append("Changes after the artifact source include non-pointer/product files")
+
     if run.get("id") != preview["run_id"] or run.get("name") != "Verified native release":
         errors.append("Preview link does not identify the verified native release workflow")
     if run.get("head_sha") != preview["source_head_sha"]:
         errors.append("Preview native run is not built from the recorded artifact source PR head")
     if run.get("head_branch") != current_branch or run.get("event") != "pull_request":
         errors.append("Preview native run is not associated with the current PR #200 branch")
+
+    # A no-download state is valid while the exact-source build is queued, running,
+    # failed, or awaiting a separately reviewed artifact pointer. No stale installer
+    # link is exposed, and the current PR/run identity remains checked above.
+    if not preview["available"]:
+        return errors
+
     if run.get("status") != "completed" or run.get("conclusion") != "success":
         errors.append("Preview native workflow has not completed successfully")
 
@@ -205,14 +244,13 @@ def validate_live(readme: str, release: dict, pr: dict, run: dict,
         try:
             expiry = datetime.fromisoformat(artifact["expires_at"].replace("Z", "+00:00"))
         except (KeyError, TypeError, ValueError):
-            errors.append(f"README {platform} artifact has no valid expiry timestamp")
+            errors.append(f"README {platform} preview artifact has no valid expiry timestamp")
             continue
         if expiry <= observed_now:
             errors.append(f"README {platform} preview artifact has expired")
         if expiry.date() != preview["retention_date"]:
             errors.append("README preview retention date differs from the live artifact expiry")
     return errors
-
 
 def github_get(repo: str, endpoint: str, token: str) -> dict:
     request = Request(
@@ -246,12 +284,14 @@ def main(argv: list[str] | None = None) -> int:
             release = github_get(args.repo, "releases/latest", token)
             pr = github_get(args.repo, "pulls/200", token)
             run = github_get(args.repo, f"actions/runs/{preview['run_id']}", token)
-            artifacts = github_get(args.repo, f"actions/runs/{preview['run_id']}/artifacts?per_page=100", token)
+            artifacts = (github_get(args.repo, f"actions/runs/{preview['run_id']}/artifacts?per_page=100", token)
+                         if preview["available"] else {"artifacts": []})
             current_head = (pr.get("head") or {}).get("sha")
             compare = None
             if current_head and current_head != preview["source_head_sha"]:
                 compare = github_get(args.repo, f"compare/{preview['source_head_sha']}...{current_head}", token)
-            merge_commit = github_get(args.repo, f"commits/{preview['merge_commit_sha']}", token)
+            merge_commit = (github_get(args.repo, f"commits/{preview['merge_commit_sha']}", token)
+                            if preview["available"] else None)
             errors = validate_live(readme, release, pr, run, artifacts,
                                    compare=compare, merge_commit=merge_commit)
     except (OSError, UnicodeError, ValueError, HTTPError, URLError) as error:
@@ -261,12 +301,19 @@ def main(argv: list[str] | None = None) -> int:
         for error in errors:
             print(f"DOWNLOAD INVENTORY FAIL: {error}", file=sys.stderr)
         return 1
+    preview = parse_preview(readme)
     if args.offline:
-        print("DOWNLOAD INVENTORY STRUCTURE PASS: channel labels, stable links and three-platform preview rows.")
-        print("Live release asset, PR head, workflow result and artifact expiry checks run on PR #200 and main.")
+        if preview["available"]:
+            print("DOWNLOAD INVENTORY STRUCTURE PASS: stable links and three-platform exact-source preview rows.")
+        else:
+            print("DOWNLOAD INVENTORY STRUCTURE PASS: stable links and explicit no-download preview state.")
+        print("Live release assets and current PR #200 source/run identity are checked on PR #200 and main.")
     else:
-        print("DOWNLOAD INVENTORY LIVE PASS: stable README assets match the published release; preview artifacts match the recorded source, merge base, docs-only pointer changes and live expiry.")
-        print("Scope: GitHub metadata only. Installer bytes and manifest hashes remain the native workflow's responsibility.")
+        if preview["available"]:
+            print("DOWNLOAD INVENTORY LIVE PASS: stable assets match; preview artifacts match the exact source, merge base, pointer-only changes and live expiry.")
+            print("Scope: GitHub metadata only. Installer bytes and manifest hashes remain the native workflow's responsibility.")
+        else:
+            print("DOWNLOAD INVENTORY LIVE PASS: stable assets match; no preview downloads are advertised; source PR head and native run identity match.")
     return 0
 
 
