@@ -247,16 +247,26 @@
           "actual": "Backend CI run 46503366862 and native run 46503367193 completed successfully; tests/test_mesh_async_storage.py was included in the full pytest suite. This is hosted CI evidence only, not a physical three-node or installed-system test. Artifact 15420785208 has SHA-256 ab800f16df9702e9992688046b15d68da4d5fa4e958805f4dffbdd62436d72a3. Physical multi-computer recovery remains unverified.",
           "observed_at": "2026-11-30T20:19:00Z",
           "sha256": "ab800f16df9702e9992688046b15d68da4d5fa4e958805f4dffbdd62436d72a3"
+        },
+        {
+          "source_sha": "443aacf6a986de4f8eefae044bd0122eca1d896d",
+          "evidence_url": "https://github.com/wests-cmd/kingdom/actions/runs/46453207858",
+          "verifier": "GitHub Actions hosted Windows x86_64 native runner; workflow result and job log; no human security review",
+          "platform": "Windows x86_64 hosted native package with two real local Knight worker processes",
+          "command": "PR #200 Verified native release run 46453207858; Windows job 142025724003; companion backend 46453207949, mobile 46453207604 and docs 46453207750",
+          "expected": "Two independently paired and approved worker processes heartbeat, accept the owner runtime policy update, and complete a dependent two-worker mission with independently verified results.",
+          "actual": "Windows failed in test_verified_mission_dependency_across_two_worker_processes: after both workers paired and reported measured capacity, PUT /runtime/policy did not return within five seconds. Linux and Intel macOS native jobs passed; backend, mobile and docs workflows passed. The failure artifact contained only dependencies.json, not process logs or stacks: this test called urllib.request.urlopen directly instead of the diagnostic timeout wrapper and launched both workers with an unread stderr=PIPE. PR #216's async SQLite offload was present but did not prevent this Windows failure. The root cause is not yet established.",
+          "observed_at": "2026-11-30T18:56:16-08:00"
         }
       ],
       "source_checkpoint": {
-        "source_sha": "1334e60da6c9c6d4221c56dcfd87e7b033408d57",
-        "platform": "GitHub-hosted Windows x86_64, Linux x86_64, and Intel macOS x86_64 native release runners; Python 3.12",
-        "command": "PR #216 merge commit 18f36d09450301167e1f2b0591024ef259849297 is an ancestor of this preview. Exact PR #200 backend CI 46534211054 (2,281 passed, 5 skipped); native release 46534211084 (Windows job 142255798407: 2,248 passed, 24 skipped; Linux job 142255798428: 2,281 passed, 5 skipped; macOS job 142255798575: 2,281 passed, 5 skipped); mobile 46534211389; documentation 46534211089.",
-        "expected": "The real multi-process Commander/Knight lifecycle, task execution, restart and revocation complete without the previously observed SQLite/event-loop timeout.",
-        "actual": "The diagnosed blocking SQLite membership/config/peer reads were moved off the asynchronous mesh-refresh path in PR #216 and merged into the preview at 18f36d09450301167e1f2b0591024ef259849297. The exact current preview head passed backend, native Windows/Linux/Intel macOS, mobile and documentation workflows. The Windows native suite completed 2,248 passed and 24 skipped; Linux and Intel macOS each completed 2,281 passed and 5 skipped. Installer setup/dashboard and artifact staging passed on all three hosted platforms. The hosted Windows timeout did not recur. This is hosted-runner process evidence, not physical-network certification.",
-        "remaining": "Run authorized physical multi-computer acceptance with the actual Commander and remote Knights, including reconnect after partition, revocation during reconnect, stale heartbeat, offline recovery and durable state across restart. The hosted tests do not establish Laptop 2/DT1 network behavior, firewall/NAT/TLS behavior, installed rollback, or the eight independent installed-security gates. Keep MESH-01 IN_PROGRESS.",
-        "rollback": "PR #216 adds no database schema migration. If a regression appears, revert the focused async mesh storage offload through a reviewed change; do not revert unrelated preview or stable changes. No physical device, stable release, tag or installed data was modified."
+        "source_sha": "650fa6c4c39720ac2889c85d3209c071a71618ad",
+        "platform": "Windows x86_64 hosted native release runner; Python 3.12; two local worker processes",
+        "command": "Diagnostic-only test harness correction pushed as 650fa6c4c39720ac2889c85d3209c071a71618ad. Exact native workflow 46565351059 is pending; exact backend CI 46565351202 is in progress; mobile 46565351031 and docs 46565351012 are running (docs failed live inventory because the README still pointed at an older source/run before the pointer was refreshed).",
+        "expected": "The two-worker policy timeout produces redacted Commander thread stacks and durable per-process stdout/stderr logs, while no child can block on an unread Windows pipe.",
+        "actual": "The test now starts both workers with the existing _logged_process helper and routes the policy request through _open_http, which triggers the existing filesystem stack-dump and redacted log capture on timeout. This changes test diagnostics only; it is not a runtime repair and does not claim the timeout is fixed.",
+        "remaining": "Re-run the exact current head after the README pointer is refreshed. If Windows still fails, inspect captured Commander stacks and both worker logs, identify the blocked codepath/lock, implement a focused production fix, and rerun the real-process regression. Keep MESH-01 IN_PROGRESS; hosted CI does not replace physical multi-computer acceptance.",
+        "rollback": "The change is confined to tests/e2e/test_process_distributed_execution.py and can be reverted independently if diagnostic capture fails. No production runtime, database schema, stable release, installer or device state was changed."
       }
     },
     {
