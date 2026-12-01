@@ -46,26 +46,20 @@ def preview_section(readme: str) -> str:
 
 def parse_preview(readme: str) -> dict:
     section = preview_section(readme)
+    unavailable = "No downloadable preview artifacts are currently available." in section
+    if unavailable:
+        if "Download ZIP" in section or ARTIFACT_URL.search(section):
+            raise ValueError("Preview marked unavailable must not contain artifact download links")
+        if re.search(
+            r"Artifact source PR head:|Current native workflow run:|Artifact merge-build base:|Manifest merge-build commit:|Artifact retention ends",
+            section,
+        ):
+            raise ValueError("No-download preview must not claim source, run, build or artifact-retention metadata")
+        return {"available": False, "section": section}
+
     source_head = re.search(r"Artifact source PR head:\s*\x60([0-9a-f]{40})\x60", section)
     if not source_head:
         raise ValueError("Preview must record the exact artifact-source PR head SHA")
-
-    unavailable = "No downloadable preview artifacts are currently available." in section
-    if unavailable:
-        run = re.search(r"Current native workflow run:\s*\x60?(\d+)\x60?", section)
-        if not run:
-            raise ValueError("No-download preview must identify the exact native workflow run")
-        if "Download ZIP" in section or ARTIFACT_URL.search(section):
-            raise ValueError("Preview marked unavailable must not contain artifact download links")
-        if re.search(r"Artifact merge-build base:|Manifest merge-build commit:|Artifact retention ends", section):
-            raise ValueError("No-download preview must not claim build or artifact-retention metadata")
-        return {
-            "available": False,
-            "source_head_sha": source_head.group(1),
-            "run_id": int(run.group(1)),
-            "section": section,
-        }
-
     build_base = re.search(r"Artifact merge-build base:\s*\x60([0-9a-f]{40})\x60", section)
     merge_commit = re.search(r"Manifest merge-build commit:\s*\x60([0-9a-f]{40})\x60", section)
     retention = re.search(r"Artifact retention ends ([A-Za-z]+ \d{1,2}, \d{4}) \(UTC\)", section)
@@ -181,6 +175,12 @@ def validate_live(readme: str, release: dict, pr: dict, run: dict,
     if Counter(pinned) != Counter(expected_urls):
         errors.append("Pinned README stable asset links differ from the live release inventory")
 
+    # A no-download preview has no binary to bind to a source or run. Requiring
+    # README to pin its own commit creates a self-referential loop: the pointer
+    # changes the PR head and invalidates itself on every documentation update.
+    if not preview["available"]:
+        return errors
+
     current_head = (pr.get("head") or {}).get("sha")
     current_branch = (pr.get("head") or {}).get("ref")
     if pr.get("number") != 200 or not current_head or not current_branch:
@@ -211,12 +211,6 @@ def validate_live(readme: str, release: dict, pr: dict, run: dict,
         errors.append("Preview native run is not built from the recorded artifact source PR head")
     if run.get("head_branch") != current_branch or run.get("event") != "pull_request":
         errors.append("Preview native run is not associated with the current PR #200 branch")
-
-    # A no-download state is valid while the exact-source build is queued, running,
-    # failed, or awaiting a separately reviewed artifact pointer. No stale installer
-    # link is exposed, and the current PR/run identity remains checked above.
-    if not preview["available"]:
-        return errors
 
     if run.get("status") != "completed" or run.get("conclusion") != "success":
         errors.append("Preview native workflow has not completed successfully")

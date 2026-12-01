@@ -1,7 +1,4 @@
 """Persisted, scope-isolated vector retrieval using real model profile embeddings."""
-from collections.abc import Awaitable, Callable
-from dataclasses import dataclass
-from functools import partial
 import hashlib
 import json
 import math
@@ -12,8 +9,7 @@ import uuid
 import httpx
 
 from backend.events.event_bus import event_bus
-from backend.models.profile_fence import require_current_profile
-from backend.models.profiles import ModelProfiles, model_tls_context, validate_model_profile_transport
+from backend.models.profiles import ModelProfiles, model_tls_context
 
 
 def validate_vector(value, dimension=None):
@@ -29,49 +25,21 @@ def validate_vector(value, dimension=None):
     return [float(item) / norm for item in value]
 
 
-@dataclass(frozen=True)
-class BoundEmbeddingProfile:
-    profile_id: str
-    fingerprint: str
-    embed: Callable[[list[str]], Awaitable[object]]
-    require_current: Callable[[], None]
-
-
 class ProfileEmbeddingProvider:
     def __init__(self, profiles):
         self.profiles = profiles
 
     def fingerprint(self, profile_id):
-        return self._fingerprint(self.profiles.get(profile_id))
-
-    @staticmethod
-    def _fingerprint(config):
+        config = self.profiles.get(profile_id)
         # Endpoint/model changes cannot silently compare incompatible vector spaces.
         return hashlib.sha256(json.dumps([config['provider'], config['endpoint'], config['model']]).encode()).hexdigest()
 
-    def bind(self, profile_id):
-        expected = self.profiles.get(profile_id)
-        require_current_profile(expected, expected)
-
-        def require_current():
-            require_current_profile(expected, self.profiles.get(profile_id))
-
-        return BoundEmbeddingProfile(
-            profile_id=profile_id,
-            fingerprint=self._fingerprint(expected),
-            embed=partial(self.embed, profile_id, expected_profile=expected),
-            require_current=require_current,
-        )
-
-    async def embed(self, profile_id, texts, *, expected_profile=None):
+    async def embed(self, profile_id, texts):
         from backend.models.capacity import capacity
-        candidate = self.profiles.get(profile_id)
-        require_current_profile(expected_profile or candidate, candidate)
         configured = self.profiles.list()
-        async with capacity.acquire([candidate], server_profiles=configured) as selected:
-            profile = self.profiles.get(selected['id'], credential=True)
-            require_current_profile(selected, profile)
-            endpoint = validate_model_profile_transport(profile)
+        candidate = self.profiles.get(profile_id)
+        async with capacity.acquire([candidate], server_profiles=configured):
+            profile = self.profiles.get(profile_id, credential=True)
             headers = {'Authorization': 'Bearer ' + profile['api_key']} if profile['api_key'] else {}
             if profile['provider'] == 'ollama':
                 path = '/api/embed'
@@ -79,13 +47,9 @@ class ProfileEmbeddingProvider:
             else:
                 path = '/embeddings'
                 body = {'model': profile['model'], 'input': texts}
-            async with httpx.AsyncClient(
-                timeout=profile.get('timeout_seconds', 120),
-                follow_redirects=False,
-                trust_env=False,
-                verify=model_tls_context(profile),
-            ) as client:
-                response = await client.post(endpoint + path, headers=headers, json=body)
+            async with httpx.AsyncClient(timeout=profile.get('timeout_seconds', 120),
+                    follow_redirects=False, verify=model_tls_context(profile)) as client:
+                response = await client.post(profile['endpoint'] + path, headers=headers, json=body)
                 response.raise_for_status()
                 payload = response.json()
             if profile['provider'] == 'ollama':
@@ -123,22 +87,6 @@ class EmbeddingKnowledge:
             rows = conn.execute('SELECT id,source,profile,dimension,sha256,created FROM knowledge_documents WHERE scope=? ORDER BY created DESC', (scope,)).fetchall()
         return [dict(row) for row in rows]
 
-    def bind_embedding(self, profile_id):
-        if isinstance(self.provider, ProfileEmbeddingProvider):
-            return self.provider.bind(profile_id)
-        fingerprint = self.provider.fingerprint(profile_id)
-
-        def require_current():
-            if self.provider.fingerprint(profile_id) != fingerprint:
-                raise ValueError('Embedding profile changed during operation')
-
-        return BoundEmbeddingProfile(
-            profile_id=profile_id,
-            fingerprint=fingerprint,
-            embed=partial(self.provider.embed, profile_id),
-            require_current=require_current,
-        )
-
     async def ingest(self, scope, profile, source, text, provenance=None):
         self.scope(scope)
         if not isinstance(text, str) or not text.strip() or len(text.encode()) > 262144 or '\x00' in text:
@@ -149,10 +97,7 @@ class EmbeddingKnowledge:
         chunks = [text[start:start + 700] for start in range(0, len(text), 600)]
         if len(chunks) > 450:
             raise ValueError('Document exceeds chunk limit')
-        embedding = profile if isinstance(profile, BoundEmbeddingProfile) else self.bind_embedding(profile)
-        embedding.require_current()
-        profile = embedding.profile_id
-        fingerprint = embedding.fingerprint
+        fingerprint = self.provider.fingerprint(profile)
         metadata=json.dumps(provenance or {},ensure_ascii=False)
         if not isinstance(provenance or {},dict) or len(metadata)>4000:raise ValueError('Source provenance must be a bounded object')
         source_hash=hashlib.sha256(text.encode()).hexdigest()
@@ -164,12 +109,13 @@ class EmbeddingKnowledge:
         vectors = []
         for start in range(0, len(chunks), 16):
             batch = chunks[start:start + 16]
-            result = await embedding.embed(batch)
+            result = await self.provider.embed(profile, batch)
             if not isinstance(result, list) or len(result) != len(batch):
                 raise ValueError('Embedding count differs from chunk count')
             for vector in result:
                 vectors.append(validate_vector(vector, len(vectors[0]) if vectors else None))
-        embedding.require_current()
+        if fingerprint != self.provider.fingerprint(profile):
+            raise ValueError('Embedding profile changed during ingestion')
         ident = uuid.uuid4().hex
         with self.db.get_connection() as conn:
             conn.execute('BEGIN IMMEDIATE')
@@ -188,19 +134,19 @@ class EmbeddingKnowledge:
         self.scope(scope)
         if not isinstance(query, str) or not query.strip() or len(query) > 8000 or not isinstance(limit, int) or isinstance(limit, bool) or not 1 <= limit <= 20:
             raise ValueError('Invalid search query or limit')
-        embedding = self.bind_embedding(profile)
-        fingerprint = embedding.fingerprint
+        fingerprint = self.provider.fingerprint(profile)
         with self.db.get_connection() as conn:
             rows = conn.execute('''SELECT d.id,d.source,d.dimension,c.position,c.text,c.vector,p.metadata_json FROM knowledge_documents d
                 JOIN knowledge_chunks c ON c.document_id=d.id LEFT JOIN knowledge_provenance p ON p.document_id=d.id WHERE d.scope=? AND d.profile=? AND d.fingerprint=?''',
                 (scope, profile, fingerprint)).fetchall()
         if not rows:
             return []
-        result = await embedding.embed([query])
+        result = await self.provider.embed(profile, [query])
         if not isinstance(result, list) or len(result) != 1:
             raise ValueError('Invalid query embedding count')
         vector = validate_vector(result[0], rows[0]['dimension'])
-        embedding.require_current()
+        if fingerprint != self.provider.fingerprint(profile):
+            raise ValueError('Embedding profile changed during search')
         ranked = []
         for row in rows:
             stored = validate_vector(json.loads(row['vector']), len(vector))

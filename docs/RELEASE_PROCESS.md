@@ -78,11 +78,11 @@ on pull requests to validate that the README keeps stable and preview channels
 separate, pins a stable asset inventory, names all three supported x86_64 preview
 artifacts, and discloses that those artifacts are temporary and not updater-visible.
 On main and PR #200, the same workflow uses read-only GitHub metadata to compare pinned stable
-URLs with the actual latest published release. If preview links are present, it checks that
-PR #200's recorded source is an ancestor of the current head with only approved pointer-only
-changes, that the native run built that exact source, and that each platform artifact still
-exists and has not expired. If no preview links are present, it requires an explicit no-download
-state and still verifies the exact source/run identity. A stale preview link or an out-of-date
+URLs with the actual latest published release. An explicit no-download preview state must
+contain no temporary artifact links and no self-referential source/run pointers. When downloads
+are advertised, the check verifies that PR #200's recorded source is an ancestor of the current
+head with only approved pointer-only changes, the native run built that exact source, and each
+platform artifact still exists and has not expired. A stale preview link or an out-of-date
 stable asset list fails the documentation check.
 
 This metadata check does not download installers or certify their bytes. The

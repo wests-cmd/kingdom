@@ -185,8 +185,6 @@ Any future downloads are temporary, opt-in CI artifacts—not a GitHub Release, 
 
 **No downloadable preview artifacts are currently available.** The previous temporary artifacts are superseded and intentionally unlinked.
 
-Artifact source PR head: \x60{HEAD}\x60.
-Current native workflow run: \x60{RUN}\x60 ([check status]({REPO}/actions/runs/{RUN})).
 """
 
 
@@ -209,33 +207,37 @@ def test_no_download_preview_state_rejects_stale_artifact_links():
     assert any("must not contain artifact download links" in error for error in errors)
 
 
-def test_no_download_preview_accepts_exact_pending_native_run():
-    pr = {"number": 200, "head": {"sha": HEAD, "ref": "feat/v1.3.0-unified-runtime-model-matrix"}}
+def test_no_download_preview_needs_no_self_referential_pr_or_run_pointer():
     errors = validate_live(
-        fixture_readme_unavailable(), fixture_release(), pr, fixture_pending_run(),
-        {"artifacts": []}, now=datetime(2026, 11, 30, tzinfo=timezone.utc),
+        fixture_readme_unavailable(), fixture_release(), {}, {}, {},
+        now=datetime(2026, 11, 30, tzinfo=timezone.utc),
     )
     assert errors == []
 
 
-def test_no_download_preview_rejects_product_drift_after_source():
+def test_no_download_preview_does_not_validate_nonexistent_artifact_ancestry():
     compare = fixture_compare()
     compare["files"].append({"filename": "backend/api.py"})
     errors = validate_live(
-        fixture_readme_unavailable(), fixture_release(), fixture_pr(), fixture_pending_run(),
+        fixture_readme_unavailable(), fixture_release(),
+        {"number": 200, "head": {"sha": CURRENT, "ref": "feat/v1.3.0-unified-runtime-model-matrix"}},
+        {"id": 999, "name": "Wrong run", "head_sha": BASE},
         {"artifacts": []}, now=datetime(2026, 11, 30, tzinfo=timezone.utc), compare=compare,
     )
-    assert any("non-pointer/product files" in error for error in errors)
+    assert errors == []
 
 
-def test_no_download_preview_requires_exact_native_run_source():
-    run = {**fixture_pending_run(), "head_sha": BASE}
-    pr = {"number": 200, "head": {"sha": HEAD, "ref": "feat/v1.3.0-unified-runtime-model-matrix"}}
-    errors = validate_live(
-        fixture_readme_unavailable(), fixture_release(), pr, run, {"artifacts": []},
-        now=datetime(2026, 11, 30, tzinfo=timezone.utc),
+def test_no_download_preview_rejects_self_referential_source_and_run_metadata():
+    injected = (
+        "The previous temporary artifacts are superseded and intentionally unlinked.\\n\\n"
+        f"Artifact source PR head: {chr(96)}{HEAD}{chr(96)}.\\n"
+        f"Current native workflow run: {chr(96)}{RUN}{chr(96)}."
     )
-    assert any("not built from the recorded artifact source" in error for error in errors)
+    readme = fixture_readme_unavailable().replace(
+        "The previous temporary artifacts are superseded and intentionally unlinked.", injected,
+    )
+    errors = validate_structure(readme)
+    assert any("must not claim source, run" in error for error in errors)
 
 
 def test_artifact_pointer_may_follow_approved_program_documentation_only():
