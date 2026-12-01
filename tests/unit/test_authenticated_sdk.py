@@ -42,3 +42,17 @@ def test_sdk_allows_remote_https_without_owner_credentials():
         assert sdk.get_status() == {"running": False}
     finally:
         sdk.close()
+
+
+def test_sdk_does_not_inherit_ambient_proxy_or_tls_environment(monkeypatch):
+    for name in ("HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "http_proxy", "https_proxy", "all_proxy"):
+        monkeypatch.setenv(name, "http://127.0.0.1:9")
+    monkeypatch.setenv("SSL_CERT_FILE", "/nonexistent/kingdom-sdk-ca.pem")
+    monkeypatch.setenv("SSL_CERT_DIR", "/nonexistent/kingdom-sdk-ca-dir")
+    transport = httpx.MockTransport(lambda request: httpx.Response(200, json={"running": False}))
+    sdk = KingdomSDK("https://kingdom.example.invalid", transport=transport)
+    try:
+        assert sdk.client._trust_env is False
+        assert sdk.get_status() == {"running": False}
+    finally:
+        sdk.close()

@@ -26,7 +26,7 @@ class KingdomSDK:
         if owner_token:
             headers["Authorization"] = "Bearer " + owner_token
         self.client = httpx.Client(base_url=self.base_url, timeout=10.0, headers=headers,
-                                   follow_redirects=False, transport=transport)
+                                   follow_redirects=False, trust_env=False, transport=transport)
         # Only opaque hashes and keys are retained. Prompts and metadata are never
         # written to disk; callers that need retry across SDK restarts supply a
         # caller-persisted idempotency_key explicitly.
