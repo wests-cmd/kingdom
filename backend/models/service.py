@@ -150,11 +150,14 @@ class ModelService:
         self._record(result.usage)
         return {**result.export(), 'profile': ident, 'context': {k:v for k,v in context.items() if k != 'text'}}
 
-    async def plan_chat(self, prompt, profile='auto', hosting=None):
+    async def plan_chat(self, prompt, profile='auto', hosting=None, profile_revision=None):
         """Plan through chat connections; coding models are not planner fallbacks."""
-        payload = await self.chat(profile, {'messages': [
+        request = {'messages': [
             {'role': 'system', 'content': 'You are Kingdom’s planning assistant. Identify uncertainty, ask a specific question when needed, and reconsider the answer before proposing work. Never execute or grant authority.'},
-            {'role': 'user', 'content': prompt}]}, planner=True, **({'planner_hosting': hosting} if hosting else {}))
+            {'role': 'user', 'content': prompt}]}
+        if profile_revision is not None:
+            request['_kingdom_profile_revision'] = profile_revision
+        payload = await self.chat(profile, request, planner=True, **({'planner_hosting': hosting} if hosting else {}))
         choice = payload['choices'][0]
         if choice.get('finish_reason') == 'length':
             raise RuntimeError('Planner response was incomplete')
