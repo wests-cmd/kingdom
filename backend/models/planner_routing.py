@@ -46,6 +46,24 @@ def hosting(profile):
     return 'local' if profile['provider'] == 'ollama' and is_loopback_endpoint(profile['endpoint']) else 'cloud'
 
 
+def automatic_hosting_allowed(profile):
+    """Fail closed for remote self-hosted labels until paired endpoint identity exists.
+
+    A free-form hosting choice or computer_id is not device attestation. Automatic
+    local routing is therefore limited to loopback endpoints; remote cloud routing
+    requires the owner's explicit Cloud choice. Direct profile selection remains
+    an explicit one-request owner action.
+    """
+    configured = profile.get('hosting', 'auto')
+    if configured == 'cloud':
+        return True
+    if configured == 'local':
+        return is_loopback_endpoint(profile.get('endpoint'))
+    if configured != 'auto':
+        return False
+    return hosting(profile) == 'local'
+
+
 async def routed_stage(models, prompt, mode, stage, record, unavailable=None, preferred_profile=None):
     from backend.models.profiles import ModelProfiles
     from backend.models.capacity import capacity
@@ -53,11 +71,11 @@ async def routed_stage(models, prompt, mode, stage, record, unavailable=None, pr
     profiles = ModelProfiles(db)
     configured = profiles.list()
     unavailable = unavailable if unavailable is not None else set()
-    eligible = [p for p in configured if p['id'] not in unavailable and not p.get('disabled') and p.get('auto_select', True)
+    from backend.models.selection import availability, automatic_profile_eligible
+    eligible = [p for p in configured if p['id'] not in unavailable
+                and automatic_profile_eligible(p, characters=len(prompt) + 500)
                 and 'codex' not in (p['id'] + ' ' + p['model']).casefold()
-                and len(prompt) + 500 <= p.get('context_characters', 24000)
                 and (mode != 'local' or hosting(p) == 'local')]
-    from backend.models.selection import availability
     semaphore = asyncio.Semaphore(4)
     async def probe(profile):
         async with semaphore:
@@ -95,7 +113,12 @@ async def routed_stage(models, prompt, mode, stage, record, unavailable=None, pr
             # Only proposal generation is retried, never a tool or execution action.
             # Honour the configured CPU model budget; a blanket 60-second cutoff
             # made slow, healthy local workers indistinguishable from outages.
-            response = await asyncio.wait_for(models.plan_chat(prompt, profile=profile['id'], hosting=kind), budget)
+            call_options = {'profile': profile['id'], 'hosting': kind}
+            # Carry the exact revision selected before availability probing into the
+            # provider call. The profile may change while the planner is preparing.
+            if profile.get('updated_at') is not None:
+                call_options['profile_revision'] = profile['updated_at']
+            response = await asyncio.wait_for(models.plan_chat(prompt, **call_options), budget)
             if not isinstance(response.get('text'), str) or not 1 <= len(response['text']) <= 8000:
                 raise ValueError('Planner stage response exceeded its budget')
         except asyncio.CancelledError:
