@@ -1,22 +1,47 @@
+import hashlib
 import httpx
+import json
 import re
+import threading
+import uuid
 from typing import Any, Dict, List, Optional
-from urllib.parse import quote, urlsplit
+from urllib.parse import quote, urlsplit, urlunsplit
+
+
+MAX_PENDING_DIRECT_SUBMISSIONS = 64
+ADMISSION_KEY = re.compile(r"^[A-Za-z0-9_.:-]{1,100}$")
 
 
 class KingdomSDK:
 
-    def __init__(self, base_url: str = "http://localhost:8000", *, owner_token: str | None = None):
+    def __init__(self, base_url: str = "http://localhost:8000", *, owner_token: str | None = None,
+                 transport: httpx.BaseTransport | None = None):
         self.base_url = base_url.rstrip('/')
         parts = urlsplit(self.base_url)
         if parts.scheme not in {"http", "https"} or not parts.hostname or parts.username or parts.password or parts.query or parts.fragment:
             raise ValueError("Use a plain Kingdom HTTP or HTTPS server address")
-        if owner_token and not (parts.scheme == "https" or (parts.scheme == "http" and parts.hostname in {"localhost", "127.0.0.1", "::1"})):
-            raise ValueError("Owner authentication requires HTTPS or loopback HTTP")
+        if parts.scheme == "http" and parts.hostname not in {"localhost", "127.0.0.1", "::1"}:
+            raise ValueError("Remote Kingdom endpoints require HTTPS")
+        if parts.scheme == "http" and parts.hostname == "localhost":
+            # Do not let a hosts-file or resolver override turn an HTTP loopback
+            # endpoint into a remote destination. Pin the socket target to IPv4
+            # loopback while preserving the configured port and path.
+            authority = "127.0.0.1"
+            if parts.port is not None:
+                authority += f":{parts.port}"
+            self.base_url = urlunsplit((parts.scheme, authority, parts.path, "", ""))
         headers = {"X-Kingdom-Request": "1"}
         if owner_token:
             headers["Authorization"] = "Bearer " + owner_token
-        self.client = httpx.Client(base_url=self.base_url, timeout=10.0, headers=headers, follow_redirects=False)
+        self.client = httpx.Client(base_url=self.base_url, timeout=10.0, headers=headers,
+                                   follow_redirects=False, trust_env=False, transport=transport)
+        # Only opaque hashes and keys are retained. Prompts and metadata are never
+        # written to disk; callers that need retry across SDK restarts supply a
+        # caller-persisted idempotency_key explicitly.
+        self._pending_direct: Dict[str, str] = {}
+        self._pending_direct_inflight: Dict[str, int] = {}
+        self._pending_direct_receipts = set()
+        self._pending_direct_lock = threading.Lock()
 
     def close(self):
         self.client.close()
@@ -46,43 +71,83 @@ class KingdomSDK:
         res.raise_for_status()
         return res.json()
 
-    @staticmethod
-    def _validate_idempotency_key(value: str) -> str:
-        if not isinstance(value, str) or not re.fullmatch(r"[A-Za-z0-9_.:-]{1,100}", value):
-            raise ValueError("Idempotency keys must be 1–100 letters, digits, underscores, dots, colons or hyphens")
-        return value
+    def _submit_direct(self, path: str, payload: Dict[str, Any],
+                       idempotency_key: Optional[str] = None) -> Dict[str, Any]:
+        """Submit one direct operation with a stable retry key until a task receipt arrives."""
+        try:
+            serialized = json.dumps([path, payload], sort_keys=True, separators=(",", ":"),
+                                    ensure_ascii=False, allow_nan=False)
+            snapshot_path, snapshot_payload = json.loads(serialized)
+        except (TypeError, ValueError) as error:
+            raise ValueError("Task submission must contain valid JSON values") from error
+        if not isinstance(snapshot_path, str) or not isinstance(snapshot_payload, dict):
+            raise ValueError("Task submission must contain a JSON object")
 
-    def submit_task(
-        self, prompt: str, metadata: Optional[Dict[str, Any]] = None, *,
-        idempotency_key: Optional[str] = None,
-    ) -> Dict[str, Any]:
+        fingerprint = hashlib.sha256(serialized.encode("utf-8")).hexdigest()
+        tracked = idempotency_key is None
+        if tracked:
+            with self._pending_direct_lock:
+                key = self._pending_direct.get(fingerprint)
+                if key is None:
+                    if len(self._pending_direct) >= MAX_PENDING_DIRECT_SUBMISSIONS:
+                        raise RuntimeError(
+                            "Too many unresolved direct submissions; resolve existing tasks "
+                            "or supply a caller-persisted idempotency_key."
+                        )
+                    key = uuid.uuid4().hex
+                    self._pending_direct[fingerprint] = key
+                # Keep the key stable while any identical submission is in flight.
+                # A fast receipt must not let a third concurrent caller create a new
+                # task while another retry with this same intent is still unresolved.
+                self._pending_direct_inflight[fingerprint] = self._pending_direct_inflight.get(fingerprint, 0) + 1
+        else:
+            if not isinstance(idempotency_key, str) or not ADMISSION_KEY.fullmatch(idempotency_key):
+                raise ValueError("Invalid idempotency_key")
+            key = idempotency_key
+
+        snapshot_payload["idempotency_key"] = key
+        receipt = False
+        try:
+            response = self.client.post(snapshot_path, json=snapshot_payload)
+            response.raise_for_status()
+            result = response.json()
+            # An HTTP success without a durable task identity is still ambiguous.
+            # Keep the key so the caller can safely retry the exact same operation.
+            receipt = isinstance(result, dict) and isinstance(result.get("id"), str) and bool(result["id"].strip())
+            return result
+        finally:
+            if tracked:
+                with self._pending_direct_lock:
+                    if receipt:
+                        self._pending_direct_receipts.add(fingerprint)
+                    remaining = self._pending_direct_inflight.get(fingerprint, 1) - 1
+                    if remaining > 0:
+                        self._pending_direct_inflight[fingerprint] = remaining
+                    else:
+                        self._pending_direct_inflight.pop(fingerprint, None)
+                        if fingerprint in self._pending_direct_receipts:
+                            self._pending_direct.pop(fingerprint, None)
+                            self._pending_direct_receipts.discard(fingerprint)
+
+    def submit_task(self, prompt: str, metadata: Optional[Dict[str, Any]] = None, *,
+                    idempotency_key: Optional[str] = None) -> Dict[str, Any]:
         """Submit a task.
 
-        Reuse the same idempotency_key and unchanged operation after an uncertain
-        network outcome. Omission preserves legacy behavior but is not retry-safe.
-        Generate a fresh key for each intentional new task.
+        The SDK reuses an opaque key after ambiguous failures for this client
+        instance. Persist and pass idempotency_key to recover across SDK/process
+        restarts. A successful durable task receipt clears the automatic key.
         """
         payload = {"prompt": prompt, "metadata": metadata or {}}
-        if idempotency_key is not None:
-            payload["idempotency_key"] = self._validate_idempotency_key(idempotency_key)
-        res = self.client.post("/tasks", json=payload)
-        res.raise_for_status()
-        return res.json()
+        return self._submit_direct("/tasks", payload, idempotency_key=idempotency_key)
 
-    def submit_harness_job(
-        self, harness_id: str, prompt: str, cwd: str = ".", *, idempotency_key: str,
-    ) -> Dict[str, Any]:
-        """Submit a governed harness job with a caller-retained retry identity."""
-        if not isinstance(harness_id, str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,128}", harness_id):
-            raise ValueError("Invalid harness ID")
-        payload = {
-            "prompt": prompt,
-            "cwd": cwd,
-            "idempotency_key": self._validate_idempotency_key(idempotency_key),
-        }
-        res = self.client.post(f"/harnesses/{quote(harness_id, safe='')}/jobs", json=payload)
-        res.raise_for_status()
-        return res.json()
+    def submit_harness_job(self, harness_id: str, prompt: str, cwd: str = ".", *,
+                           idempotency_key: Optional[str] = None) -> Dict[str, Any]:
+        """Submit an approved harness job through the same durable task admission."""
+        if not isinstance(harness_id, str) or not re.fullmatch(r"[a-z][a-z0-9_-]{0,63}", harness_id):
+            raise ValueError("Invalid harness connection name")
+        payload = {"prompt": prompt, "cwd": cwd}
+        path = f"/harnesses/{quote(harness_id, safe='')}/jobs"
+        return self._submit_direct(path, payload, idempotency_key=idempotency_key)
 
     def get_task(self, task_id: str) -> Dict[str, Any]:
         res = self.client.get(f"/tasks/{task_id}")
