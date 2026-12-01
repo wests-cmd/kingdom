@@ -595,3 +595,53 @@ def test_memory_snapshot_reads_fresh_measurements(monkeypatch):
     second = module.memory_snapshot(psutil)
     assert first[1] == 2*2**30 and second[1] == 512*2**20
 
+
+@pytest.mark.asyncio
+async def test_direct_model_service_stream_rejects_local_pressure_and_recovers(monkeypatch):
+    from backend.runtime.agent_activity import AgentRejection
+    service = ModelService()
+    service.ollama.base_url = 'http://127.0.0.1:11434'
+    calls = []
+
+    async def fake_stream(model, prompt):
+        calls.append((model, prompt))
+        yield 'READY'
+
+    monkeypatch.setattr(service.ollama, 'stream', fake_stream)
+    monkeypatch.setattr('backend.models.capacity.visible_cgroup_memory', lambda: None)
+    memory_snapshot(monkeypatch, available=750*2**20, swap_used=2**30)
+    received = []
+    with pytest.raises(AgentRejection) as failure:
+        async for token in service.stream('hello', model='tiny', provider='ollama'):
+            received.append(token)
+    assert failure.value.code == 'model_resource_pressure'
+    assert received == []
+    assert calls == []
+
+    memory_snapshot(monkeypatch)
+    async for token in service.stream('hello', model='tiny', provider='ollama'):
+        received.append(token)
+    assert received == ['READY']
+    assert calls == [('tiny', 'hello')]
+
+
+@pytest.mark.asyncio
+async def test_direct_remote_model_service_stream_never_measures_controller_memory(monkeypatch):
+    import psutil
+    service = ModelService()
+    service.ollama.base_url = 'http://192.0.2.10:11434'
+    calls = []
+
+    def must_not_measure():
+        raise AssertionError('Controller RAM is not remote Ollama host evidence')
+
+    async def fake_stream(model, prompt):
+        calls.append((model, prompt))
+        yield 'READY'
+
+    monkeypatch.setattr(psutil, 'virtual_memory', must_not_measure)
+    monkeypatch.setattr(psutil, 'swap_memory', must_not_measure)
+    monkeypatch.setattr(service.ollama, 'stream', fake_stream)
+    received = [token async for token in service.stream('hello', model='tiny', provider='ollama')]
+    assert received == ['READY']
+    assert calls == [('tiny', 'hello')]
