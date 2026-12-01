@@ -175,7 +175,7 @@ async def test_profile_replacement_after_slot_selection_never_receives_prompt(pr
 
 @pytest.mark.asyncio
 async def test_model_profile_auto_ignores_ambient_proxy(profiles, monkeypatch):
-    for key in ('HTTP_PROXY', 'ALL_PROXY', 'http_proxy', 'all_proxy'):
+    for key in ('HTTP_PROXY', 'HTTPS_PROXY', 'ALL_PROXY', 'http_proxy', 'https_proxy', 'all_proxy'):
         monkeypatch.setenv(key, 'http://127.0.0.1:1')
     for key in ('NO_PROXY', 'no_proxy'):
         monkeypatch.setenv(key, '')
