@@ -10,6 +10,9 @@ import httpx
 import pytest
 
 from backend.models.capacity import ModelCapacity
+import backend.models.capacity as capacity_module
+
+_ORIGINAL_VISIBLE_CGROUP_MEMORY = capacity_module.visible_cgroup_memory
 from backend.models.profiles import ModelProfiles
 from backend.models.service import ModelService
 from backend.storage.db import Database
@@ -64,8 +67,9 @@ def profiles(monkeypatch, tmp_path):
     database = Database(tmp_path / 'models.db')
     monkeypatch.setattr('backend.storage.db.db', database)
     monkeypatch.setattr('backend.models.capacity.capacity', ModelCapacity())
-    # HTTP fixtures do not load a model; admission cases override these metrics.
+    # HTTP fixtures do not load a model; keep host and cgroup metrics deterministic.
     memory_snapshot(monkeypatch)
+    monkeypatch.setattr('backend.models.capacity.visible_cgroup_memory', lambda: None)
     return ModelProfiles(database)
 
 
@@ -464,6 +468,7 @@ def set_cgroup_v2(monkeypatch, tmp_path, limit, usage=None):
         (root / 'memory.current').write_text(str(usage), encoding='ascii')
     monkeypatch.setattr('backend.models.capacity.CGROUP_ROOT', root)
     monkeypatch.setattr('backend.models.capacity.CGROUP_V1_MEMORY_ROOT', tmp_path / 'missing-v1')
+    monkeypatch.setattr('backend.models.capacity.visible_cgroup_memory', _ORIGINAL_VISIBLE_CGROUP_MEMORY)
     return root
 
 
@@ -527,5 +532,44 @@ def test_cgroup_v1_finite_limit_caps_host_memory(tmp_path, monkeypatch):
     (root / 'memory.usage_in_bytes').write_text(str(768 * 2**20), encoding='ascii')
     monkeypatch.setattr('backend.models.capacity.CGROUP_ROOT', tmp_path / 'missing-v2')
     monkeypatch.setattr('backend.models.capacity.CGROUP_V1_MEMORY_ROOT', root)
+    monkeypatch.setattr('backend.models.capacity.visible_cgroup_memory', _ORIGINAL_VISIBLE_CGROUP_MEMORY)
     total, available, _, _ = collect_memory_snapshot()
     assert total == 1 * 2**30 and available == 256 * 2**20
+
+@pytest.mark.parametrize('endpoint', [
+    'http://localhost:11434',
+    'http://localhost.:11434',
+    'http://127.0.0.1:11434',
+    'http://127.0.0.2:11434',
+    'http://[::1]:11434',
+    'http://[::ffff:127.0.0.1]:11434',
+])
+def test_loopback_endpoint_normalization(endpoint):
+    from backend.models.planner_routing import is_loopback_endpoint, hosting
+    assert is_loopback_endpoint(endpoint)
+    assert hosting({'provider': 'ollama', 'endpoint': endpoint}) == 'local'
+
+
+@pytest.mark.parametrize('endpoint', [
+    'http://localhost.example.invalid:11434',
+    'http://127.0.0.1.example.invalid:11434',
+    'https://model.example.invalid',
+])
+def test_non_loopback_names_are_not_resolved_as_local(endpoint):
+    from backend.models.planner_routing import is_loopback_endpoint
+    assert not is_loopback_endpoint(endpoint)
+
+
+@pytest.mark.parametrize('endpoint', [
+    'http://localhost.:11434',
+    'http://127.0.0.2:11434',
+    'http://[::ffff:127.0.0.1]:11434',
+])
+def test_local_pressure_guard_covers_normalized_loopback_literals(monkeypatch, endpoint):
+    from backend.models.capacity import require_local_headroom
+    from backend.runtime.agent_activity import AgentRejection
+    memory_snapshot(monkeypatch, available=750*2**20, swap_used=2**30)
+    with pytest.raises(AgentRejection) as failure:
+        require_local_headroom({'provider': 'ollama', 'endpoint': endpoint, 'hosting': 'local'})
+    assert failure.value.code == 'model_resource_pressure'
+

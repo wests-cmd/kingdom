@@ -85,10 +85,8 @@ def require_local_headroom(profile):
     loopback relay explicitly hosted in the cloud is not local inference. Remote
     model hosts need their own authenticated measurements, not this host's RAM.
     """
-    from urllib.parse import urlsplit
-    from backend.models.planner_routing import hosting
-    if (urlsplit(profile['endpoint']).hostname not in {'localhost', '127.0.0.1', '::1'}
-            or hosting(profile) != 'local'):
+    from backend.models.planner_routing import hosting, is_loopback_endpoint
+    if not is_loopback_endpoint(profile.get('endpoint')) or hosting(profile) != 'local':
         return
     from backend.runtime.agent_activity import AgentRejection
     try:
