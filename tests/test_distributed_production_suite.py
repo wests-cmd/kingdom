@@ -16,9 +16,8 @@ from backend.cluster.node_registry import NodeRegistry, NodeState, NodeRole
 from backend.cluster.pairing import PairingManager
 from backend.cluster.transport import RPCSecureTransport, RPCMessage, MAX_TIME_SKEW_SECONDS
 from backend.cluster.capabilities import capability_authorizer
-from backend.storage.repository import KnightRepository
 
-class InMemoryRepo(KnightRepository):
+class InMemoryRepo:
     def __init__(self):
         self.data = {}
     def get(self, knight_id: str):

@@ -113,8 +113,8 @@ VALID_TRANSITIONS = {
     NodeState.CONNECTED: [NodeState.DISCONNECTED, NodeState.RECONNECTING, NodeState.REVOKED, NodeState.QUARANTINED],
     NodeState.DISCONNECTED: [NodeState.RECONNECTING, NodeState.CONNECTED, NodeState.REVOKED, NodeState.QUARANTINED],
     NodeState.RECONNECTING: [NodeState.CONNECTED, NodeState.DISCONNECTED, NodeState.REVOKED],
-    NodeState.REVOKED: [NodeState.PAIRING, NodeState.PENDING_APPROVAL, NodeState.APPROVED],
-    NodeState.REJECTED: [NodeState.PAIRING],
+    NodeState.REVOKED: [],
+    NodeState.REJECTED: [NodeState.PAIRING, NodeState.PENDING_APPROVAL],
     NodeState.QUARANTINED: [NodeState.REVOKED, NodeState.REJECTED]
 }
 
@@ -159,18 +159,27 @@ class NodeRegistry:
 
     def register_discovered_node(self, node_data: Dict[str, Any]) -> Dict[str, Any]:
         node_id = node_data.get("id") or node_data.get("node_id")
+        if not isinstance(node_id, str) or not node_id:
+            raise ValueError("A non-empty node identity is required")
         now = time.time()
         existing = self.repo.get(node_id)
+        node_state = node_data.get("node_state", NodeState.CONNECTED.value)
+        if isinstance(node_state, NodeState):
+            node_state = node_state.value
+        granted = node_data.get("granted_capabilities", node_data.get("capabilities", []))
+        if node_state in {NodeState.PENDING_APPROVAL.value, NodeState.REJECTED.value,
+                          NodeState.REVOKED.value, NodeState.QUARANTINED.value}:
+            granted = []
 
         node = {
             "id": node_id,
             "node_id": node_id,
             "hostname": node_data.get("hostname", "kingdom-node"),
             "role": node_data.get("role", "knight"),
-            "status": node_data.get("status", "idle"),
-            "node_state": node_data.get("node_state", NodeState.CONNECTED.value),
+            "status": node_data.get("status", node_state),
+            "node_state": node_state,
             "capabilities": node_data.get("capabilities", []),
-            "granted_capabilities": node_data.get("granted_capabilities", node_data.get("capabilities", [])),
+            "granted_capabilities": granted,
             "current_task": None,
             "health": node_data.get("health", "healthy"),
             "is_local": node_data.get("is_local", False),
@@ -183,9 +192,31 @@ class NodeRegistry:
             "software_version": node_data.get("software_version", "1.0.0"),
             "cluster_membership": node_data.get("cluster_membership", "active_worker"),
             "connection_metadata": node_data.get("connection_metadata", {}),
-            "created_at": existing.get("created_at", now) if existing else now
+            "created_at": existing.get("created_at", now) if existing else now,
         }
-        self.repo.save(node)
+
+        if node_state == NodeState.PENDING_APPROVAL.value and hasattr(self.repo, "register_pending_node"):
+            saved, changed = self.repo.register_pending_node(node)
+            if changed:
+                event_bus.publish("cluster.node_registered", saved, source="node_registry")
+            return saved
+
+        if existing and existing.get("node_state") in {
+            NodeState.REVOKED.value, NodeState.QUARANTINED.value
+        }:
+            raise ValueError("Revoked or quarantined node identities cannot be overwritten")
+        if node_state == NodeState.PENDING_APPROVAL.value and existing:
+            allowed_retry = {NodeState.REJECTED.value, NodeState.DISCOVERED.value,
+                             NodeState.PAIRING.value, NodeState.VERIFYING.value}
+            if existing.get("node_state") not in allowed_retry:
+                raise ValueError("Current node state does not permit a new pairing request")
+            if existing.get("fingerprint") and node.get("fingerprint") and existing["fingerprint"] != node["fingerprint"]:
+                raise ValueError("Pairing identity fingerprint changed; owner review is required")
+            if existing.get("kingdom_id") and node.get("kingdom_id") and existing["kingdom_id"] != node["kingdom_id"]:
+                raise ValueError("Pairing identity belongs to a different Kingdom")
+        saved = self.repo.save(node)
+        if saved is False:
+            raise ValueError("Node state changed during registration; retry pairing with a fresh invitation")
         event_bus.publish("cluster.node_registered", node, source="node_registry")
         return node
 
@@ -234,6 +265,54 @@ class NodeRegistry:
             event_bus.publish('cluster.node_registered', self.repo.get(node_id), source='node_registry')
         return self.repo.get(node_id)
 
+    def approve_pending_node(self, node_id: str, granted_capabilities: List[str]) -> Optional[Dict[str, Any]]:
+        """Atomically approve only a currently pending, proof-of-possession pairing."""
+        if hasattr(self.repo, "approve_pending_node"):
+            updated = self.repo.approve_pending_node(node_id, granted_capabilities)
+        else:
+            node = self.repo.get(node_id)
+            if not node:
+                return None
+            if node.get("node_state") != NodeState.PENDING_APPROVAL.value:
+                raise ValueError("Only a fresh PENDING_APPROVAL pairing request can be approved")
+            node["granted_capabilities"] = list(granted_capabilities)
+            node["node_state"] = NodeState.APPROVED.value
+            node["status"] = NodeState.APPROVED.value
+            node["updated_at"] = time.time()
+            if self.repo.save(node) is False:
+                raise ValueError("Node state changed during approval; no capabilities were granted")
+            updated = node
+        if not updated:
+            return None
+        event_bus.publish("cluster.node_state_changed", {
+            "node_id": node_id,
+            "old_state": NodeState.PENDING_APPROVAL.value,
+            "new_state": NodeState.APPROVED.value,
+            "reason": "Owner approved the current pairing request",
+            "admin_override": False,
+            "actor": "owner",
+        }, source="node_registry")
+        return updated
+
+    def update_granted_capabilities(self, node_id: str, granted_capabilities: List[str]) -> Optional[Dict[str, Any]]:
+        """Change grants only while the persisted identity remains approved."""
+        if hasattr(self.repo, "update_granted_capabilities"):
+            return self.repo.update_granted_capabilities(node_id, granted_capabilities)
+        node = self.repo.get(node_id)
+        if not node:
+            return None
+        allowed = {
+            NodeState.APPROVED.value, NodeState.CONNECTED.value,
+            NodeState.DISCONNECTED.value, NodeState.RECONNECTING.value,
+        }
+        if node.get("node_state") not in allowed:
+            raise ValueError("Capabilities can only be changed for an approved node")
+        node["granted_capabilities"] = list(granted_capabilities)
+        node["updated_at"] = time.time()
+        if self.repo.save(node) is False:
+            raise ValueError("Node state changed while capabilities were being updated")
+        return node
+
     def update_node_status(self, node_id: str, new_status: Union[NodeState, str], reason: str = "") -> Optional[Dict[str, Any]]:
         state_val = new_status if isinstance(new_status, NodeState) else NodeState(new_status)
         return self.update_node_state(node_id, state_val, reason)
@@ -266,10 +345,14 @@ class NodeRegistry:
             if not node:
                 return None
             current_state_str = node.get("node_state", NodeState.CONNECTED.value)
-            try:
-                current_state = NodeState(current_state_str)
-            except ValueError:
-                current_state = NodeState.CONNECTED
+            if current_state_str not in transitions:
+                raise ValueError(f"Unknown node state '{current_state_str}'; refusing transition")
+            current_state = NodeState(current_state_str)
+            if current_state == NodeState.REVOKED and state_val != NodeState.REVOKED:
+                raise ValueError("Revoked node identities are terminal; use a new node ID and key")
+            if (current_state == NodeState.QUARANTINED
+                    and state_val.value not in transitions[current_state_str]):
+                raise ValueError("Quarantined node identities cannot be reactivated; only reject or revoke")
             if state_val != current_state and state_val not in VALID_TRANSITIONS.get(current_state, []):
                 if not admin_override:
                     raise ValueError(
