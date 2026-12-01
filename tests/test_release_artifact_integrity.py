@@ -25,7 +25,7 @@ def inventory(tmp_path):
 
 def test_downloaded_artifact_tampering_blocks_publication(tmp_path):
     inventory(tmp_path)
-    (tmp_path / "Kingdom-Setup-1.0.0.exe").write_bytes(b"altered data bytes!")
+    (tmp_path / "Kingdom-Setup-1.0.0.exe").write_bytes(b"altered fixture!!!")
     with pytest.raises(RuntimeError, match="Artifact hash mismatch"):
         verify(tmp_path, "1.0.0", "source-commit", channel="development")
 
