@@ -2,6 +2,7 @@ import React,{useEffect,useState} from 'react'
 import api from '../api'
 import {requestErrorMessage} from '../common/requestErrorMessage'
 import useLiveData from '../hooks/useLiveData'
+import useRetryableSubmission from '../hooks/useRetryableSubmission'
 import ConversationVoice from './ConversationVoice'
 import AgentActivity from './AgentActivity'
 import RequestShortcuts from './RequestShortcuts'
@@ -14,14 +15,15 @@ function GovernedProgress({requestId}){
 }
 
 export default function UnifiedConversation({compact=false}){
+ const submitRetryable = useRetryableSubmission()
  const [scope,setScope]=useState(()=>localStorage.getItem('kingdom-conversation-scope')||crypto.randomUUID())
  const [project,setProject]=useState(()=>localStorage.getItem('kingdom-conversation-project')||'projects/default'),[prompt,setPrompt]=useState(''),[mode,setMode]=useState('auto'),[profile,setProfile]=useState('auto'),[allowProcess,setAllowProcess]=useState(false)
- const [selected,setSelected]=useState(null),[busy,setBusy]=useState(false),[error,setError]=useState(''),[key,setKey]=useState(()=>crypto.randomUUID())
+ const [selected,setSelected]=useState(null),[busy,setBusy]=useState(false),[error,setError]=useState('')
  const [harness,setHarness]=useState(''),[fallback,setFallback]=useState(''),[region,setRegion]=useState(null),[group,setGroup]=useState(''),[knight,setKnight]=useState(''),[learnName,setLearnName]=useState('')
  const [measured,setMeasured]=useState(false),[benchmarkProfile,setBenchmarkProfile]=useState(''),[benchmarkResult,setBenchmarkResult]=useState(null)
  const [guide,setGuide]=useState(false),[captureRevision,setCaptureRevision]=useState(0),[shortcutRevision,setShortcutRevision]=useState(0)
  const clearRegion=()=>{setRegion(null);setGuide(false);setCaptureRevision(v=>v+1)}
- const resetScopeDraft=()=>{clearRegion();setPrompt('');setFallback('');setAllowProcess(false);setDesktopWindow('');setDesktopExpected('');setSelected(null);setKey(crypto.randomUUID())}
+ const resetScopeDraft=()=>{clearRegion();setPrompt('');setFallback('');setAllowProcess(false);setDesktopWindow('');setDesktopExpected('');setSelected(null)}
  const [desktopWindow,setDesktopWindow]=useState('')
  const [desktopExpected,setDesktopExpected]=useState('')
  const [backgroundSeconds,setBackgroundSeconds]=useState(310)
@@ -35,7 +37,44 @@ export default function UnifiedConversation({compact=false}){
  const history=(Array.isArray(requests)?requests:[]).filter(item=>item.session_scope===scope&&item.project_scope===project)
  const current=history.find(item=>item.id===selected)||history[0]||null
  const run=async id=>{setBusy(true);setError('');try{await api.post(`/requests/${id}/run`,{},{timeout:620000})}catch(e){setError(requestErrorMessage(e))}finally{setBusy(false);refresh()}}
- const submit=async event=>{event.preventDefault();setBusy(true);setError('');try{const {data}=await api.post('/requests',{idempotency_key:key,session_scope:scope,project_scope:project,prompt,mode,model_profile:profile,allow_process:['agent','harness'].includes(mode)&&allowProcess,prefer_benchmarked:mode==='quick'&&profile==='auto'&&!region&&measured,harness_id:mode==='harness'?(harness||null):null,fallback_profile:mode==='quick'&&!region&&profile!=='auto'&&!profile.startsWith('pool:')?(fallback||null):null,screen_region:mode==='quick'?region:null,guide_region:mode==='quick'&&Boolean(region)&&guide,group_id:['delegate','commander'].includes(mode)?(group||null):null,target_knight:mode==='delegate'?(knight||null):null,desktop_window_title:mode==='agent'?(desktopWindow||null):null,desktop_expected_text:mode==='agent'&&desktopWindow?(desktopExpected||null):null});setSelected(data.id);setKey(crypto.randomUUID());setPrompt('');clearRegion();if(data.route==='agent'){await api.post(`/requests/${data.id}/background`,{max_seconds:backgroundSeconds});await refresh()}else{await refresh();await run(data.id)}}catch(e){setError(requestErrorMessage(e))}finally{setBusy(false)}}
+ const submit=async event=>{
+  event.preventDefault()
+  setBusy(true)
+  setError('')
+  try{
+   const {data}=await submitRetryable('/requests',{
+    session_scope:scope,
+    project_scope:project,
+    prompt,
+    mode,
+    model_profile:profile,
+    allow_process:['agent','harness'].includes(mode)&&allowProcess,
+    prefer_benchmarked:mode==='quick'&&profile==='auto'&&!region&&measured,
+    harness_id:mode==='harness'?(harness||null):null,
+    fallback_profile:mode==='quick'&&!region&&profile!=='auto'&&!profile.startsWith('pool:')?(fallback||null):null,
+    screen_region:mode==='quick'?region:null,
+    guide_region:mode==='quick'&&Boolean(region)&&guide,
+    group_id:['delegate','commander'].includes(mode)?(group||null):null,
+    target_knight:mode==='delegate'?(knight||null):null,
+    desktop_window_title:mode==='agent'?(desktopWindow||null):null,
+    desktop_expected_text:mode==='agent'&&desktopWindow?(desktopExpected||null):null
+   })
+   setSelected(data.id)
+   setPrompt('')
+   clearRegion()
+   if(data.route==='agent'){
+    await api.post(`/requests/${data.id}/background`,{max_seconds:backgroundSeconds})
+    await refresh()
+   }else{
+    await refresh()
+    await run(data.id)
+   }
+  }catch(e){
+   setError(requestErrorMessage(e))
+  }finally{
+   setBusy(false)
+  }
+ }
  return <section className="panel" style={{minWidth:0,overflowWrap:'anywhere'}}><h2>{compact?'Quick Kingdom':'One conversation for questions and work'}</h2>
  <p>{compact?'Ask, review, and send. Closing this window does not stop server-owned background work.':'Ask questions or request work here. Saved turns follow this conversation when you switch model connections. Agent work uses the current objective and bounded prior conversation references; tools still require existing grants.'}</p>
  <p className="muted">Project: {project} · conversation {scope.slice(0,12)}</p>
@@ -51,7 +90,7 @@ export default function UnifiedConversation({compact=false}){
  </section>
  {error&&<p role="alert">{error}</p>}
  <ConversationVoice key={scope+'|'+project} onTranscript={setPrompt} answer={current?.answer||''} disabled={busy}/>
- <RequestShortcuts key={project+'|'+shortcutRevision} project={project} onDraft={value=>{setMode('auto');clearRegion();setPrompt(value);setKey(crypto.randomUUID())}} disabled={busy}/>
+ <RequestShortcuts key={project+'|'+shortcutRevision} project={project} onDraft={value=>{setMode('auto');clearRegion();setPrompt(value)}} disabled={busy}/>
  <details><summary>Measure a model connection</summary><p>Send three synthetic prompts to one explicitly selected provider. This may consume its quota or incur provider charges. No conversation history is sent. Results measure only this small text suite.</p><select aria-label="Benchmark model" value={benchmarkProfile} disabled={busy} onChange={e=>setBenchmarkProfile(e.target.value)}><option value="">Select a configured model</option>{(models?.profiles||[]).filter(p=>!p.disabled).map(p=><option key={p.id} value={p.id}>{p.id}</option>)}</select><button type="button" disabled={busy||!benchmarkProfile} onClick={async()=>{setBusy(true);setBenchmarkResult(null);try{const {data}=await api.post('/requests/benchmarks',{profile:benchmarkProfile},{timeout:150000});setBenchmarkResult(data)}catch(e){setError(requestErrorMessage(e))}finally{setBusy(false)}}}>Run three synthetic tests</button>{benchmarkResult&&<p>{benchmarkResult.profile}: {benchmarkResult.passed}/{benchmarkResult.total} exact answers, mean {benchmarkResult.latency_ms} ms.</p>}</details>
  <ScreenRegion key={scope+'|'+project+'|'+captureRevision} disabled={busy} onRegion={value=>{setRegion(value);if(value){setMode('quick');setFallback('');setAllowProcess(false)}}}/>
  {region&&<><p role="status">Reviewed crop attached. Select an explicit vision model; only this crop and question are sent, and the crop is retained in the saved request.</p><label><input type="checkbox" checked={guide} disabled={busy} onChange={e=>setGuide(e.target.checked)}/>Ask for visual teaching marks on this snapshot</label></>}
