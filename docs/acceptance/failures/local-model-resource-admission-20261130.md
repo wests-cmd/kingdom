@@ -102,6 +102,10 @@ pass. No original B01–B46 benchmark is newly accepted by these source tests.
   behavior before restoring inference on this low-resource host.
 - [x] Extend the same gross guard to legacy loopback Ollama generation and
   streaming; remote Ollama is not measured using controller RAM.
+- [x] D-Man challenge: `psutil.AccessDenied` is a `psutil.Error`, not an `OSError`. Catch the
+  provider's documented error base explicitly for both memory and swap reads.
+  Regressions assert a fixed `model_resource_unavailable` result, zero provider
+  POSTs and no retained capacity slot for either denied measurement.
 - [ ] Add authenticated remote-host telemetry and explicitly classified local
   OpenAI-compatible legacy routing, or retire that legacy environment path.
 - [ ] Qualify per-model peak memory/context requirements and fleet-wide shared
