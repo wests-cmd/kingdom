@@ -25,7 +25,9 @@ permissions:
   contents: read
 
 concurrency:
-  group: native-release-${{ github.ref }}
+  # A ref-scoped group keeps only one pending slot; GitHub replaces older pending runs.
+  # Include run_id so every commit's native verification remains queued independently.
+  group: native-release-${{ github.ref }}-${{ github.run_id }}
   cancel-in-progress: false
 
 jobs:
