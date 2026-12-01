@@ -108,22 +108,22 @@ jobs:
           swift --version
       - run: npm ci && npm test && npm run build && npx cap sync ios
         working-directory: apps/mobile/native
-      - name: Resolve Swift packages once in an isolated cache
+      - name: Validate generated Capacitor Swift package
+        working-directory: apps/mobile/native
+        run: |
+          test -s ios/App/CapApp-SPM/Package.swift
+          (cd ios/App/CapApp-SPM && swift package dump-package >/dev/null)
+      - name: Build simulator app with one isolated SwiftPM resolution
         working-directory: apps/mobile/native
         run: |
           mkdir -p build/swiftpm-cache build/swiftpm-checkouts
-          xcodebuild -resolvePackageDependencies \
-            -project ios/App/App.xcodeproj -scheme App \
-            -packageCachePath build/swiftpm-cache \
-            -clonedSourcePackagesDirPath build/swiftpm-checkouts
-      - name: Build simulator app without a second package resolution
-        working-directory: apps/mobile/native
-        run: |
+          # SwiftPM 6.4 includes the binary-artifact cache race fix. Resolve once
+          # as part of this build; a separate resolve command returned an empty
+          # project graph and left the generated CapApp-SPM product unavailable.
           xcodebuild -project ios/App/App.xcodeproj -scheme App -configuration Release \
             -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' \
             -packageCachePath build/swiftpm-cache \
             -clonedSourcePackagesDirPath build/swiftpm-checkouts \
-            -disableAutomaticPackageResolution \
             -derivedDataPath build/ios-simulator CODE_SIGNING_ALLOWED=NO build
           mkdir -p platform-output/ios-simulator
           ditto -c -k --sequesterRsrc --keepParent build/ios-simulator/Build/Products/Release-iphonesimulator/App.app platform-output/ios-simulator/kingdom-ios-simulator.zip
