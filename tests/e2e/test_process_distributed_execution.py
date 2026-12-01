@@ -414,8 +414,9 @@ def test_verified_mission_dependency_across_two_worker_processes(commander_proce
                 remote='timeout 90s env '+shlex.quote('PYTHONPATH='+config['source'])+' '+shlex.join(remote_args)
                 worker_command=['ssh','-i',config['identity_file'],'-o','BatchMode=yes','-o','ConnectTimeout=10',
                     '-o','ExitOnForwardFailure=yes','-R','127.0.0.1:18190:127.0.0.1:8090',config['target'],remote]
-            proc=subprocess.Popen(worker_command,
-                stdout=subprocess.DEVNULL,stderr=subprocess.PIPE)
+            # Persist diagnostics to files; an unread anonymous stderr pipe can
+            # fill on Windows and stop the worker before its next heartbeat.
+            proc=_logged_process(worker_command, _DIAGNOSTICS[0], f'mission-worker-{index}')
             workers.append(proc)
             deadline=time.time()+15
             while True:
@@ -434,7 +435,9 @@ def test_verified_mission_dependency_across_two_worker_processes(commander_proce
             time.sleep(.2)
         request=urllib.request.Request(f'{COMMANDER_URL}/runtime/policy',data=json.dumps({'level':5}).encode(),method='PUT',
             headers={'Authorization':'Bearer '+OWNER_CODE,'Content-Type':'application/json'})
-        with urllib.request.urlopen(request,timeout=5) as response:assert response.status==200
+        # Route through the timeout hook so a policy-path stall captures the
+        # Commander and worker stacks instead of reporting only a socket timeout.
+        with _open_http(request, timeout=5) as response:assert response.status==200
         plan={'title':'Verified two-computer dependency','objective':'Analyze supplied text, then analyze the verified first result on a second worker.',
               'deliverables':['Two independently verified results on different workers'], 'steps':[
             {'id':'first','title':'First computer analysis','kind':'text_check','computer_id':'mission-worker-1',
