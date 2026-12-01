@@ -59,7 +59,8 @@ def test_legacy_ollama_ignores_proxies_and_refuses_redirects(monkeypatch, tmp_pa
     'http://192.0.2.2:11434', 'http://model.example', 'ftp://model.example',
     'https://user:pass@model.example', 'https://@model.example',
     'https://model.example?token=fictional', 'https://model.example#fragment',
-    'https://model.example:65536', 'https://model.example\\\\bad',
+    'https://model.example:65536', 'https://model.example:0', 'https://model.example:',
+    'http://127.0.0.1:', 'https://model.example\\\\bad',
 ])
 def test_legacy_endpoints_reject_before_network(endpoint, monkeypatch):
     from backend.models.service import ModelService
