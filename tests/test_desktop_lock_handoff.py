@@ -18,6 +18,11 @@ def test_native_matrix_downloads_the_exact_audited_lock_before_npm_ci():
     native = job_block(workflow, "native-build")
     assert "name: kingdom-desktop-lock-refresh" in refresh
     assert "desktop/package-lock.json" in refresh
+    upload = refresh[refresh.index("actions/upload-artifact@v4"):]
+    assert "path: desktop/package-lock.json" in upload
+    assert "desktop-audit.json" not in upload
+    assert "desktop-lock-refresh.txt" not in upload
+    assert "desktop-dependency-tree.txt" not in upload
     assert "name: kingdom-desktop-lock-refresh" in identity
     download = native.index("actions/download-artifact@v4")
     assert "name: kingdom-desktop-lock-refresh" in native[download:download + 300]
