@@ -2,6 +2,7 @@ import time
 import secrets
 import json
 import base64
+import threading
 from typing import Dict, Any, Optional
 from backend.cluster.identity import KingdomIdentity, compute_fingerprint
 from backend.cluster.node_registry import node_registry, NodeState
@@ -23,6 +24,7 @@ class PairingManager:
         self.kingdom_identity = kingdom_identity or KingdomIdentity.get_or_create()
         self.node_registry = registry or node_registry
         self._invitations: Dict[str, Dict[str, Any]] = {}
+        self._invitation_lock = threading.Lock()
 
     def create_invitation(self, ttl_seconds: int = 600) -> Dict[str, Any]:
         code = secrets.token_hex(4).upper()
@@ -41,7 +43,8 @@ class PairingManager:
             "used": False
         }
         invitation['invitation_signature'] = self.kingdom_identity.sign_message(invitation_message(invitation)).hex()
-        self._invitations[formatted_code] = invitation
+        with self._invitation_lock:
+            self._invitations[formatted_code] = invitation
 
         # QR Code payload JSON
         qr_data = json.dumps({
@@ -61,14 +64,20 @@ class PairingManager:
         return invitation
 
     def verify_invitation(self, code: str) -> Optional[Dict[str, Any]]:
-        inv = self._invitations.get(code)
-        if not inv:
-            return None
-        if inv["used"]:
-            return None
-        if time.time() > inv["expires_at"]:
-            return None
-        return inv
+        with self._invitation_lock:
+            inv = self._invitations.get(code)
+            if not inv or inv["used"] or time.time() >= inv["expires_at"]:
+                return None
+            return dict(inv)
+
+    def _consume_invitation(self, code: str) -> bool:
+        """Consume one invitation exactly once across concurrent request threads."""
+        with self._invitation_lock:
+            inv = self._invitations.get(code)
+            if not inv or inv["used"] or time.time() >= inv["expires_at"]:
+                return False
+            inv["used"] = True
+            return True
 
     def process_pairing_request(self, request_payload: Dict[str, Any]) -> Dict[str, Any]:
         """
@@ -126,12 +135,20 @@ class PairingManager:
         if not KingdomIdentity.verify_signature(pub_hex, msg, sig_bytes):
             return {"success": False, "error": "Invalid request signature verification."}
 
-        # Identity Substitution Protection: Check if node_id exists with different fingerprint
+        # A revoked or quarantined key is terminal. Re-enrollment requires a
+        # genuinely new node identity; a fresh invitation cannot revive this key.
         existing_node = self.node_registry.get_node(node_id)
-        if existing_node and existing_node.fingerprint:
-            if existing_node.fingerprint != computed_fp:
+        if existing_node:
+            state = existing_node.node_state
+            if state in {NodeState.REVOKED.value, NodeState.QUARANTINED.value}:
+                return {"success": False, "error": "This node identity is revoked or quarantined and cannot be re-enrolled."}
+
+            if existing_node.fingerprint and existing_node.fingerprint != computed_fp:
                 # Security Alert: Identity key substitution detected!
-                self.node_registry.update_node_state(node_id, NodeState.QUARANTINED, reason="Identity substitution attempt detected")
+                self.node_registry.update_node_state(
+                    node_id, NodeState.QUARANTINED,
+                    reason="Identity substitution attempt detected"
+                )
                 event_bus.publish("security.identity_substitution_detected", {
                     "node_id": node_id,
                     "previous_fingerprint": existing_node.fingerprint,
@@ -143,23 +160,33 @@ class PairingManager:
                     "security_alert": True
                 }
 
+            if state in {
+                NodeState.APPROVED.value, NodeState.CONNECTED.value,
+                NodeState.DISCONNECTED.value, NodeState.RECONNECTING.value,
+                NodeState.PENDING_APPROVAL.value,
+            }:
+                return {"success": False, "error": "This node identity is already enrolled or awaiting approval; its grants and state were not changed."}
 
-        # Mark invitation as used
-        inv["used"] = True
+        if not self._consume_invitation(code):
+            return {"success": False, "error": "Invalid, expired, or already used pairing code."}
 
-        # Register or update node state to PENDING_APPROVAL
-        self.node_registry.register_discovered_node({
-            "id": node_id,
-            "role": "knight",
-            "node_state": NodeState.PENDING_APPROVAL.value,
-            "capabilities": request_payload.get("requested_capabilities", []),
-            "granted_capabilities": [], # Default deny until approved
-            "public_identity": knight_pub,
-            "fingerprint": computed_fp,
-            "kingdom_id": self.kingdom_identity.node_id,
-            "is_local": request_payload.get("is_local", False),
-            "connection_metadata": ({'kingdom_endpoint': mesh_endpoint} if mesh_endpoint else request_payload.get("connection_metadata", {}))
-        })
+        # A fresh signed invitation may retry a rejected, non-revoked identity.
+        # The repository serializes this transition against concurrent approval/revocation.
+        try:
+            self.node_registry.register_discovered_node({
+                "id": node_id,
+                "role": "knight",
+                "node_state": NodeState.PENDING_APPROVAL.value,
+                "capabilities": request_payload.get("requested_capabilities", []),
+                "granted_capabilities": [],
+                "public_identity": knight_pub,
+                "fingerprint": computed_fp,
+                "kingdom_id": self.kingdom_identity.node_id,
+                "is_local": request_payload.get("is_local", False),
+                "connection_metadata": ({'kingdom_endpoint': mesh_endpoint} if mesh_endpoint else request_payload.get("connection_metadata", {}))
+            })
+        except ValueError as error:
+            return {"success": False, "error": str(error)}
 
         event_bus.publish("cluster.pairing_requested", {
             "node_id": node_id,
