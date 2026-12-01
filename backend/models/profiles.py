@@ -29,14 +29,17 @@ def validate_model_endpoint(endpoint):
 
 
 def model_tls_context(config):
-    """Use explicit public roots plus the owner's CA; ignore ambient OpenSSL CA paths."""
+    """Build an explicit TLS client context without ambient CA or key-log environment."""
     certificate = config.get('ca_certificate', '')
-    if not certificate:
-        # HTTPX creates its certifi-backed default context when verify=True.
-        # trust_env=False at every caller prevents SSL_CERT_FILE/SSL_CERT_DIR
-        # from becoming an unreviewed trust-root override.
-        return True
-    return ssl.create_default_context(cafile=certifi.where(), cadata=certificate)
+    if not isinstance(certificate, str) or len(certificate) > 32000:
+        raise ValueError('Invalid model server CA certificate')
+    context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+    context.check_hostname = True
+    context.verify_mode = ssl.CERT_REQUIRED
+    context.minimum_version = ssl.TLSVersion.TLSv1_2
+    context.keylog_filename = None
+    context.load_verify_locations(cafile=certifi.where(), cadata=certificate or None)
+    return context
 
 
 def normalize_model_endpoint(endpoint):
