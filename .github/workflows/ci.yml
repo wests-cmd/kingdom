@@ -103,8 +103,8 @@ jobs:
           fix_status=$?
           set -e
           npm audit --audit-level=moderate
-          printf 'npm_audit_fix_exit=%s\n' "$fix_status" > desktop-lock-refresh.txt
-          sha256sum package-lock.json >> desktop-lock-refresh.txt
+          printf 'npm_audit_fix_exit=%s\n' "$fix_status"
+          sha256sum package-lock.json
       - name: Package Desktop Artifacts (AppImage & DEB)
         run: |
           cd desktop
