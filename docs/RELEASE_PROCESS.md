@@ -1,22 +1,21 @@
-# Preparing native stable and preview releases
+# Preparing native development, preview and stable releases
 
 ## Current preparation checkpoint
 
 Published stable: [v1.2.11](https://github.com/wests-cmd/kingdom/releases/tag/v1.2.11). The v1.3.0 candidate is on [PR #200](https://github.com/wests-cmd/kingdom/pull/200). Native CI artifacts are opt-in test downloads, not stable releases.
 
-## Three distinct delivery channels
+## Three distinct channels
 
-1. **Development:** the working branch and pull request are source under review, not a downloadable or supported installer channel.
-2. **Opt-in preview:** v1.3.0 downloads exist only after the exact current PR #200 source has a completed successful native workflow and its platform manifests and hashes have been checked. Until then, README must explicitly say that no downloads are available and must not retain links to older-source artifacts. When available, pin the source SHA, native workflow run, platform, signing limits, hashes and expiry. These are temporary CI artifacts, not a GitHub Release, durable prerelease package or stable-updater target; never overwrite stable assets.
-3. **Stable:** only the latest published, verified GitHub Release is the supported update source. The current stable baseline remains v1.2.11.
+1. **Development:** source checkouts and local builds. The API reports release_channel=development; the stable in-app updater is disabled.
+2. **Preview:** opt-in, temporary native CI artifacts tied to an exact source SHA and workflow run. The packaged API and build manifest report release_channel=preview; the stable in-app updater is disabled. Label the branch, version, SHA, platform, signing limits and expiry. Use a disposable environment or independent backed-up data. Never replace stable assets with a preview.
+3. **Stable:** the latest published release only; pin download links and checksums to its exact verified asset inventory. Only a packaged build whose manifest reports release_channel=stable may use the existing stable updater.
 
-The current preview installers report `1.3.0`. The updater in `backend/system/updater.py` reads only `/releases/latest` and offers an update only when the published stable version is strictly greater than the installed version. Therefore, if the eventual stable release is also `1.3.0`, a `1.3.0` preview installation will not be upgraded in place to that same-version stable release. Keep preview and stable in separate installations and data directories. Back up compatible data and reinstall the stable installer when promotion occurs. A future durable preview channel needs its own explicit channel identity, version/asset validation, opt-in updater path and isolated app-data root; none is published today.
-
-4. Compare against the current stable baseline: reproduce the target improvement, confirm regressions and resource use, verify local startup without a mandatory passcode, and check full integrated task/approval/receipt and recovery paths. Record real model and installed security gates separately. A CI success alone is not promotion evidence.
+4. Compare against the current stable baseline: reproduce the target improvement, confirm regressions and resource use, verify local startup without a mandatory passcode, check full integrated task/approval/receipt and recovery paths. Record real model and installed security gates separately. A CI success alone is not promotion evidence.
 5. Promote only when all required gates and independent trust-policy review pass. Prepare a new exact stable version and reviewed notes, merge through normal checks, run the existing exact-main native publication pipeline. Do not move existing tags or delete the rollback release.
 6. After publication verify actual release assets and checksums, reconcile the default README, docs/status and updater-facing metadata. Test installation, health and rollback before advertising new capabilities. Continue the next preview from the newly proven stable baseline.
 
-A preview CI artifact is not a permanent signed prerelease package and must not be advertised as one. The existing stable updater intentionally ignores prereleases. Keep the live-model and physical acceptance gates intact.
+Only a push to main can enter stable publication; workflow_dispatch is a preview verification run, and tag builds are verified without publishing. The native build writes one immutable kingdom-release.json identity into both the frozen backend and Electron resources. PR and manual preview runs also download all three platform artifacts into one verification job, require matching version/source/channel manifests, and verify the aggregate byte inventory before preview links are refreshed. /api/system/version and /api/system/compatibility read the same channel and full 40-hex build revision from the immutable manifest. Electron reads the bundled manifest before enabling updates and fails closed for unknown or missing v1.3+ channel metadata. Legacy published versions below v1.3.0 remain stable for compatibility; v1.3.0+ must carry an explicit channel. Preview and development builds never query or install from the stable updater.
+A preview CI artifact is not a permanent signed prerelease package and must not be advertised as one. Keep the live-model and physical acceptance gates intact.
 
 The canonical version is the literal `STATE['version']` in backend/state.py.
 Native CI resolves it once, validates the four package versions and three lockfile
@@ -77,13 +76,11 @@ The documentation workflow runs `python scripts/check_download_inventory.py --of
 on pull requests to validate that the README keeps stable and preview channels
 separate, pins a stable asset inventory, names all three supported x86_64 preview
 artifacts, and discloses that those artifacts are temporary and not updater-visible.
-On main and PR #200, the same workflow uses read-only GitHub metadata to compare pinned stable
-URLs with the actual latest published release. If preview links are present, it checks that
-PR #200's recorded source is an ancestor of the current head with only approved pointer-only
-changes, that the native run built that exact source, and that each platform artifact still
-exists and has not expired. If no preview links are present, it requires an explicit no-download
-state and still verifies the exact source/run identity. A stale preview link or an out-of-date
-stable asset list fails the documentation check.
+On main, the same workflow uses read-only GitHub metadata to compare pinned stable
+URLs with the actual latest published release, then checks that PR #200's recorded
+head matches the successful native workflow run and that each platform artifact
+still exists and has not expired. A stale preview link or an out-of-date stable
+asset list fails the documentation check.
 
 This metadata check does not download installers or certify their bytes. The
 native release workflow remains responsible for archive manifests, per-file
