@@ -185,6 +185,7 @@ class MailboxTests(unittest.TestCase):
             self.assertEqual(lab.calls.count(('POST','/tasks')),1)
             j.db.close()
 
+    @unittest.skipUnless(os.name == 'posix', 'private mailbox journal requires POSIX file ownership and locking')
     @patch.object(m.socket,'gethostname',return_value='dt1')
     @patch.object(m,'verify_checkout')
     def test_fifo_waits_without_consuming_then_resumes_after_restart(self,check,host):
@@ -214,6 +215,7 @@ class MailboxTests(unittest.TestCase):
             self.assertEqual(lab.calls.count(('POST','/tasks')),2)
             j.db.close()
 
+    @unittest.skipUnless(os.name == 'posix', 'private mailbox journal requires POSIX file ownership and locking')
     @patch.object(m.socket,'gethostname',return_value='dt1')
     @patch.object(m,'verify_checkout')
     def test_cancelled_waiting_issue_never_dispatches(self,check,host):
