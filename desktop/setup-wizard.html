@@ -290,15 +290,23 @@
         <span class="hw-value" id="hw-cpu">Detecting...</span>
       </div>
       <div class="hw-item">
-        <span class="hw-label">Memory</span>
+        <span class="hw-label">Installed memory</span>
         <span class="hw-value" id="hw-mem">Detecting...</span>
       </div>
       <div class="hw-item">
-        <span class="hw-label">GPU</span>
+        <span class="hw-label">Observed memory headroom (snapshot)</span>
+        <span class="hw-value" id="hw-available">Detecting...</span>
+      </div>
+      <div class="hw-item">
+        <span class="hw-label">Local inference trial advice (not a fit test)</span>
+        <span class="hw-value" id="hw-inference">Detecting...</span>
+      </div>
+      <div class="hw-item">
+        <span class="hw-label">GPU hint (unverified)</span>
         <span class="hw-value" id="hw-gpu">Detecting...</span>
       </div>
       <div class="hw-item">
-        <span class="hw-label">Display</span>
+        <span class="hw-label">Display session</span>
         <span class="hw-value" id="hw-display">Detecting...</span>
       </div>
       <div class="hw-item">
@@ -426,20 +434,39 @@
           ]);
 
           if (report) {
-            document.getElementById('hw-os').innerText = `${report.platform} (${report.arch})`;
-            document.getElementById('hw-cpu').innerText = `${report.cpu_cores} Cores`;
-            document.getElementById('hw-mem').innerText = `${report.memory_total_gb} GB`;
-            document.getElementById('hw-gpu').innerText = report.gpu && report.gpu.present ? report.gpu.name : 'None / Integrated';
-            document.getElementById('hw-display').innerText = report.has_display ? 'Available' : 'Headless (No Display)';
+            document.getElementById('hw-os').innerText = `${report.platform || 'Unknown'} (${report.arch || 'Unknown'})`;
+            document.getElementById('hw-cpu').innerText = Number.isInteger(report.cpu_cores) ? `${report.cpu_cores} Cores` : 'Unknown';
+            document.getElementById('hw-mem').innerText = Number.isFinite(report.memory_total_gb) ? `${report.memory_total_gb} GB installed` : 'Unknown';
+            const available = report.memory_available_mib;
+            const source = report.memory_observation_source === 'linux_memavailable' ? 'Linux MemAvailable'
+              : report.memory_observation_source === 'os_free_memory' ? 'OS free-memory observation' : 'source unknown';
+            const observed = Date.parse(report.memory_observed_at || '');
+            const observedLabel = Number.isFinite(observed) ? `snapshot ${new Date(observed).toLocaleTimeString()}` : 'snapshot time unknown';
+            document.getElementById('hw-available').innerText = Number.isFinite(available)
+              ? `${available} MiB (${source}; ${observedLabel})` : `Unknown (${source}; ${observedLabel})`;
+            const advice = report.inference_advice;
+            document.getElementById('hw-inference').innerText = advice && advice.context_tokens !== null && advice.threads !== null
+              ? `Benchmark first: ${advice.threads} CPU thread(s), ${advice.context_tokens} context tokens, 1 request. Model fit not verified.`
+              : advice && advice.state === 'low_memory'
+                ? 'Low observed headroom; no local trial settings suggested. Model fit is not verified.'
+                : 'CPU or memory telemetry unknown; no local trial settings suggested. Model fit is not verified.';
+            const gpu = report.gpu || {};
+            document.getElementById('hw-gpu').innerText = gpu.hint
+              ? `${gpu.hint} (environment hint; not verified)` : 'Not measured';
+            document.getElementById('hw-display').innerText = report.has_display === true
+              ? (report.display_observation_source === 'desktop_window_context' ? 'Desktop window active' : 'Display session environment detected (not verified)')
+              : report.has_display === false ? 'No display session detected' : 'Unknown';
 
-            suggestedKey = report.suggested_profile || 'developer';
+            const validProfiles = ['developer', 'research', 'full_swarm', 'server_headless', 'custom'];
+            suggestedKey = validProfiles.includes(report.suggested_profile) ? report.suggested_profile : 'custom';
             const presetNames = {
               developer: 'Developer',
               research: 'Research & Analysis',
               full_swarm: 'Full Swarm',
-              server_headless: 'Server / Headless'
+              server_headless: 'Server / Headless',
+              custom: 'Manual selection — hardware evidence incomplete'
             };
-            document.getElementById('hw-suggested').innerText = presetNames[suggestedKey] || suggestedKey;
+            document.getElementById('hw-suggested').innerText = presetNames[suggestedKey];
 
             // Highlight suggested card
             const suggestedCard = document.querySelector(`.profile-card[data-key="${suggestedKey}"]`);
