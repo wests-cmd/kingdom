@@ -90,6 +90,54 @@ def test_deliberation_checkpoint_stays_proposal_and_does_not_approve(runtime, pr
     assert engine.missions.list() == [] and engine.tasks.list() == []
 
 
+
+@pytest.mark.asyncio
+async def test_planner_rejects_cloud_consent_revoked_after_selection_before_provider_call(profiles, monkeypatch):
+    from contextlib import asynccontextmanager
+    from backend.models.capacity import capacity
+    from backend.models.service import ModelService
+
+    selected = next(profile for profile in profiles if profile['id'] == 'cloud_a')
+    selected['updated_at'] = 1.0
+    provider_calls = []
+
+    async def available(_profile):
+        return {'available': True, 'retryable': False}
+
+    monkeypatch.setattr('backend.models.selection.availability', available)
+
+    @asynccontextmanager
+    async def immediate_capacity(candidates, server_profiles=None):
+        yield candidates[0]
+
+    monkeypatch.setattr(capacity, 'acquire', immediate_capacity)
+
+    original_plan_chat = ModelService.plan_chat
+
+    async def revoke_consent_before_chat(self, prompt, profile='auto', hosting=None, profile_revision=None):
+        assert profile == 'cloud_a'
+        assert hosting == 'cloud'
+        assert profile_revision == 1.0
+        selected['hosting'] = 'auto'
+        selected['updated_at'] = 2.0
+        return await original_plan_chat(
+            self, prompt, profile=profile, hosting=hosting, profile_revision=profile_revision
+        )
+
+    monkeypatch.setattr(ModelService, 'plan_chat', revoke_consent_before_chat)
+
+    async def forbidden_provider(*_args, **_kwargs):
+        provider_calls.append(True)
+        raise AssertionError('A revoked cloud profile must not receive the planning prompt')
+
+    monkeypatch.setattr('backend.models.service.httpx.AsyncClient', forbidden_provider)
+    with pytest.raises(ValueError, match='approved model connection changed'):
+        await __import__('backend.models.planner_routing', fromlist=['routed_stage']).routed_stage(
+            ModelService(), 'private planning prompt', 'cloud', 'plan_a', AsyncMock()
+        )
+    assert provider_calls == []
+
+
 def test_unknown_remote_host_is_not_silently_local():
     assert hosting({'provider': 'openai_compatible', 'endpoint': 'http://127.0.0.1:1234'}) == 'cloud'
     assert hosting({'provider': 'ollama', 'endpoint': 'https://worker.example'}) == 'cloud'
