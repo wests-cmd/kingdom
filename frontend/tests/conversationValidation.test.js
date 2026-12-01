@@ -11,7 +11,7 @@ import {createServer} from 'vite'
 // Hook state and unrelated polling children are fixtures; no installed browser,
 // production service, model inference or external request is involved.
 const context='__kingdomConversationValidationFixture'
-const prefix='\\0conversation-validation:'
+const prefix='\0conversation-validation:'
 const originalStorage=globalThis.localStorage
 globalThis.localStorage={getItem:()=>null,setItem:()=>{}}
 let values=[],cursor=0,detail,received
@@ -30,8 +30,8 @@ const childImports=new Set(['./ConversationVoice','./AgentActivity','./RequestSh
 const server=await createServer({root:fileURLToPath(new URL('..',import.meta.url)),plugins:[{
  name:'conversation-validation-fixtures',enforce:'pre',
  transform(code,id){
-  if(!id.replaceAll('\\\\','/').endsWith('/src/components/UnifiedConversation.jsx'))return
-  return code.replace(/from\\s+(['"])([^'"]+)\\1/g,(match,_quote,source)=>{
+  if(!id.replaceAll('\\','/').endsWith('/src/components/UnifiedConversation.jsx'))return
+  return code.replace(/from\s+(['"])([^'"]+)\1/g,(match,_quote,source)=>{
    const target=source==='react'?'react':source==='../api'?'api':source==='../hooks/useLiveData'?'data':source==='../hooks/useRetryableSubmission'?'retryable':childImports.has(source)?'empty':null
    return target?`from 'virtual:conversation-validation-${target}'`:match
   })
@@ -41,10 +41,6 @@ const server=await createServer({root:fileURLToPath(new URL('..',import.meta.url
   if(id===prefix+'react')return `export default globalThis.${context}.React; export const useState=(initial)=>globalThis.${context}.useState(initial); export const useEffect=()=>{};`
   if(id===prefix+'api')return `export default globalThis.${context}.api;`
   if(id===prefix+'data')return `export default (url)=>globalThis.${context}.data(url);`
-  // This suite calls the component function directly with fixture hooks. The
-  // retry hook has its own tests; isolate it here instead of invoking React useRef
-  // without a renderer/dispatcher.
-  if(id===prefix+'retryable')return `export default ()=> (path,body)=>globalThis.${context}.api.post(path,body);`
   // This suite calls the component function directly with fixture hooks. The
   // retry hook has its own tests; isolate it here instead of invoking React useRef
   // without a renderer/dispatcher.
@@ -74,13 +70,13 @@ async function submitWith(responseDetail){
 }
 test('conversation renders HTTP validation details as text without exposing rejected input',async()=>{
  const markup=await submitWith([{type:'string_too_long',loc:['body','project_scope'],msg:'String should have at most 200 characters',input:'private-input-never-display',ctx:{max_length:200}}])
- assert.match(markup,/<p role="alert">String should have at most 200 characters<\\/p>/)
+ assert.match(markup,/<p role="alert">String should have at most 200 characters<\/p>/)
  assert.doesNotMatch(markup,/private-input-never-display|string_too_long/)
- assert.match(markup,/What time is it\\?/)
+ assert.match(markup,/What time is it\?/)
 })
 test('conversation preserves ordinary string errors and escapes their text',async()=>{
  const markup=await submitWith('Workspace <unavailable>')
- assert.match(markup,/<p role="alert">Workspace &lt;unavailable&gt;<\\/p>/)
+ assert.match(markup,/<p role="alert">Workspace &lt;unavailable&gt;<\/p>/)
 })
 test('malformed error detail does not crash the conversation or expose its body',async()=>{
  const markup=await submitWith({input:'private-input-never-display',unrecognized:'structure'})
