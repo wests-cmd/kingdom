@@ -20,12 +20,16 @@ def require_local_headroom(profile):
     from backend.runtime.agent_activity import AgentRejection
     try:
         import psutil
+    except (ImportError, OSError, RuntimeError):
+        raise AgentRejection('model_resource_unavailable') from None
+    try:
         memory, swap = psutil.virtual_memory(), psutil.swap_memory()
         total, available, swap_total, swap_used = memory.total, memory.available, swap.total, swap.used
         if (any(type(value) is not int for value in (total, available, swap_total, swap_used))
                 or total <= 0 or not 0 <= available <= total or not 0 <= swap_used <= swap_total):
             raise ValueError('Invalid resource measurement')
-    except (ImportError, OSError, RuntimeError, AttributeError, TypeError, ValueError):
+    except (psutil.Error, OSError, RuntimeError, AttributeError, TypeError, ValueError):
+        # psutil.AccessDenied is psutil.Error, not OSError; it must fail closed.
         raise AgentRejection('model_resource_unavailable') from None
     if (available < 2**30 or available * 5 < total
             or (swap_total and swap_used * 10 >= swap_total * 9 and available * 4 < total)):
