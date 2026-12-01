@@ -1,4 +1,4 @@
-/** Persist only opaque intent hashes and idempotency keys for direct task retries.
+/** Persist only opaque intent hashes and idempotency keys for owner-scoped task, harness and conversation submissions.
  * The prompt, attachments and metadata never enter browser storage.
  */
 export const RETRY_STORAGE_KEY = 'kingdom:pending-direct-submissions:v1'
@@ -19,7 +19,7 @@ function canonicalJson(value) {
 
 export async function hashSubmissionIntent(value, cryptoProvider = globalThis.crypto) {
   if (!cryptoProvider?.subtle?.digest || typeof TextEncoder === 'undefined') {
-    throw new Error('Secure retry identity is unavailable. No task was sent; reload Tasks before retrying.')
+    throw new Error('Secure retry identity is unavailable. No operation was sent; inspect saved work before retrying.')
   }
   const digest = await cryptoProvider.subtle.digest('SHA-256', new TextEncoder().encode(value))
   return Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('')
@@ -30,22 +30,22 @@ function readPending(storage) {
   try {
     raw = storage.getItem(RETRY_STORAGE_KEY)
   } catch {
-    throw new Error('Retry identity storage is unavailable. No task was sent; inspect Tasks before retrying.')
+    throw new Error('Retry identity storage is unavailable. No operation was sent; inspect existing work before retrying.')
   }
   if (!raw) return {}
   let pending
   try {
     pending = JSON.parse(raw)
   } catch {
-    throw new Error('Saved retry identities are unreadable. Inspect Tasks before submitting again.')
+    throw new Error('Saved retry identities are unreadable. Inspect existing work before submitting again.')
   }
   if (!pending || typeof pending !== 'object' || Array.isArray(pending)) {
-    throw new Error('Saved retry identities are invalid. Inspect Tasks before submitting again.')
+    throw new Error('Saved retry identities are invalid. Inspect existing work before submitting again.')
   }
   for (const [fingerprint, entry] of Object.entries(pending)) {
     if (!INTENT_HASH.test(fingerprint) || !entry || typeof entry !== 'object' || Array.isArray(entry) ||
         !ADMISSION_KEY.test(entry.key) || !Number.isSafeInteger(entry.createdAt) || entry.createdAt <= 0) {
-      throw new Error('Saved retry identities are invalid. Inspect Tasks before submitting again.')
+      throw new Error('Saved retry identities are invalid. Inspect existing work before submitting again.')
     }
   }
   return pending
@@ -56,7 +56,7 @@ function writePending(storage, pending) {
     if (Object.keys(pending).length) storage.setItem(RETRY_STORAGE_KEY, JSON.stringify(pending))
     else storage.removeItem(RETRY_STORAGE_KEY)
   } catch {
-    throw new Error('Could not persist the retry identity. No task was sent; inspect Tasks before retrying.')
+    throw new Error('Could not persist the retry identity. No operation was sent; inspect existing work before retrying.')
   }
 }
 
@@ -81,7 +81,7 @@ export function createRetryableSubmission({
   return async (path, body) => {
     if (!storage || typeof storage.getItem !== 'function' ||
         typeof storage.setItem !== 'function' || typeof storage.removeItem !== 'function') {
-      throw new Error('This browser cannot persist retry identity. No task was sent; inspect Tasks before retrying.')
+      throw new Error('This browser cannot persist retry identity. No operation was sent; inspect existing work before retrying.')
     }
     if (typeof path !== 'string' || !path.startsWith('/') ||
         !body || typeof body !== 'object' || Array.isArray(body)) {
@@ -104,12 +104,12 @@ export function createRetryableSubmission({
       submissionBody = snapshot[1]
       serialized = canonicalJson(snapshot)
     } catch {
-      throw new Error('Task submission could not be fingerprinted safely. No task was sent.')
+      throw new Error('Submission could not be fingerprinted safely. No operation was sent.')
     }
 
     const fingerprint = await hash(serialized)
     if (typeof fingerprint !== 'string' || !INTENT_HASH.test(fingerprint)) {
-      throw new Error('Task retry identity could not be created safely. No task was sent.')
+      throw new Error('Retry identity could not be created safely. No operation was sent.')
     }
 
     const inFlight = inFlightFor(storage)
@@ -121,13 +121,13 @@ export function createRetryableSubmission({
       let submission = pending[fingerprint]
       if (!submission) {
         if (Object.keys(pending).length >= MAX_PENDING_SUBMISSIONS) {
-          throw new Error('Too many unresolved submissions. Inspect existing tasks before starting another.')
+          throw new Error('Too many unresolved submissions. Inspect existing work before starting another.')
         }
         const key = randomUUID()
         const createdAt = now()
         if (typeof key !== 'string' || !ADMISSION_KEY.test(key) ||
             !Number.isSafeInteger(createdAt) || createdAt <= 0) {
-          throw new Error('A valid direct task retry identity could not be created. No task was sent.')
+          throw new Error('A valid retry identity could not be created. No operation was sent.')
         }
         submission = { key, createdAt }
         pending[fingerprint] = submission
@@ -139,7 +139,7 @@ export function createRetryableSubmission({
       const response = await post(submissionPath, { ...submissionBody, idempotency_key: submission.key })
       const receiptId = response?.data?.id
       if (typeof receiptId !== 'string' || !receiptId.trim()) {
-        throw new Error('Task service returned no durable receipt. Retry identity retained; inspect Tasks before retrying.')
+        throw new Error('Service returned no durable receipt. Retry identity retained; inspect existing work before retrying.')
       }
 
       // Another different intent may have been persisted while this request
