@@ -16,8 +16,8 @@ from test_project_test_missions import runtime, plan
 def profiles(monkeypatch):
     configured = [
         {'id': 'local', 'provider': 'ollama', 'model': 'small', 'endpoint': 'http://127.0.0.1:11434', 'context_characters': 100000},
-        {'id': 'cloud_a', 'provider': 'openai_compatible', 'model': 'chat', 'endpoint': 'https://a.example', 'context_characters': 100000},
-        {'id': 'cloud_b', 'provider': 'openai_compatible', 'model': 'chat', 'endpoint': 'https://b.example', 'context_characters': 100000},
+        {'id': 'cloud_a', 'provider': 'openai_compatible', 'model': 'chat', 'endpoint': 'https://a.example', 'context_characters': 100000, 'hosting': 'cloud'},
+        {'id': 'cloud_b', 'provider': 'openai_compatible', 'model': 'chat', 'endpoint': 'https://b.example', 'context_characters': 100000, 'hosting': 'cloud'},
     ]
     monkeypatch.setattr(ModelProfiles, 'list', lambda self: configured)
     monkeypatch.setattr(ModelProfiles, 'get', lambda self, ident, **kwargs:
