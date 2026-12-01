@@ -794,16 +794,26 @@ async def model_health():
 
 @router.post("/models/generate")
 async def generate(request: ModelRequest):
+    from backend.runtime.agent_activity import AgentRejection
     try:
         return await engine.models.generate(request.prompt, request.model, request.provider)
+    except AgentRejection as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
     except RuntimeError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
 
 @router.post("/models/stream")
 async def stream(request: ModelRequest):
+    from backend.runtime.agent_activity import AgentRejection
     provider = request.provider or engine.models.default_provider
     if provider != "ollama":
         raise HTTPException(status_code=503, detail="Streaming currently requires the Ollama provider")
+    # Preflight before StreamingResponse sends headers; later stream errors cannot
+    # be converted into a structured HTTP rejection.
+    try:
+        engine.models.require_legacy_local_ollama_headroom()
+    except AgentRejection as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
 
     async def events():
         async for token in engine.models.stream(request.prompt, request.model, provider):

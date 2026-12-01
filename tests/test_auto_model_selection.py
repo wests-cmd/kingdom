@@ -36,6 +36,8 @@ def profiles(tmp_path, monkeypatch):
     db = Database(tmp_path/'test.db')
     monkeypatch.setattr('backend.storage.db.db', db)
     monkeypatch.setattr('backend.models.capacity.capacity', ModelCapacity())
+    # These tests exercise selection/HTTP contracts, not host memory admission.
+    monkeypatch.setattr('backend.models.capacity.require_local_headroom', lambda profile: None)
     return ModelProfiles(db)
 
 
