@@ -84,7 +84,6 @@ def test_sdk_uses_explicit_tls_context_over_real_loopback_https_without_key_logg
 ):
     ca_path, cert_path, key_path = _write_loopback_ca(tmp_path)
     keylog_path = tmp_path / "ambient-session-keys.log"
-    monkeypatch.setenv("SSLKEYLOGFILE", str(keylog_path))
     monkeypatch.setenv("SSL_CERT_FILE", str(tmp_path / "missing-ambient-ca.pem"))
     monkeypatch.setenv("SSL_CERT_DIR", str(tmp_path / "missing-ambient-ca-dir"))
     monkeypatch.setenv("HTTPS_PROXY", "http://127.0.0.1:9")
@@ -111,6 +110,10 @@ def test_sdk_uses_explicit_tls_context_over_real_loopback_https_without_key_logg
     server_tls.minimum_version = ssl.TLSVersion.TLSv1_2
     server_tls.keylog_filename = None
     assert server_tls.verify_mode == ssl.CERT_NONE
+    # Create the local server before exposing SSLKEYLOGFILE; only the SDK client
+    # under test should observe this ambient key-log setting.
+    monkeypatch.setenv("SSLKEYLOGFILE", str(keylog_path))
+    assert not keylog_path.exists()
     server_tls.load_cert_chain(certfile=str(cert_path), keyfile=str(key_path))
     server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
     server.socket = server_tls.wrap_socket(server.socket, server_side=True)

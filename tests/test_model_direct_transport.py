@@ -276,7 +276,6 @@ def test_model_tls_ignores_ambient_ca_but_accepts_owner_configured_private_ca(tm
     monkeypatch.setenv('SSL_CERT_FILE', str(cert_path))
     monkeypatch.setenv('SSL_CERT_DIR', str(tmp_path / 'empty-ca-dir'))
     keylog = tmp_path / 'ambient-tls-keys.log'
-    monkeypatch.setenv('SSLKEYLOGFILE', str(keylog))
 
     calls = []
     class Handler(BaseHTTPRequestHandler):
@@ -299,6 +298,11 @@ def test_model_tls_ignores_ambient_ca_but_accepts_owner_configured_private_ca(tm
     tls.minimum_version = ssl.TLSVersion.TLSv1_2
     tls.keylog_filename = None
     assert tls.verify_mode == ssl.CERT_NONE
+    # create_default_context snapshots SSLKEYLOGFILE at construction time.
+    # Expose the ambient variable only after creating the fixture server context;
+    # the model client under test must still see it.
+    monkeypatch.setenv('SSLKEYLOGFILE', str(keylog))
+    assert not keylog.exists()
     tls.load_cert_chain(str(cert_path), str(key_path))
     server.socket = tls.wrap_socket(server.socket, server_side=True)
     thread = Thread(target=server.serve_forever, daemon=True)
