@@ -452,3 +452,80 @@ async def test_legacy_remote_ollama_stream_route_does_not_measure_controller_mem
     monkeypatch.setattr(api_module, 'engine', SimpleNamespace(models=service))
     response = await api_module.stream(api_module.ModelRequest(prompt='hello', model='tiny', provider='ollama'))
     assert response.media_type == 'text/event-stream'
+
+
+
+def set_cgroup_v2(monkeypatch, tmp_path, limit, usage=None):
+    from backend.models.capacity import CGROUP_V1_MEMORY_ROOT, CGROUP_ROOT
+    root = tmp_path / 'cgroup-v2'
+    root.mkdir()
+    (root / 'memory.max').write_text(str(limit), encoding='ascii')
+    if usage is not None:
+        (root / 'memory.current').write_text(str(usage), encoding='ascii')
+    monkeypatch.setattr('backend.models.capacity.CGROUP_ROOT', root)
+    monkeypatch.setattr('backend.models.capacity.CGROUP_V1_MEMORY_ROOT', tmp_path / 'missing-v1')
+    return root
+
+
+def test_cgroup_v2_caps_host_total_and_available_memory(tmp_path, monkeypatch):
+    from backend.models.capacity import memory_snapshot as collect_memory_snapshot
+    memory_snapshot(monkeypatch, total=8 * 2**30, available=7 * 2**30)
+    set_cgroup_v2(monkeypatch, tmp_path, 1 * 2**30, 768 * 2**20)
+    total, available, _, _ = collect_memory_snapshot()
+    assert total == 1 * 2**30
+    assert available == 256 * 2**20
+
+
+@pytest.mark.asyncio
+async def test_finite_cgroup_v2_pressure_blocks_local_request_before_post(profiles, monkeypatch, tmp_path):
+    from backend.runtime.agent_activity import AgentRejection
+    memory_snapshot(monkeypatch, total=8 * 2**30, available=7 * 2**30)
+    set_cgroup_v2(monkeypatch, tmp_path, 1 * 2**30, 768 * 2**20)
+    with model_server() as (endpoint, state):
+        save(profiles, 'local', endpoint)
+        with pytest.raises(AgentRejection) as failure:
+            await ModelService().chat('local', {'messages': [{'role': 'user', 'content': 'Hello'}]})
+        assert failure.value.code == 'model_resource_pressure'
+        assert state['bodies'] == []
+
+
+@pytest.mark.asyncio
+async def test_finite_cgroup_v2_without_usage_fails_closed(profiles, monkeypatch, tmp_path):
+    from backend.runtime.agent_activity import AgentRejection
+    memory_snapshot(monkeypatch, total=8 * 2**30, available=7 * 2**30)
+    set_cgroup_v2(monkeypatch, tmp_path, 1 * 2**30)
+    with model_server() as (endpoint, state):
+        save(profiles, 'local', endpoint)
+        with pytest.raises(AgentRejection) as failure:
+            await ModelService().chat('local', {'messages': [{'role': 'user', 'content': 'Hello'}]})
+        assert failure.value.code == 'model_resource_unavailable'
+        assert state['bodies'] == []
+
+
+def test_cgroup_v2_unlimited_falls_back_to_fresh_host_snapshot(tmp_path, monkeypatch):
+    from backend.models.capacity import memory_snapshot as collect_memory_snapshot
+    memory_snapshot(monkeypatch, total=4 * 2**30, available=2 * 2**30)
+    set_cgroup_v2(monkeypatch, tmp_path, 'max')
+    total, available, _, _ = collect_memory_snapshot()
+    assert total == 4 * 2**30 and available == 2 * 2**30
+
+
+def test_malformed_finite_cgroup_memory_fails_closed(tmp_path, monkeypatch):
+    from backend.models.capacity import memory_snapshot as collect_memory_snapshot
+    memory_snapshot(monkeypatch)
+    set_cgroup_v2(monkeypatch, tmp_path, 'NaN', 0)
+    with pytest.raises(ValueError, match='cgroup'):
+        collect_memory_snapshot()
+
+
+def test_cgroup_v1_finite_limit_caps_host_memory(tmp_path, monkeypatch):
+    from backend.models.capacity import memory_snapshot as collect_memory_snapshot
+    memory_snapshot(monkeypatch, total=8 * 2**30, available=7 * 2**30)
+    root = tmp_path / 'cgroup-v1'
+    root.mkdir()
+    (root / 'memory.limit_in_bytes').write_text(str(1 * 2**30), encoding='ascii')
+    (root / 'memory.usage_in_bytes').write_text(str(768 * 2**20), encoding='ascii')
+    monkeypatch.setattr('backend.models.capacity.CGROUP_ROOT', tmp_path / 'missing-v2')
+    monkeypatch.setattr('backend.models.capacity.CGROUP_V1_MEMORY_ROOT', root)
+    total, available, _, _ = collect_memory_snapshot()
+    assert total == 1 * 2**30 and available == 256 * 2**20
