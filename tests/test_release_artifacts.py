@@ -78,7 +78,7 @@ def test_desktop_lock_refresh_writes_audited_hash_and_nested_dependency_inventor
                 stdout=json.dumps({"metadata": {"vulnerabilities": {"total": 0}}}),
                 stderr="",
             )
-        return SimpleNamespace(returncode=0, stdout="up to date\\n", stderr="")
+        return SimpleNamespace(returncode=0, stdout="up to date\n", stderr="")
 
     monkeypatch.setattr("scripts.desktop_lock.subprocess.run", fake_run)
     digest = refresh(desktop, artifact)
@@ -145,10 +145,10 @@ def test_desktop_lock_apply_verifies_digest_and_copies_only_lockfile(tmp_path):
     (artifact / "package-lock.json").write_bytes(lock_bytes)
     digest = hashlib.sha256(lock_bytes).hexdigest()
     (artifact / "desktop-lock-refresh.txt").write_text(
-        f"npm_audit_fix_exit=0\\n{digest}  package-lock.json\\n", encoding="utf-8"
+        f"npm_audit_fix_exit=0\n{digest}  package-lock.json\n", encoding="utf-8"
     )
     (artifact / "desktop-audit.json").write_text("{}", encoding="utf-8")
-    (artifact / "desktop-dependency-tree.txt").write_text("tar: absent\\n", encoding="utf-8")
+    (artifact / "desktop-dependency-tree.txt").write_text("tar: absent\n", encoding="utf-8")
 
     assert apply(desktop, artifact) == digest
     assert (desktop / "package-lock.json").read_bytes() == lock_bytes
