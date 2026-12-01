@@ -12,6 +12,28 @@ def make_sdk(handler):
     return KingdomSDK(owner_token="owner", transport=httpx.MockTransport(handler))
 
 
+def test_http_localhost_is_pinned_to_ipv4_loopback_before_transport():
+    seen = []
+
+    def handler(request):
+        seen.append(request)
+        return httpx.Response(200, json={"status": "ok"})
+
+    sdk = KingdomSDK(
+        "http://localhost:8123",
+        owner_token="owner",
+        transport=httpx.MockTransport(handler),
+    )
+    try:
+        assert sdk.get_status() == {"status": "ok"}
+    finally:
+        sdk.close()
+
+    assert len(seen) == 1
+    assert seen[0].url.host == "127.0.0.1"
+    assert seen[0].url.port == 8123
+
+
 def test_task_retry_reuses_key_after_response_is_lost_then_clears_after_receipt():
     calls = []
     committed = {}
