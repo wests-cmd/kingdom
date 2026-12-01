@@ -53,11 +53,45 @@
       "area": "installed-security",
       "title": "Revocation persistence",
       "priority": "P0",
-      "status": "NOT_TESTED",
+      "status": "IN_PROGRESS",
       "source": "https://github.com/wests-cmd/kingdom/issues/172",
       "acceptance": "Prove a revoked worker cannot reconnect or re-enroll across restart, snapshot restore and peer sync",
       "dependencies": [],
-      "evidence": []
+      "evidence": [
+        {
+          "source_sha": "7ce04d7afb27259c434bd49227ae892bfda976ca",
+          "evidence_url": "https://github.com/wests-cmd/kingdom/actions/runs/46629269980",
+          "verifier": "GitHub Actions hosted runner; archive digest is a build artifact checksum, not an independent security review",
+          "command": "Backend Tests & Distributed E2E (python3 -m pytest; run 46629270080) plus Verified native release packaging and installer smoke (run 46629269980).",
+          "expected": "A revoked Knight identity remains revoked, has no grants, and cannot be reconnected, re-paired, re-approved or re-granted by a concurrent stale operation; the native package completes hosted platform smoke.",
+          "actual": "PR #231 source head passed 2,360 backend tests, 5 skipped, 1 warning; the native workflow passed on Linux, macOS and Windows. Added regressions cover terminal revocation, admin-override rejection, re-enrollment, re-approval/re-grant, approved-identity downgrade, concurrent approval/revocation, one-time invitation consumption, quarantine and unknown persisted state. Hosted CI does not prove physical worker restart, snapshot-restore or peer-sync revocation, nor a real multi-computer network. The merge into PR #200 is f021c57b108033da0960c7814890993c0d18214f; integrated exact-head CI remains pending.",
+          "platform": "Windows x86_64 hosted native package",
+          "observed_at": "2026-12-01T11:18:31Z",
+          "sha256": "dc8f0b07c6d527ffc7e64c6af880b71dd9c0cb805666fd70fc9e339092382a43"
+        },
+        {
+          "source_sha": "7ce04d7afb27259c434bd49227ae892bfda976ca",
+          "evidence_url": "https://github.com/wests-cmd/kingdom/actions/runs/46629269980",
+          "verifier": "GitHub Actions hosted runner; archive digest is a build artifact checksum, not an independent security review",
+          "command": "Backend Tests & Distributed E2E (python3 -m pytest; run 46629270080) plus Verified native release packaging and installer smoke (run 46629269980).",
+          "expected": "A revoked Knight identity remains revoked, has no grants, and cannot be reconnected, re-paired, re-approved or re-granted by a concurrent stale operation; the native package completes hosted platform smoke.",
+          "actual": "PR #231 source head passed 2,360 backend tests, 5 skipped, 1 warning; the native workflow passed on Linux, macOS and Windows. Added regressions cover terminal revocation, admin-override rejection, re-enrollment, re-approval/re-grant, approved-identity downgrade, concurrent approval/revocation, one-time invitation consumption, quarantine and unknown persisted state. Hosted CI does not prove physical worker restart, snapshot-restore or peer-sync revocation, nor a real multi-computer network. The merge into PR #200 is f021c57b108033da0960c7814890993c0d18214f; integrated exact-head CI remains pending.",
+          "platform": "Intel macOS x86_64 hosted native package",
+          "observed_at": "2026-12-01T11:14:26Z",
+          "sha256": "bcc8e7cea17d03b6da31cc78b3f00fe6bd7a485153d40ae779213f83de2bef70"
+        },
+        {
+          "source_sha": "7ce04d7afb27259c434bd49227ae892bfda976ca",
+          "evidence_url": "https://github.com/wests-cmd/kingdom/actions/runs/46629269980",
+          "verifier": "GitHub Actions hosted runner; archive digest is a build artifact checksum, not an independent security review",
+          "command": "Backend Tests & Distributed E2E (python3 -m pytest; run 46629270080) plus Verified native release packaging and installer smoke (run 46629269980).",
+          "expected": "A revoked Knight identity remains revoked, has no grants, and cannot be reconnected, re-paired, re-approved or re-granted by a concurrent stale operation; the native package completes hosted platform smoke.",
+          "actual": "PR #231 source head passed 2,360 backend tests, 5 skipped, 1 warning; the native workflow passed on Linux, macOS and Windows. Added regressions cover terminal revocation, admin-override rejection, re-enrollment, re-approval/re-grant, approved-identity downgrade, concurrent approval/revocation, one-time invitation consumption, quarantine and unknown persisted state. Hosted CI does not prove physical worker restart, snapshot-restore or peer-sync revocation, nor a real multi-computer network. The merge into PR #200 is f021c57b108033da0960c7814890993c0d18214f; integrated exact-head CI remains pending.",
+          "platform": "Linux x86_64 hosted native package",
+          "observed_at": "2026-12-01T11:07:37Z",
+          "sha256": "7ffd7b7296cfe6f5084bdfe9c924f6ca8fcdb5a253e0ee6dda8c277d4d791199"
+        }
+      ]
     },
     {
       "id": "SEC-06",
