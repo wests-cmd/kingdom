@@ -86,6 +86,8 @@ class ModelService:
             candidates = [candidate]
         async with capacity.acquire(candidates, server_profiles=configured) as selected:
             profile = profiles.get(selected['id'], credential=True)
+            from backend.models.profile_fence import require_current_profile
+            require_current_profile(selected, profile, automatic=ident == 'auto')
             result = await self._generate_connection(prompt, profile, images)
             if ident == 'auto':
                 from backend.models.selection import selection_reason
@@ -96,9 +98,10 @@ class ModelService:
 
     async def _generate_connection(self, prompt, profile, images):
         from backend.runtime.attachments import compact_text
-        from backend.models.profiles import model_tls_context
+        from backend.models.profiles import model_tls_context, validate_model_profile_transport
         from backend.models.capacity import require_local_headroom
         import base64
+        endpoint = validate_model_profile_transport(profile)
         ident = profile['id']
         if images and not profile.get('vision'):
             raise ValueError('Select a vision-capable model profile to inspect image contents')
@@ -121,9 +124,9 @@ class ModelService:
             body = {'model': profile['model'], 'messages': [{'role': 'user', 'content': content}], 'stream': False}
             if 'max_output_tokens' in profile: body['max_tokens'] = profile['max_output_tokens']
             path = '/chat/completions'
-        async with httpx.AsyncClient(timeout=profile.get('timeout_seconds', 120), follow_redirects=False, verify=model_tls_context(profile)) as client:
+        async with httpx.AsyncClient(timeout=profile.get('timeout_seconds', 120), follow_redirects=False, trust_env=False, verify=model_tls_context(profile)) as client:
             require_local_headroom(profile)
-            response = await client.post(profile['endpoint'] + path, headers=headers, json=body)
+            response = await client.post(endpoint + path, headers=headers, json=body)
             response.raise_for_status(); payload = response.json()
         if profile['provider'] == 'ollama':
             if payload.get('done') is False or payload.get('done_reason') == 'length':
@@ -155,7 +158,7 @@ class ModelService:
     async def chat(self, ident, request, *, planner=False, planner_hosting=None):
         """Forward a complete chat/tool conversation to one owner-approved computer."""
         from backend.models.profiles import ModelProfiles
-        from backend.models.profiles import model_tls_context
+        from backend.models.profiles import model_tls_context, validate_model_profile_transport
         from backend.models.capacity import capacity, require_local_headroom
         from backend.storage.db import db
         profiles = ModelProfiles(db)
@@ -192,6 +195,9 @@ class ModelService:
             candidates=ranked
         async with capacity.acquire(candidates, server_profiles=configured) as selected:
             profile = profiles.get(selected['id'], credential=True)
+            from backend.models.profile_fence import require_current_profile
+            require_current_profile(selected, profile, automatic=automatic)
+            endpoint = validate_model_profile_transport(profile)
             if '_kingdom_profile_revision' in request and (
                     profile.get('updated_at')!=request['_kingdom_profile_revision'] or profile.get('disabled')):
                 raise ValueError('The approved model connection changed; review a new request')
@@ -221,9 +227,9 @@ class ModelService:
             else:
                 path = '/chat/completions'
             headers = {'Authorization': 'Bearer ' + profile['api_key']} if profile['api_key'] else {}
-            async with httpx.AsyncClient(timeout=profile.get('timeout_seconds', 120), follow_redirects=False, verify=model_tls_context(profile)) as client:
+            async with httpx.AsyncClient(timeout=profile.get('timeout_seconds', 120), follow_redirects=False, trust_env=False, verify=model_tls_context(profile)) as client:
                 require_local_headroom(profile)
-                response = await client.post(profile['endpoint'] + path, json=body, headers=headers)
+                response = await client.post(endpoint + path, json=body, headers=headers)
                 response.raise_for_status()
                 payload = response.json()
             if profile['provider'] == 'ollama':
@@ -253,10 +259,12 @@ class ModelService:
     async def _generate_openai_compatible(self, model, prompt):
         if not self.openai_url or not self.openai_key:
             raise RuntimeError("OpenAI-compatible provider is not configured")
+        from backend.models.profiles import normalize_model_endpoint
+        endpoint = normalize_model_endpoint(self.openai_url)
         headers = {"Authorization": f"Bearer {self.openai_key}"}
         body = {"model": model, "messages": [{"role": "user", "content": prompt}], "stream": False}
-        async with httpx.AsyncClient(timeout=60) as client:
-            response = await client.post(f"{self.openai_url}/chat/completions", headers=headers, json=body)
+        async with httpx.AsyncClient(timeout=60, follow_redirects=False, trust_env=False) as client:
+            response = await client.post(f"{endpoint}/chat/completions", headers=headers, json=body)
             response.raise_for_status()
         payload = response.json()
         usage = payload.get("usage", {})
