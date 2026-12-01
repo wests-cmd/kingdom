@@ -22,6 +22,8 @@ After publication, verify actual release assets and checksums; reconcile the def
 
 A preview CI artifact is temporary test output, not a permanent signed prerelease package. The stable updater intentionally ignores prereleases. Keep live-model, physical installed and security acceptance gates intact.
 
+The current preview-channel candidate now reads its immutable build manifest before enabling the desktop updater and gives non-stable builds separate user-data roots (`Kingdom-Preview`, `Kingdom-Development`, or `Kingdom-Unknown`). Stable builds retain the existing data root. The native installer still needs a distinct preview application/install identity before side-by-side installation is certified; do not install a preview over a stable copy. No preview installer is published by this change.
+
 The canonical version is the literal `STATE['version']` in backend/state.py.
 Native CI resolves it once, validates the four package versions and three lockfile
 root versions, and requires reviewed version-specific release notes. All platform
