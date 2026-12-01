@@ -186,7 +186,7 @@ def test_invalid_json_or_key_fails_before_network_request():
     try:
         with pytest.raises(ValueError, match="valid JSON"):
             sdk.submit_task("bad metadata", {"number": float("nan")})
-        with pytest.raises(ValueError, match="Invalid idempotency_key"):
+        with pytest.raises(ValueError, match="Idempotency keys"):
             sdk.submit_task("bad key", idempotency_key="not a valid key")
     finally:
         sdk.close()
