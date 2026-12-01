@@ -33,6 +33,8 @@ Direct public task admission rejects both internal request-origin metadata and s
 
 Owner clients can send an optional `idempotency_key` in the JSON body of `POST /tasks` or `POST /harnesses/{id}/jobs`. Use 1–100 characters from letters, digits, underscores, dots, colons or hyphens. Keep the same key and operation parameters when retrying an uncertain submission. A matching retry returns the retained task and its current state, including an existing approval or result. A changed submission with that key returns HTTP 409. Use a fresh key for an intentional new job. The two routes have separate key spaces. Calls without a key retain their existing submission behavior.
 
+The Python SDK now forwards caller-retained keys through `submit_task(..., idempotency_key=...)` and exposes `submit_harness_job(..., idempotency_key=...)`. Reuse a key after a timeout or uncertain response; use a new key for a deliberate new task. The SDK does not persist prompts or invent retry identity on a caller's behalf. Legacy `submit_task` calls without a key remain compatible but are not deduplicated.
+
 The desktop task, desktop action and harness forms reuse the key for an unchanged retry from the same open form. The server persists the binding with the existing task row, so the same client key works across controller restarts. Harness retries retain the original invocation and remain subject to the task's existing authorization and approval checks.
 
 ### Five high-priority redesign tracks (incremental)

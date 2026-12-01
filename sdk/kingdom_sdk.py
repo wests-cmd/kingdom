@@ -1,4 +1,5 @@
 import httpx
+import re
 from typing import Any, Dict, List, Optional
 from urllib.parse import quote, urlsplit
 
@@ -45,9 +46,41 @@ class KingdomSDK:
         res.raise_for_status()
         return res.json()
 
-    def submit_task(self, prompt: str, metadata: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+    @staticmethod
+    def _validate_idempotency_key(value: str) -> str:
+        if not isinstance(value, str) or not re.fullmatch(r"[A-Za-z0-9_.:-]{1,100}", value):
+            raise ValueError("Idempotency keys must be 1–100 letters, digits, underscores, dots, colons or hyphens")
+        return value
+
+    def submit_task(
+        self, prompt: str, metadata: Optional[Dict[str, Any]] = None, *,
+        idempotency_key: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        """Submit a task.
+
+        Reuse the same idempotency_key and unchanged operation after an uncertain
+        network outcome. Omission preserves legacy behavior but is not retry-safe.
+        Generate a fresh key for each intentional new task.
+        """
         payload = {"prompt": prompt, "metadata": metadata or {}}
+        if idempotency_key is not None:
+            payload["idempotency_key"] = self._validate_idempotency_key(idempotency_key)
         res = self.client.post("/tasks", json=payload)
+        res.raise_for_status()
+        return res.json()
+
+    def submit_harness_job(
+        self, harness_id: str, prompt: str, cwd: str = ".", *, idempotency_key: str,
+    ) -> Dict[str, Any]:
+        """Submit a governed harness job with a caller-retained retry identity."""
+        if not isinstance(harness_id, str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,128}", harness_id):
+            raise ValueError("Invalid harness ID")
+        payload = {
+            "prompt": prompt,
+            "cwd": cwd,
+            "idempotency_key": self._validate_idempotency_key(idempotency_key),
+        }
+        res = self.client.post(f"/harnesses/{quote(harness_id, safe='')}/jobs", json=payload)
         res.raise_for_status()
         return res.json()
 
