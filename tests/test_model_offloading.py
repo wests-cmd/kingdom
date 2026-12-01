@@ -20,10 +20,24 @@ from backend.storage.db import Database
 
 @contextmanager
 def model_server(barrier=None, tool=False, fail=False):
-    state = {'active': 0, 'peak': 0, 'bodies': [], 'paths': []}
+    state = {'active': 0, 'peak': 0, 'bodies': [], 'paths': [], 'models': set()}
     lock = threading.Lock()
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, *_): pass
+        def do_GET(self):
+            if self.path == '/api/tags':
+                payload = {'models': [{'name': name} for name in sorted(state['models'])]}
+            elif self.path == '/models':
+                payload = {'data': [{'id': name} for name in sorted(state['models'])]}
+            else:
+                self.send_error(404)
+                return
+            data = json.dumps(payload).encode()
+            self.send_response(200)
+            self.send_header('Content-Type', 'application/json')
+            self.send_header('Content-Length', str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
         def do_POST(self):
             body = json.loads(self.rfile.read(int(self.headers['Content-Length'])))
             with lock:
@@ -73,7 +87,10 @@ def profiles(monkeypatch, tmp_path):
     return ModelProfiles(database)
 
 
-def save(profiles, name, endpoint, **kwargs):
+def save(profiles, name, endpoint, *, server_state=None, **kwargs):
+    model = kwargs.get('model', name)
+    if server_state is not None:
+        server_state['models'].add(model)
     return profiles.save(name, {'provider': 'ollama', 'endpoint': endpoint, 'model': name,
                                'variant': 'standard', 'pool_group': 'chat', 'max_parallel': 1, **kwargs})
 
@@ -162,8 +179,8 @@ async def test_resource_pressure_never_silently_selects_another_pool_profile(pro
     from backend.runtime.agent_activity import AgentRejection
     memory_snapshot(monkeypatch, available=750*2**20)
     with model_server() as (endpoint, state):
-        save(profiles, 'a-local', endpoint, hosting='local')
-        save(profiles, 'z-relay', endpoint, hosting='cloud')
+        save(profiles, 'a-local', endpoint, server_state=state, hosting='local')
+        save(profiles, 'z-relay', endpoint, server_state=state, hosting='cloud')
         with pytest.raises(AgentRejection) as failure:
             await ModelService().chat('pool:chat', {'messages': [{'role': 'user', 'content': 'Hello'}]})
         assert failure.value.code == 'model_resource_pressure'
@@ -267,7 +284,7 @@ async def test_generate_returns_selected_profile_identity_for_both_transports(pr
 async def test_two_computers_run_chats_at_the_same_time(profiles):
     barrier = threading.Barrier(2)
     with model_server(barrier) as (first, a), model_server(barrier) as (second, b):
-        save(profiles, 'local', first); save(profiles, 'laptop3', second)
+        save(profiles, 'local', first, server_state=a); save(profiles, 'laptop3', second, server_state=b)
         request = {'messages': [{'role': 'user', 'content': 'Hello'}]}
         results = await asyncio.gather(ModelService().chat('pool:chat', request), ModelService().chat('pool:chat', request))
         assert {r['kingdom_profile'] for r in results} == {'local', 'laptop3'}
