@@ -19,6 +19,8 @@ class CapabilityAuthorizer:
         valid_granted = [cap for cap in granted_capabilities if isinstance(cap, str) and
                          (cap in SUPPORTED_CAPABILITIES or cap.endswith(".execute"))]
         updated = node_registry.approve_pending_node(node_id, valid_granted)
+        if not updated:
+            return None
 
         event_bus.publish("cluster.node_approved", {
             "node_id": node_id,
