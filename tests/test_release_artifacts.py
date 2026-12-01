@@ -35,3 +35,30 @@ def test_desktop_update_channel_contract_runs_under_backend_ci():
         timeout=30,
     )
     assert result.returncode == 0, result.stdout + result.stderr
+
+def test_native_release_build_uses_the_audited_desktop_lock_before_npm_ci():
+    import yaml
+
+    workflow = yaml.safe_load(
+        (Path(__file__).resolve().parents[1] / ".github" / "workflows" / "release.yml")
+        .read_text(encoding="utf-8")
+    )
+    steps = workflow["jobs"]["native-build"]["steps"]
+    download = next(
+        i for i, step in enumerate(steps)
+        if step.get("uses") == "actions/download-artifact@v4"
+        and step.get("with", {}).get("name") == "kingdom-desktop-lock-refresh"
+    )
+    apply_lock = next(
+        i for i, step in enumerate(steps)
+        if step.get("name") == "Apply audited desktop dependency lock"
+    )
+    install = next(
+        i for i, step in enumerate(steps)
+        if "npm --prefix desktop ci" in step.get("run", "")
+    )
+    assert steps[download]["with"]["path"] == ".desktop-lock-refresh"
+    assert download < apply_lock < install
+    assert "desktop-lock-refresh.txt" in steps[apply_lock]["run"]
+    assert "sha256" in steps[apply_lock]["run"]
+    assert "desktop/package-lock.json" in steps[apply_lock]["run"]
