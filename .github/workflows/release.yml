@@ -142,7 +142,6 @@ jobs:
               raise SystemExit("Audited desktop lock artifact is incomplete.")
           expected = None
           for line in report.read_text(encoding="utf-8").splitlines():
-                  break
               fields = line.split()
               if (len(fields) == 2 and fields[1] == "package-lock.json"
                       and len(fields[0]) == 64
