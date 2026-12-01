@@ -1,17 +1,18 @@
 import copy
 import json
 import pytest
-from backend.cluster.release_status import ReleaseReport, ReleasePreferences, local_release, reconciliation
+from backend.cluster.release_status import ReleaseReport, ReleasePreferences, local_release, reconciliation, release_channel, build_revision
 from backend.cluster.apprentice_inventory import validate_inventory, aggregate_inventories
 from backend.storage.db import Database
 
 
 def release(**changes):
     return {'version':'1.2.1','revision':'a'*40,'source_sha256':'b'*64,'artifact_sha256':'c'*64,
-            'source_scope':'backend-python-and-built-ui-v1','update_adapter':'unknown','source_evidence':'unknown',**changes}
+            'source_scope':'backend-python-and-built-ui-v1','update_adapter':'unknown','source_evidence':'unknown',
+            'release_channel':'stable',**changes}
 
 
-@pytest.mark.parametrize('key,value',[('revision','main'),('artifact_sha256','https://code'),('source_sha256','x'),('source_scope','anything'),('version','bad\nlabel')])
+@pytest.mark.parametrize('key,value',[('revision','main'),('artifact_sha256','https://code'),('source_sha256','x'),('source_scope','anything'),('version','bad\nlabel'),('release_channel','stable;publish')])
 def test_release_metadata_rejects_unbounded_or_mutable_values(key,value):
     with pytest.raises(ValueError):ReleaseReport.model_validate(release(**{key:value}))
 
@@ -107,3 +108,53 @@ def test_frozen_build_manifest_reports_build_inputs_not_observed_source_or_insta
     assert installed['source_sha256']=='b'*64 and installed['revision']=='a'*40
     assert installed['source_evidence']=='build_input_manifest'
     assert installed['artifact_sha256'] is None
+
+
+
+def test_source_release_channel_defaults_to_development_and_rejects_unknown_values(monkeypatch):
+    import sys
+    monkeypatch.setattr(sys, 'frozen', False, raising=False)
+    monkeypatch.delenv('KINGDOM_RELEASE_CHANNEL', raising=False)
+    assert release_channel() == 'development'
+    monkeypatch.setenv('KINGDOM_RELEASE_CHANNEL', 'preview')
+    assert release_channel() == 'preview'
+    monkeypatch.setenv('KINGDOM_RELEASE_CHANNEL', 'stable')
+    assert release_channel() == 'stable'
+    monkeypatch.setenv('KINGDOM_RELEASE_CHANNEL', 'stable;publish')
+    assert release_channel() == 'unknown'
+    monkeypatch.setenv('KINGDOM_BUILD_REVISION', 'abc123')
+    assert build_revision() is None
+    monkeypatch.setenv('KINGDOM_BUILD_REVISION', 'b' * 40)
+    assert build_revision() == 'b' * 40
+
+
+def test_frozen_release_channel_uses_manifest_and_legacy_stable_fallback(tmp_path, monkeypatch):
+    import sys
+    monkeypatch.setattr(sys, 'frozen', True, raising=False)
+    monkeypatch.setattr(sys, '_MEIPASS', str(tmp_path), raising=False)
+    manifest = tmp_path / 'kingdom-release.json'
+    manifest.write_text(json.dumps(release(version='1.3.0', release_channel='preview')), encoding='utf-8')
+    assert release_channel() == 'preview'
+    assert build_revision() == 'a' * 40
+    manifest.write_text(json.dumps({'version': '1.2.11'}), encoding='utf-8')
+    assert release_channel() == 'stable'
+    manifest.write_text(json.dumps({'version': '1.3.0'}), encoding='utf-8')
+    assert release_channel() == 'unknown'
+    manifest.unlink()
+    assert release_channel() == 'unknown'
+
+
+def test_system_version_reports_the_runtime_build_channel(monkeypatch):
+    from backend.main import app
+    from tests.auth_support import owner_client
+    monkeypatch.setattr('sys.frozen', False, raising=False)
+    monkeypatch.setenv('KINGDOM_RELEASE_CHANNEL', 'preview')
+    monkeypatch.setenv('KINGDOM_BUILD_REVISION', 'c' * 40)
+    client = owner_client(app)
+    result = client.get('/api/system/version')
+    assert result.status_code == 200
+    assert result.json()['release_channel'] == 'preview'
+    assert result.json()['build_revision'] == 'c' * 40
+    compatibility = client.get('/api/system/compatibility').json()
+    assert compatibility['release_channel'] == 'preview'
+    assert compatibility['build_revision'] == 'c' * 40
