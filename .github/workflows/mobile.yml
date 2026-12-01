@@ -23,7 +23,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 24
-- name: Use the audited mobile dependency lock for this run
+      - name: Use the audited mobile dependency lock for this run
         uses: actions/download-artifact@v4
         with:
           name: kingdom-mobile-lock-refresh
@@ -118,7 +118,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 24
-- name: Use the audited mobile dependency lock for this run
+      - name: Use the audited mobile dependency lock for this run
         uses: actions/download-artifact@v4
         with:
           name: kingdom-mobile-lock-refresh
@@ -193,7 +193,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 24
-- name: Use the audited mobile dependency lock for this run
+      - name: Use the audited mobile dependency lock for this run
         uses: actions/download-artifact@v4
         with:
           name: kingdom-mobile-lock-refresh
@@ -268,7 +268,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 24
-- name: Use the audited mobile dependency lock for this run
+      - name: Use the audited mobile dependency lock for this run
         uses: actions/download-artifact@v4
         with:
           name: kingdom-mobile-lock-refresh
