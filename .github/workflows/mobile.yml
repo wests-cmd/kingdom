@@ -94,7 +94,7 @@ jobs:
           path: apps/mobile/native/platform-output/android/
   ios-simulator:
     name: iOS Simulator app (not for iPhone distribution)
-    runs-on: macos-15
+    runs-on: xcode-27
 
     timeout-minutes: 45
     steps:
@@ -102,13 +102,28 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 24
+      - name: Record Xcode and SwiftPM toolchain
+        run: |
+          xcodebuild -version
+          swift --version
       - run: npm ci && npm test && npm run build && npx cap sync ios
         working-directory: apps/mobile/native
-      - name: Build simulator app
+      - name: Resolve Swift packages once in an isolated cache
+        working-directory: apps/mobile/native
+        run: |
+          mkdir -p build/swiftpm-cache build/swiftpm-checkouts
+          xcodebuild -resolvePackageDependencies \
+            -project ios/App/App.xcodeproj -scheme App \
+            -packageCachePath build/swiftpm-cache \
+            -clonedSourcePackagesDirPath build/swiftpm-checkouts
+      - name: Build simulator app without a second package resolution
         working-directory: apps/mobile/native
         run: |
           xcodebuild -project ios/App/App.xcodeproj -scheme App -configuration Release \
             -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' \
+            -packageCachePath build/swiftpm-cache \
+            -clonedSourcePackagesDirPath build/swiftpm-checkouts \
+            -disableAutomaticPackageResolution \
             -derivedDataPath build/ios-simulator CODE_SIGNING_ALLOWED=NO build
           mkdir -p platform-output/ios-simulator
           ditto -c -k --sequesterRsrc --keepParent build/ios-simulator/Build/Products/Release-iphonesimulator/App.app platform-output/ios-simulator/kingdom-ios-simulator.zip
