@@ -108,11 +108,13 @@ jobs:
           swift --version
       - run: npm ci && npm test && npm run build && npx cap sync ios
         working-directory: apps/mobile/native
-      - name: Validate generated Capacitor Swift package
+      - name: Resolve generated Capacitor Swift package dependencies
         working-directory: apps/mobile/native
         run: |
           test -s ios/App/CapApp-SPM/Package.swift
-          (cd ios/App/CapApp-SPM && swift package dump-package >/dev/null)
+          mkdir -p build/swiftpm-cache
+          (cd ios/App/CapApp-SPM && swift package --cache-path ../../../build/swiftpm-cache resolve)
+          (cd ios/App/CapApp-SPM && swift package show-dependencies)
       - name: Resolve and build simulator app from the Xcode project root
         working-directory: apps/mobile/native/ios/App
         run: |
