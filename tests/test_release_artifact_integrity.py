@@ -20,37 +20,45 @@ def inventory(tmp_path):
                               "sha256": digest(file), "platform": platform, "arch": "x86_64"})
         (tmp_path / f"{platform}-manifest.json").write_text(json.dumps({
             "version": "1.0.0", "tag": "v1.0.0", "commit": "source-commit",
-            "platform": platform, "artifacts": artifacts}))
+            "platform": platform, "release_channel": "development", "artifacts": artifacts}))
 
 
 def test_downloaded_artifact_tampering_blocks_publication(tmp_path):
     inventory(tmp_path)
     (tmp_path / "Kingdom-Setup-1.0.0.exe").write_bytes(b"tampered data bytes")
     with pytest.raises(AssertionError):
-        verify(tmp_path, "1.0.0", "source-commit")
+        verify(tmp_path, "1.0.0", "source-commit", channel="development")
 
 
 def test_missing_platform_blocks_publication(tmp_path):
     inventory(tmp_path)
     (tmp_path / "macos-manifest.json").unlink()
     with pytest.raises(FileNotFoundError):
-        verify(tmp_path, "1.0.0", "source-commit")
+        verify(tmp_path, "1.0.0", "source-commit", channel="development")
 
 
 def test_foreign_commit_blocks_publication(tmp_path):
     inventory(tmp_path)
     with pytest.raises(AssertionError):
-        verify(tmp_path, "1.0.0", "different-commit")
+        verify(tmp_path, "1.0.0", "different-commit", channel="development")
 
 
 def test_release_manifest_exposes_centipede_and_kingdom_contracts(tmp_path):
     inventory(tmp_path)
-    verify(tmp_path, "1.0.0", "source-commit")
+    verify(tmp_path, "1.0.0", "source-commit", channel="development")
     release = json.loads((tmp_path / "release-manifest.json").read_text())
     assert release["version"] == "v1TAS"
     assert release["release_version"] == "1.0.0"
+    assert release["release_channel"] == "development"
     assert release["kingdom_version"] == "1.0.0"
     assert release["contract_version"] == "1.4.0"
     assert release["protocol"] == {"major": 1, "minor": 4}
     assert release["protocol_version"] == "kingdom.cluster.v1"
     assert "process.execute" in release["capabilities"]
+
+
+
+def test_manifest_channel_mismatch_blocks_publication(tmp_path):
+    inventory(tmp_path)
+    with pytest.raises(AssertionError):
+        verify(tmp_path, "1.0.0", "source-commit", channel="preview")

@@ -160,13 +160,13 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
-  verify-preview:
-    name: Verify cross-platform preview manifests
-    if: ${{ github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch' }}
+  verify-build:
+    name: Verify cross-platform build manifests
+    if: ${{ github.event_name != 'push' || github.ref != 'refs/heads/main' }}
     needs: [identity, native-build]
     env:
       RELEASE_VERSION: ${{ needs.identity.outputs.version }}
-      RELEASE_CHANNEL: preview
+      RELEASE_CHANNEL: ${{ github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/')) && 'stable' || 'preview' }}
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -188,14 +188,14 @@ jobs:
           sha256sum -c SHA256SUMS
       - uses: actions/upload-artifact@v4
         with:
-          name: kingdom-preview-manifest
+          name: kingdom-build-manifest
           path: release_staging/release-manifest.json
           if-no-files-found: error
           retention-days: 30
 
   publish:
     name: Publish verified release
-    if: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/main' }}
+    if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
     needs: [identity, native-build]
     env:
       RELEASE_VERSION: ${{ needs.identity.outputs.version }}
