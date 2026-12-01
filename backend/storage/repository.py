@@ -340,10 +340,17 @@ class KnightRepository:
                 conn.commit()
                 return None
             stored_state = row["node_state"]
-            current_state = stored_state if stored_state in valid_transitions else "CONNECTED"
+            if stored_state not in valid_transitions:
+                conn.rollback()
+                raise ValueError(f"Unknown node state '{stored_state}'; refusing transition")
+            current_state = stored_state
             if stored_state == "REVOKED" and new_state != "REVOKED":
                 conn.rollback()
                 raise ValueError("Revoked node identities are terminal; use a new node ID and key")
+            if (stored_state == "QUARANTINED"
+                    and new_state not in valid_transitions.get("QUARANTINED", ())):
+                conn.rollback()
+                raise ValueError("Quarantined node identities cannot be reactivated; only reject or revoke")
             if (new_state != current_state
                     and new_state not in valid_transitions.get(current_state, ())
                     and not admin_override):
