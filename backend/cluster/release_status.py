@@ -10,6 +10,8 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field
 
 SOURCE_SCOPE = 'backend-python-and-built-ui-v1'
+RELEASE_CHANNELS = {'development', 'preview', 'stable'}
+
 
 
 class ReleaseReport(BaseModel):
@@ -21,6 +23,7 @@ class ReleaseReport(BaseModel):
     source_scope: str = Field(default=SOURCE_SCOPE,pattern='^'+SOURCE_SCOPE+'$')
     update_adapter: Literal['configured','absent','invalid','unknown'] = 'unknown'
     source_evidence: Literal['observed_files','build_input_manifest','unknown'] = 'unknown'
+    release_channel: Literal['development','preview','stable','unknown'] = 'unknown'
 
 
 class DesiredRelease(ReleaseReport):
@@ -39,18 +42,57 @@ def _hash_files(root,signature):
     return digest.hexdigest()
 
 
+def _validated_channel(value):
+    return value if isinstance(value, str) and value in RELEASE_CHANNELS else 'unknown'
+
+
+def _validated_revision(value):
+    return value if isinstance(value, str) and re.fullmatch(r'[0-9a-f]{40}', value) else None
+
+
+def _legacy_stable_version(value):
+    try:
+        parts = tuple(int(part) for part in value.split('.'))
+    except (AttributeError, TypeError, ValueError):
+        return False
+    return len(parts) == 3 and parts < (1, 3, 0)
+
+
+def _frozen_build_metadata():
+    try:
+        manifest = Path(sys._MEIPASS) / 'kingdom-release.json'
+        raw = json.loads(manifest.read_text(encoding='utf-8-sig'))
+        if not isinstance(raw, dict):
+            return {}
+        # Published releases before the v1.3 channel split were stable.
+        # A v1.3+ artifact without an explicit channel is unknown and fails closed.
+        if 'release_channel' not in raw:
+            raw['release_channel'] = 'stable' if _legacy_stable_version(raw.get('version')) else 'unknown'
+        return ReleaseReport.model_validate(raw).model_dump()
+    except (AttributeError, OSError, ValueError, TypeError):
+        return {}
+
+
+def release_channel():
+    if getattr(sys, 'frozen', False):
+        return _frozen_build_metadata().get('release_channel', 'unknown')
+    return _validated_channel(os.environ.get('KINGDOM_RELEASE_CHANNEL', 'development'))
+
+
+def build_revision():
+    if getattr(sys, 'frozen', False):
+        return _validated_revision(_frozen_build_metadata().get('revision'))
+    return _validated_revision(os.environ.get('KINGDOM_BUILD_REVISION'))
+
+
 def local_release(root=None):
     from backend.state import STATE
     if getattr(sys,'frozen',False):
-        metadata={}
-        try:
-            manifest=Path(sys._MEIPASS)/'kingdom-release.json'
-            metadata=ReleaseReport.model_validate(json.loads(manifest.read_text(encoding='utf-8-sig'))).model_dump()
-        except (AttributeError,OSError,ValueError):pass
-        return ReleaseReport(version=metadata.get('version',STATE.get('version','unknown')),
-            revision=metadata.get('revision'),source_sha256=metadata.get('source_sha256'),
+        metadata = _frozen_build_metadata()
+        return ReleaseReport(version=metadata.get('version', STATE.get('version', 'unknown')),
+            revision=metadata.get('revision'), source_sha256=metadata.get('source_sha256'),
             source_evidence='build_input_manifest' if metadata.get('source_sha256') else 'unknown',
-            artifact_sha256=None).model_dump()
+            artifact_sha256=None, release_channel=metadata.get('release_channel', 'unknown')).model_dump()
     root=Path(root or Path(__file__).resolve().parents[2]).resolve()
     files=sorted([*root.glob('backend/**/*.py'),*root.glob('frontend/dist/**/*')])
     files=[path for path in files if path.is_file() and '__pycache__' not in path.parts]
@@ -67,9 +109,10 @@ def local_release(root=None):
             from backend.runtime.knight_updates import load_profile
             load_profile(os.environ['KINGDOM_KNIGHT_UPDATE_PROFILE']);adapter='configured'
         except (OSError,ValueError,KeyError):adapter='invalid'
-    return ReleaseReport(version=STATE.get('version','unknown'),update_adapter=adapter,revision=metadata.get('revision'),
+    return ReleaseReport(version=STATE.get('version','unknown'),update_adapter=adapter,revision=metadata.get('revision') or build_revision(),
                          artifact_sha256=metadata.get('artifact_sha256'),source_sha256=digest,
-                         source_evidence='observed_files' if digest else 'unknown').model_dump()
+                         source_evidence='observed_files' if digest else 'unknown',
+                         release_channel=_validated_channel(os.environ.get('KINGDOM_RELEASE_CHANNEL', 'development'))).model_dump()
 
 
 
