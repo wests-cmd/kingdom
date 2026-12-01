@@ -318,3 +318,71 @@ async def test_named_pool_profile_change_after_slot_selection_is_rejected(profil
                 await service.chat('pool:shared', {'messages': [{'role': 'user', 'content': 'private fixture'}]})
         assert not calls
         assert capacity.status(profiles.list())[0]['active'] == 0
+
+
+@pytest.mark.asyncio
+async def test_remote_local_label_and_computer_id_are_not_device_attestation(profiles, monkeypatch):
+    remote = profiles.save('remote_local', {
+        'provider': 'openai_compatible', 'endpoint': 'https://models.example/v1',
+        'model': 'remote', 'variant': 'standard', 'hosting': 'local',
+        'computer_id': 'paired-knight-label',
+    })
+    probes = []
+    async def available(profile):
+        probes.append(profile['id'])
+        return True
+    monkeypatch.setattr('backend.models.selection.available', available)
+    from backend.models.selection import eligible_profiles
+    assert await eligible_profiles([remote]) == []
+    assert probes == []
+
+
+@pytest.mark.asyncio
+async def test_named_pool_excludes_remote_local_label_before_probe(profiles, monkeypatch):
+    profiles.save('remote_local', {
+        'provider': 'openai_compatible', 'endpoint': 'https://models.example/v1',
+        'model': 'remote', 'variant': 'standard', 'hosting': 'local',
+        'computer_id': 'paired-knight-label', 'pool_group': 'shared',
+    })
+    async def forbidden(_profile):
+        pytest.fail('A computer label is not an authenticated model endpoint')
+    monkeypatch.setattr('backend.models.selection.available', forbidden)
+    with pytest.raises(ValueError, match='eligible|reachable'):
+        await ModelService().chat('pool:shared', {
+            'messages': [{'role': 'user', 'content': 'private fixture'}],
+        })
+
+
+@pytest.mark.asyncio
+async def test_explicit_remote_local_profile_remains_a_direct_owner_choice(profiles, monkeypatch):
+    remote = profiles.save('remote_local', {
+        'provider': 'openai_compatible', 'endpoint': 'https://models.example/v1',
+        'model': 'remote', 'variant': 'standard', 'hosting': 'local',
+        'computer_id': 'paired-knight-label',
+    })
+    calls = []
+    async def generate_connection(self, prompt, profile, images):
+        calls.append(profile['id'])
+        return {'provider': profile['provider'], 'model': profile['model'],
+                'text': 'fixture response', 'usage': {}, 'profile': profile['id']}
+    monkeypatch.setattr(ModelService, '_generate_connection', generate_connection)
+    result = await ModelService().generate('private fixture', profile=remote['id'])
+    assert result['profile'] == 'remote_local'
+    assert calls == ['remote_local']
+
+
+@pytest.mark.asyncio
+async def test_planner_cloud_mode_does_not_trust_remote_local_label(profiles, monkeypatch):
+    profiles.save('remote_local', {
+        'provider': 'openai_compatible', 'endpoint': 'https://models.example/v1',
+        'model': 'remote', 'variant': 'standard', 'hosting': 'local',
+        'computer_id': 'paired-knight-label',
+    })
+    async def forbidden(_profile):
+        pytest.fail('A hosting label cannot authorize remote planner inference')
+    monkeypatch.setattr('backend.models.planner_routing.availability', forbidden)
+    from backend.models.planner_routing import routed_stage
+    async def record(*_args):
+        return None
+    with pytest.raises(ValueError, match='No eligible configured planner'):
+        await routed_stage(object(), 'private planning prompt', 'cloud', 'plan_a', record)

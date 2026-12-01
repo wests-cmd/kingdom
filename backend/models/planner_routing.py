@@ -47,10 +47,18 @@ def hosting(profile):
 
 
 def automatic_hosting_allowed(profile):
-    """Require owner-selected Cloud hosting before auto-routing to remote providers."""
+    """Fail closed for remote self-hosted labels until paired endpoint identity exists.
+
+    A free-form hosting choice or computer_id is not device attestation. Automatic
+    local routing is therefore limited to loopback endpoints; remote cloud routing
+    requires the owner's explicit Cloud choice. Direct profile selection remains
+    an explicit one-request owner action.
+    """
     configured = profile.get('hosting', 'auto')
-    if configured in {'local', 'cloud'}:
+    if configured == 'cloud':
         return True
+    if configured == 'local':
+        return is_loopback_endpoint(profile.get('endpoint'))
     if configured != 'auto':
         return False
     return hosting(profile) == 'local'

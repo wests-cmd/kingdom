@@ -66,5 +66,5 @@ async def eligible_profiles(profiles, *, characters=0, images=False, tools=False
 
 def selection_reason(profile):
     return {'mode': 'auto', 'profile': profile['id'],
-            'reason': 'Installed model confirmed by live server model list; configured request requirements fit; remote cloud is included in automatic routing only after owner-selected Cloud hosting.',
+            'reason': 'Installed model confirmed by live server model list; configured request requirements fit; loopback local models are eligible by default, remote cloud requires explicit Cloud consent, and remote self-hosted endpoints require authenticated paired-device binding before automatic routing.',
             'capability_basis': 'Owner-configured capabilities; no model quality or capability inferred from its name.'}
