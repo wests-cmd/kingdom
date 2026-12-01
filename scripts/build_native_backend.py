@@ -16,6 +16,8 @@ manifest.parent.mkdir(exist_ok=True)
 report=local_release(root)
 report['revision']=subprocess.check_output(['git','rev-parse','HEAD'],cwd=root,text=True).strip()
 manifest.write_text(json.dumps(report,indent=2),encoding='utf-8')
+# Electron reads the same immutable build identity before enabling its updater.
+shutil.copy2(manifest, bin_dir / 'kingdom-release.json')
 # An ignored development binary can be present in a checkout. Stage only this build.
 for name in ("kingdom-backend", "kingdom-backend.exe"):
     candidate = bin_dir / name
