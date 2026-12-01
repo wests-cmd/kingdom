@@ -28,6 +28,7 @@ class ReleaseReport(BaseModel):
 
 class DesiredRelease(ReleaseReport):
     source_sha256: str = Field(pattern=r'^[0-9a-f]{64}$')
+    release_channel: Literal['preview', 'stable'] = 'stable'
     auto_reconcile: bool = False
 
 
@@ -123,6 +124,9 @@ def reconciliation(report,desired,fresh=True):
     except ValueError:return 'unknown'
     if desired is None:return 'unconfigured'
     if report['source_sha256'] is None:return 'unknown'
+    if desired.get('release_channel') in {'preview', 'stable'}:
+        if report['release_channel'] == 'unknown':return 'unknown'
+        if report['release_channel'] != desired['release_channel']:return 'update_required'
     for key in ('revision','artifact_sha256'):
         if desired.get(key) and not report.get(key):return 'unknown'
         if desired.get(key) and report[key] != desired[key]:return 'update_required'
@@ -145,7 +149,7 @@ class ReleasePreferences:
         with self.db.get_connection() as connection:
             connection.execute("INSERT INTO runtime_state(key,value_json,updated_at) VALUES('desired_release',?,?) ON CONFLICT(key) DO UPDATE SET value_json=excluded.value_json,updated_at=excluded.updated_at",(json.dumps(desired),time.time()))
             connection.commit()
-        self.publish('cluster.desired_release_changed',{'source_sha256':desired['source_sha256'],'version':desired['version']})
+        self.publish('cluster.desired_release_changed',{'source_sha256':desired['source_sha256'],'version':desired['version'],'revision':desired.get('revision'),'release_channel':desired['release_channel']})
         return desired
 
     def status(self,peers,now=None):
