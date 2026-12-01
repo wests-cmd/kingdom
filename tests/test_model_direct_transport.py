@@ -30,7 +30,7 @@ def test_legacy_ollama_ignores_proxies_and_refuses_redirects(monkeypatch):
     server = ThreadingHTTPServer(('127.0.0.1', 0), Handler)
     thread = Thread(target=server.serve_forever, daemon=True)
     thread.start()
-    for key in ('HTTP_PROXY', 'ALL_PROXY', 'http_proxy', 'all_proxy'):
+    for key in ('HTTP_PROXY', 'HTTPS_PROXY', 'ALL_PROXY', 'http_proxy', 'https_proxy', 'all_proxy'):
         monkeypatch.setenv(key, 'http://127.0.0.1:1')
     for key in ('NO_PROXY', 'no_proxy'):
         monkeypatch.setenv(key, '')
