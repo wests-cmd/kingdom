@@ -64,7 +64,7 @@
           "verifier": "GitHub Actions hosted runner; archive digest is a build artifact checksum, not an independent security review",
           "command": "Backend Tests & Distributed E2E (python3 -m pytest; run 46629270080) plus Verified native release packaging and installer smoke (run 46629269980).",
           "expected": "A revoked Knight identity remains revoked, has no grants, and cannot be reconnected, re-paired, re-approved or re-granted by a concurrent stale operation; the native package completes hosted platform smoke.",
-          "actual": "PR #231 source head passed 2,360 backend tests, 5 skipped, 1 warning; the native workflow passed on Linux, macOS and Windows. Added regressions cover terminal revocation, admin-override rejection, re-enrollment, re-approval/re-grant, approved-identity downgrade, concurrent approval/revocation, one-time invitation consumption, quarantine and unknown persisted state. Hosted CI does not prove physical worker restart, snapshot-restore or peer-sync revocation, nor a real multi-computer network. The merge into PR #200 is f021c57b108033da0960c7814890993c0d18214f; integrated exact-head CI remains pending.",
+          "actual": "PR #231 source head passed 2,360 backend tests, 5 skipped, 1 warning; the native workflow passed on Linux, macOS and Windows. Added regressions cover terminal revocation, admin-override rejection, re-enrollment, re-approval/re-grant, approved-identity downgrade, concurrent approval/revocation, one-time invitation consumption, quarantine and unknown persisted state. Hosted CI does not prove physical worker restart, snapshot-restore or peer-sync revocation, nor a real multi-computer network. The merge into PR #200 is f021c57b108033da0960c7814890993c0d18214f; the integrated PR #200 head e3520e1 passed backend, documentation, mobile and native workflows (runs 46688706284, 46688705487, 46688705422 and 46688705606). Physical worker restart, snapshot restore, peer-sync and multi-computer revocation remain unverified.",
           "platform": "Windows x86_64 hosted native package",
           "observed_at": "2026-12-01T11:18:31Z",
           "sha256": "dc8f0b07c6d527ffc7e64c6af880b71dd9c0cb805666fd70fc9e339092382a43"
@@ -75,7 +75,7 @@
           "verifier": "GitHub Actions hosted runner; archive digest is a build artifact checksum, not an independent security review",
           "command": "Backend Tests & Distributed E2E (python3 -m pytest; run 46629270080) plus Verified native release packaging and installer smoke (run 46629269980).",
           "expected": "A revoked Knight identity remains revoked, has no grants, and cannot be reconnected, re-paired, re-approved or re-granted by a concurrent stale operation; the native package completes hosted platform smoke.",
-          "actual": "PR #231 source head passed 2,360 backend tests, 5 skipped, 1 warning; the native workflow passed on Linux, macOS and Windows. Added regressions cover terminal revocation, admin-override rejection, re-enrollment, re-approval/re-grant, approved-identity downgrade, concurrent approval/revocation, one-time invitation consumption, quarantine and unknown persisted state. Hosted CI does not prove physical worker restart, snapshot-restore or peer-sync revocation, nor a real multi-computer network. The merge into PR #200 is f021c57b108033da0960c7814890993c0d18214f; integrated exact-head CI remains pending.",
+          "actual": "PR #231 source head passed 2,360 backend tests, 5 skipped, 1 warning; the native workflow passed on Linux, macOS and Windows. Added regressions cover terminal revocation, admin-override rejection, re-enrollment, re-approval/re-grant, approved-identity downgrade, concurrent approval/revocation, one-time invitation consumption, quarantine and unknown persisted state. Hosted CI does not prove physical worker restart, snapshot-restore or peer-sync revocation, nor a real multi-computer network. The merge into PR #200 is f021c57b108033da0960c7814890993c0d18214f; the integrated PR #200 head e3520e1 passed backend, documentation, mobile and native workflows (runs 46688706284, 46688705487, 46688705422 and 46688705606). Physical worker restart, snapshot restore, peer-sync and multi-computer revocation remain unverified.",
           "platform": "Intel macOS x86_64 hosted native package",
           "observed_at": "2026-12-01T11:14:26Z",
           "sha256": "bcc8e7cea17d03b6da31cc78b3f00fe6bd7a485153d40ae779213f83de2bef70"
@@ -86,10 +86,43 @@
           "verifier": "GitHub Actions hosted runner; archive digest is a build artifact checksum, not an independent security review",
           "command": "Backend Tests & Distributed E2E (python3 -m pytest; run 46629270080) plus Verified native release packaging and installer smoke (run 46629269980).",
           "expected": "A revoked Knight identity remains revoked, has no grants, and cannot be reconnected, re-paired, re-approved or re-granted by a concurrent stale operation; the native package completes hosted platform smoke.",
-          "actual": "PR #231 source head passed 2,360 backend tests, 5 skipped, 1 warning; the native workflow passed on Linux, macOS and Windows. Added regressions cover terminal revocation, admin-override rejection, re-enrollment, re-approval/re-grant, approved-identity downgrade, concurrent approval/revocation, one-time invitation consumption, quarantine and unknown persisted state. Hosted CI does not prove physical worker restart, snapshot-restore or peer-sync revocation, nor a real multi-computer network. The merge into PR #200 is f021c57b108033da0960c7814890993c0d18214f; integrated exact-head CI remains pending.",
+          "actual": "PR #231 source head passed 2,360 backend tests, 5 skipped, 1 warning; the native workflow passed on Linux, macOS and Windows. Added regressions cover terminal revocation, admin-override rejection, re-enrollment, re-approval/re-grant, approved-identity downgrade, concurrent approval/revocation, one-time invitation consumption, quarantine and unknown persisted state. Hosted CI does not prove physical worker restart, snapshot-restore or peer-sync revocation, nor a real multi-computer network. The merge into PR #200 is f021c57b108033da0960c7814890993c0d18214f; the integrated PR #200 head e3520e1 passed backend, documentation, mobile and native workflows (runs 46688706284, 46688705487, 46688705422 and 46688705606). Physical worker restart, snapshot restore, peer-sync and multi-computer revocation remain unverified.",
           "platform": "Linux x86_64 hosted native package",
           "observed_at": "2026-12-01T11:07:37Z",
           "sha256": "7ffd7b7296cfe6f5084bdfe9c924f6ca8fcdb5a253e0ee6dda8c277d4d791199"
+        },
+        {
+          "source_sha": "e7a22e677be5c7fbff4396d1bb9786ad1b1ddaa7",
+          "evidence_url": "https://github.com/wests-cmd/kingdom/actions/runs/46688705606",
+          "verifier": "GitHub Actions hosted native runner; archive SHA-256 is a build artifact checksum, not an independent security review",
+          "platform": "Linux x86_64 hosted native runner",
+          "command": "Verified native release workflow: python -m pytest --maxfail=1; build frozen backend; smoke native backend; smoke actual installer; stage and hash platform artifacts.",
+          "expected": "Full regression suite including model transport/profile-fence/embedding tests and native backend/installer smoke pass on the exact integrated PR source.",
+          "actual": "2,413 passed, 5 skipped, 1 warning. Model transport, profile fence, auto-selection and embedding test modules were present in the pytest log. Artifact 15511069666 SHA-256 82ed4b0f8f7a47b8108804ae1208d9fac7c515354c1295d869144b597879c588. PR #200 head e3520e1 was tested in merge commit e7a22e6 against main base d7a62ef. Hosted only; no real model tier or physical device evidence. The full suite included existing revocation/re-enrollment regression coverage. This is hosted source/build evidence, not physical worker restart, snapshot-restore, peer-sync or multi-computer security proof; SEC-05 remains IN_PROGRESS.",
+          "observed_at": "2026-12-01T16:23:00Z",
+          "sha256": "82ed4b0f8f7a47b8108804ae1208d9fac7c515354c1295d869144b597879c588"
+        },
+        {
+          "source_sha": "e7a22e677be5c7fbff4396d1bb9786ad1b1ddaa7",
+          "evidence_url": "https://github.com/wests-cmd/kingdom/actions/runs/46688705606",
+          "verifier": "GitHub Actions hosted native runner; archive SHA-256 is a build artifact checksum, not an independent security review",
+          "platform": "Windows x86_64 hosted native runner",
+          "command": "Verified native release workflow: python -m pytest --maxfail=1; build frozen backend; smoke native backend; smoke actual installer; stage and hash platform artifacts.",
+          "expected": "Full regression suite including model transport/profile-fence/embedding tests and native backend/installer smoke pass on the exact integrated PR source.",
+          "actual": "2,380 passed, 24 skipped, 1 warning. Model transport/profile-fence tests were included in the full suite; native backend and installer setup/dashboard smoke passed. Artifact 15510524169 SHA-256 9f29b0e29856e0f54f5270a1f591111f939902c2f4baa4aa130c8127153d6a1f. Hosted only; no real model tier or physical device evidence. The full suite included existing revocation/re-enrollment regression coverage. This is hosted source/build evidence, not physical worker restart, snapshot-restore, peer-sync or multi-computer security proof; SEC-05 remains IN_PROGRESS.",
+          "observed_at": "2026-12-01T16:29:01Z",
+          "sha256": "9f29b0e29856e0f54f5270a1f591111f939902c2f4baa4aa130c8127153d6a1f"
+        },
+        {
+          "source_sha": "e7a22e677be5c7fbff4396d1bb9786ad1b1ddaa7",
+          "evidence_url": "https://github.com/wests-cmd/kingdom/actions/runs/46688705606",
+          "verifier": "GitHub Actions hosted native runner; archive SHA-256 is a build artifact checksum, not an independent security review",
+          "platform": "Intel macOS x86_64 hosted native runner",
+          "command": "Verified native release workflow: python -m pytest --maxfail=1; build frozen backend; smoke native backend; smoke actual installer; stage and hash platform artifacts.",
+          "expected": "Full regression suite including model transport/profile-fence/embedding tests and native backend/installer smoke pass on the exact integrated PR source.",
+          "actual": "2,413 passed, 5 skipped, 1 warning. Model transport/profile-fence tests were included in the full suite; native backend and installer setup/dashboard smoke passed. Artifact 15512915488 SHA-256 baec9ca22b02723787684de02827d1eb8d03f19c87fd85fd0ee86b61b1f507e0. Hosted only; no real model tier or physical device evidence. The full suite included existing revocation/re-enrollment regression coverage. This is hosted source/build evidence, not physical worker restart, snapshot-restore, peer-sync or multi-computer security proof; SEC-05 remains IN_PROGRESS.",
+          "observed_at": "2026-12-01T16:32:34Z",
+          "sha256": "baec9ca22b02723787684de02827d1eb8d03f19c87fd85fd0ee86b61b1f507e0"
         }
       ]
     },
@@ -731,7 +764,41 @@
         "COHERENCE-01",
         "COHERENCE-02"
       ],
-      "evidence": []
+      "evidence": [
+        {
+          "source_sha": "e7a22e677be5c7fbff4396d1bb9786ad1b1ddaa7",
+          "evidence_url": "https://github.com/wests-cmd/kingdom/actions/runs/46688705606",
+          "verifier": "GitHub Actions hosted native runner; archive SHA-256 is a build artifact checksum, not an independent security review",
+          "platform": "Linux x86_64 hosted native runner",
+          "command": "Verified native release workflow: python -m pytest --maxfail=1; build frozen backend; smoke native backend; smoke actual installer; stage and hash platform artifacts.",
+          "expected": "Full regression suite including model transport/profile-fence/embedding tests and native backend/installer smoke pass on the exact integrated PR source.",
+          "actual": "2,413 passed, 5 skipped, 1 warning. Model transport, profile fence, auto-selection and embedding test modules were present in the pytest log. Artifact 15511069666 SHA-256 82ed4b0f8f7a47b8108804ae1208d9fac7c515354c1295d869144b597879c588. PR #200 head e3520e1 was tested in merge commit e7a22e6 against main base d7a62ef. Hosted only; no real model tier or physical device evidence. This is hosted source/build evidence only; status remains IN_PROGRESS.",
+          "observed_at": "2026-12-01T16:23:00Z",
+          "sha256": "82ed4b0f8f7a47b8108804ae1208d9fac7c515354c1295d869144b597879c588"
+        },
+        {
+          "source_sha": "e7a22e677be5c7fbff4396d1bb9786ad1b1ddaa7",
+          "evidence_url": "https://github.com/wests-cmd/kingdom/actions/runs/46688705606",
+          "verifier": "GitHub Actions hosted native runner; archive SHA-256 is a build artifact checksum, not an independent security review",
+          "platform": "Windows x86_64 hosted native runner",
+          "command": "Verified native release workflow: python -m pytest --maxfail=1; build frozen backend; smoke native backend; smoke actual installer; stage and hash platform artifacts.",
+          "expected": "Full regression suite including model transport/profile-fence/embedding tests and native backend/installer smoke pass on the exact integrated PR source.",
+          "actual": "2,380 passed, 24 skipped, 1 warning. Model transport/profile-fence tests were included in the full suite; native backend and installer setup/dashboard smoke passed. Artifact 15510524169 SHA-256 9f29b0e29856e0f54f5270a1f591111f939902c2f4baa4aa130c8127153d6a1f. Hosted only; no real model tier or physical device evidence. This is hosted source/build evidence only; status remains IN_PROGRESS.",
+          "observed_at": "2026-12-01T16:29:01Z",
+          "sha256": "9f29b0e29856e0f54f5270a1f591111f939902c2f4baa4aa130c8127153d6a1f"
+        },
+        {
+          "source_sha": "e7a22e677be5c7fbff4396d1bb9786ad1b1ddaa7",
+          "evidence_url": "https://github.com/wests-cmd/kingdom/actions/runs/46688705606",
+          "verifier": "GitHub Actions hosted native runner; archive SHA-256 is a build artifact checksum, not an independent security review",
+          "platform": "Intel macOS x86_64 hosted native runner",
+          "command": "Verified native release workflow: python -m pytest --maxfail=1; build frozen backend; smoke native backend; smoke actual installer; stage and hash platform artifacts.",
+          "expected": "Full regression suite including model transport/profile-fence/embedding tests and native backend/installer smoke pass on the exact integrated PR source.",
+          "actual": "2,413 passed, 5 skipped, 1 warning. Model transport/profile-fence tests were included in the full suite; native backend and installer setup/dashboard smoke passed. Artifact 15512915488 SHA-256 baec9ca22b02723787684de02827d1eb8d03f19c87fd85fd0ee86b61b1f507e0. Hosted only; no real model tier or physical device evidence. This is hosted source/build evidence only; status remains IN_PROGRESS.",
+          "observed_at": "2026-12-01T16:32:34Z",
+          "sha256": "baec9ca22b02723787684de02827d1eb8d03f19c87fd85fd0ee86b61b1f507e0"
+        }
+      ]
     },
     {
       "id": "COHERENCE-05",
@@ -845,6 +912,39 @@
           "actual": "Native installer smoke passed in run 46604986217. The release staging gate verified dashboardLoaded, profilePersisted, catalogLoaded, realtimeConnected, runtimeStarted, runtimeStopped, and taskExecuted with VERIFIED result; accessibility and mission workspace evidence also passed. The Windows job additionally satisfied its update-control and existing-data-preservation checks. This is hosted runner smoke, not a physical user-machine install or a real upgrade/rollback from v1.2.11. Artifact 15465768963 ZIP SHA-256 871ee67e7e7c875d0fc3640f86a3da22eae3fa3501a41879a4f73c34d23d54aa; unsigned package.",
           "observed_at": "2026-12-01T08:21:33Z",
           "sha256": "871ee67e7e7c875d0fc3640f86a3da22eae3fa3501a41879a4f73c34d23d54aa"
+        },
+        {
+          "source_sha": "e7a22e677be5c7fbff4396d1bb9786ad1b1ddaa7",
+          "evidence_url": "https://github.com/wests-cmd/kingdom/actions/runs/46688705606",
+          "verifier": "GitHub Actions hosted native runner; archive SHA-256 is a build artifact checksum, not an independent security review",
+          "platform": "Linux x86_64 hosted native runner",
+          "command": "Verified native release workflow: python -m pytest --maxfail=1; build frozen backend; smoke native backend; smoke actual installer; stage and hash platform artifacts.",
+          "expected": "Full regression suite including model transport/profile-fence/embedding tests and native backend/installer smoke pass on the exact integrated PR source.",
+          "actual": "2,413 passed, 5 skipped, 1 warning. Model transport, profile fence, auto-selection and embedding test modules were present in the pytest log. Artifact 15511069666 SHA-256 82ed4b0f8f7a47b8108804ae1208d9fac7c515354c1295d869144b597879c588. PR #200 head e3520e1 was tested in merge commit e7a22e6 against main base d7a62ef. Hosted only; no real model tier or physical device evidence. This is hosted source/build evidence only; status remains IN_PROGRESS.",
+          "observed_at": "2026-12-01T16:23:00Z",
+          "sha256": "82ed4b0f8f7a47b8108804ae1208d9fac7c515354c1295d869144b597879c588"
+        },
+        {
+          "source_sha": "e7a22e677be5c7fbff4396d1bb9786ad1b1ddaa7",
+          "evidence_url": "https://github.com/wests-cmd/kingdom/actions/runs/46688705606",
+          "verifier": "GitHub Actions hosted native runner; archive SHA-256 is a build artifact checksum, not an independent security review",
+          "platform": "Windows x86_64 hosted native runner",
+          "command": "Verified native release workflow: python -m pytest --maxfail=1; build frozen backend; smoke native backend; smoke actual installer; stage and hash platform artifacts.",
+          "expected": "Full regression suite including model transport/profile-fence/embedding tests and native backend/installer smoke pass on the exact integrated PR source.",
+          "actual": "2,380 passed, 24 skipped, 1 warning. Model transport/profile-fence tests were included in the full suite; native backend and installer setup/dashboard smoke passed. Artifact 15510524169 SHA-256 9f29b0e29856e0f54f5270a1f591111f939902c2f4baa4aa130c8127153d6a1f. Hosted only; no real model tier or physical device evidence. This is hosted source/build evidence only; status remains IN_PROGRESS.",
+          "observed_at": "2026-12-01T16:29:01Z",
+          "sha256": "9f29b0e29856e0f54f5270a1f591111f939902c2f4baa4aa130c8127153d6a1f"
+        },
+        {
+          "source_sha": "e7a22e677be5c7fbff4396d1bb9786ad1b1ddaa7",
+          "evidence_url": "https://github.com/wests-cmd/kingdom/actions/runs/46688705606",
+          "verifier": "GitHub Actions hosted native runner; archive SHA-256 is a build artifact checksum, not an independent security review",
+          "platform": "Intel macOS x86_64 hosted native runner",
+          "command": "Verified native release workflow: python -m pytest --maxfail=1; build frozen backend; smoke native backend; smoke actual installer; stage and hash platform artifacts.",
+          "expected": "Full regression suite including model transport/profile-fence/embedding tests and native backend/installer smoke pass on the exact integrated PR source.",
+          "actual": "2,413 passed, 5 skipped, 1 warning. Model transport/profile-fence tests were included in the full suite; native backend and installer setup/dashboard smoke passed. Artifact 15512915488 SHA-256 baec9ca22b02723787684de02827d1eb8d03f19c87fd85fd0ee86b61b1f507e0. Hosted only; no real model tier or physical device evidence. This is hosted source/build evidence only; status remains IN_PROGRESS.",
+          "observed_at": "2026-12-01T16:32:34Z",
+          "sha256": "baec9ca22b02723787684de02827d1eb8d03f19c87fd85fd0ee86b61b1f507e0"
         }
       ],
       "source_checkpoint": {
