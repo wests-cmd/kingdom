@@ -4,7 +4,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const crypto = require('crypto');
-const {candidate, newer, verifyFile, handoffScript, DesktopUpdates} = require('./updates');
+const {candidate, newer, verifyFile, handoffScript, DesktopUpdates, releaseChannelFromResources, configureUserDataPath} = require('./updates');
 const release = () => ({tag_name:'v1.2.1', assets:[{name:'Kingdom-Setup-1.2.1.exe',size:3,digest:'sha256:'+'a'.repeat(64),browser_download_url:'https://github.com/wests-cmd/kingdom/releases/download/v1.2.1/Kingdom-Setup-1.2.1.exe'}]});
 test('only newer stable releases with fixed URLs, bounded sizes and digests are accepted',()=>{
  assert.equal(candidate(release(),'1.2.0').available,true);
@@ -31,9 +31,9 @@ test('cached downloads survive restarts but cannot select an outside installer',
   fs.writeFileSync(path.join(directory,'updates',saved.name),'abc');
   fs.writeFileSync(path.join(directory,'updates','ready.json'),JSON.stringify(saved));
   const app={getPath:()=>directory,getVersion:()=> '1.2.0',isPackaged:true};
-  assert.equal(new DesktopUpdates(app).ready.update.latest,'1.2.1');
+  assert.equal(new DesktopUpdates(app,'stable').ready.update.latest,'1.2.1');
   saved.name='../outside.exe';fs.writeFileSync(path.join(directory,'updates','ready.json'),JSON.stringify(saved));
-  assert.equal(new DesktopUpdates(app).ready,null);
+  assert.equal(new DesktopUpdates(app,'stable').ready,null);
  }finally{fs.rmSync(directory,{recursive:true,force:true})}
 });
 test('handoff waits for shutdown, rechecks bytes, preserves data and verifies installation',()=>{
@@ -64,4 +64,77 @@ test('Windows helper survives its launcher and rejects a missing installer', {sk
   assert.equal(result.success,false);
   assert.equal(result.reopenedPID,undefined);
  }finally{fs.rmSync(directory,{recursive:true,force:true,maxRetries:50,retryDelay:100})}
+});
+
+
+test('packaged updater channel comes from the backend build manifest and fails closed',()=>{
+ const directory=fs.mkdtempSync(path.join(os.tmpdir(),'kingdom-release-channel-'));
+ const bin=path.join(directory,'bin');fs.mkdirSync(bin);
+ const manifest=path.join(bin,'kingdom-release.json');
+ try{
+  assert.equal(releaseChannelFromResources(false,directory,'1.3.0'),'development');
+  fs.writeFileSync(manifest,JSON.stringify({version:'1.3.0',release_channel:'preview'}));
+  assert.equal(releaseChannelFromResources(true,directory,'1.3.0'),'preview');
+  fs.writeFileSync(manifest,JSON.stringify({version:'1.3.0'}));
+  assert.equal(releaseChannelFromResources(true,directory,'1.3.0'),'unknown');
+  fs.writeFileSync(manifest,JSON.stringify({version:'1.2.11'}));
+  assert.equal(releaseChannelFromResources(true,directory,'1.2.11'),'stable');
+  fs.writeFileSync(manifest,JSON.stringify({version:'1.2.11',release_channel:'invalid'}));
+  assert.equal(releaseChannelFromResources(true,directory,'1.2.11'),'unknown');
+  assert.equal(releaseChannelFromResources(true,directory,'1.2.10'),'unknown');
+  fs.rmSync(manifest);
+  assert.equal(releaseChannelFromResources(true,directory,'1.3.0'),'unknown');
+ }finally{fs.rmSync(directory,{recursive:true,force:true})}
+});
+
+test('preview development and unknown builds cannot use cached stable updater downloads',async()=>{
+ const directory=fs.mkdtempSync(path.join(os.tmpdir(),'kingdom-channel-update-'));
+ try{
+  const updates=path.join(directory,'updates');fs.mkdirSync(updates);
+  const saved=candidate(release(),'1.2.0');
+  fs.writeFileSync(path.join(updates,saved.name),'abc');
+  fs.writeFileSync(path.join(updates,'ready.json'),JSON.stringify(saved));
+  const app={getPath:()=>directory,getVersion:()=> '1.3.0',isPackaged:true};
+  for(const channel of ['preview','development','unknown']){
+   const updater=new DesktopUpdates(app,channel);
+   assert.equal(updater.status().releaseChannel,channel);
+   assert.equal(updater.status().supported,false);
+   assert.equal(updater.status().ready,null);
+   const checked=await updater.check();
+   assert.equal(checked.available,false);
+   assert.match(checked.reason,/disabled/);
+   await assert.rejects(()=>updater.download(),/disabled/);
+   await assert.rejects(()=>updater.install(),/disabled/);
+  }
+ }finally{fs.rmSync(directory,{recursive:true,force:true,maxRetries:20,retryDelay:100})}
+});
+
+
+test('unidentified updater construction fails closed by default',()=>{
+ const app={getPath:()=>os.tmpdir(),getVersion:()=> '1.3.0',isPackaged:true};
+ const updater=new DesktopUpdates(app);
+ assert.equal(updater.status().releaseChannel,'unknown');
+ assert.equal(updater.status().supported,false);
+});
+
+
+test('preview and development use isolated data roots while stable preserves existing data', () => {
+ const appData = path.join(os.tmpdir(), 'kingdom-app-data-fixture');
+ const stableData = path.join(appData, 'kingdom-desktop');
+ let userData = stableData;
+ const app = {
+  getPath(name) { return name === 'appData' ? appData : userData; },
+  setPath(name, value) { if (name !== 'userData') throw new Error('unexpected path'); userData = value; }
+ };
+ assert.equal(configureUserDataPath(app, 'stable'), stableData);
+ for (const channel of ['preview', 'development', 'unknown']) {
+  userData = stableData;
+  const target = configureUserDataPath(app, channel);
+  assert.equal(target, path.join(appData, `Kingdom-${channel[0].toUpperCase()}${channel.slice(1)}`));
+  assert.equal(userData, target);
+  assert.notEqual(target, stableData);
+ }
+ userData = stableData;
+ assert.equal(configureUserDataPath(app, 'preview', true), stableData);
+ assert.equal(userData, stableData);
 });
