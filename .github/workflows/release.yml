@@ -25,12 +25,15 @@ permissions:
   contents: read
 
 concurrency:
-  group: native-release-${{ github.ref }}
+  # A ref-scoped group keeps only one pending slot; GitHub replaces older pending runs.
+  # Include run_id so every commit's native verification remains queued independently.
+  group: native-release-${{ github.ref }}-${{ github.run_id }}
   cancel-in-progress: false
 
 jobs:
   identity:
     name: Resolve reviewed release identity
+    needs: refresh-desktop-lockfile
     runs-on: ubuntu-latest
     outputs:
       version: ${{ steps.release.outputs.version }}
@@ -38,6 +41,10 @@ jobs:
       notes: ${{ steps.release.outputs.notes }}
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: kingdom-desktop-lock-refresh
+          path: desktop
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
@@ -46,12 +53,49 @@ jobs:
       - id: release
         run: python scripts/validate_version.py --release-identity >> "$GITHUB_OUTPUT"
 
+  refresh-desktop-lockfile:
+    name: Resolve and audit desktop dependency lock
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Resolve package lock without lifecycle scripts
+        working-directory: desktop
+        run: npm install --package-lock-only --ignore-scripts --no-audit --no-fund
+      - name: Apply only compatible fixes and require a clean audit
+        working-directory: desktop
+        shell: bash
+        run: |
+          set +e
+          npm audit fix --package-lock-only --ignore-scripts --no-fund
+          fix_status=$?
+          set -e
+          npm audit --audit-level=moderate --json > desktop-audit.json
+          printf 'npm_audit_fix_exit=%s\\n' "$fix_status" > desktop-lock-refresh.txt
+          sha256sum package-lock.json >> desktop-lock-refresh.txt
+          node -e "const p=require('./package-lock.json').packages; for (const n of ['tar','minimatch','glob','uuid']) console.log(n, p['node_modules/'+n]?.version || 'absent')" > desktop-dependency-tree.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: kingdom-desktop-lock-refresh
+          path: |
+            desktop/package-lock.json
+            desktop/desktop-audit.json
+            desktop/desktop-lock-refresh.txt
+            desktop/desktop-dependency-tree.txt
+          if-no-files-found: error
+
   native-build:
     name: Verify ${{ matrix.platform }} x86_64
     needs: identity
     env:
       RELEASE_VERSION: ${{ needs.identity.outputs.version }}
       RELEASE_TAG: ${{ needs.identity.outputs.tag }}
+      RELEASE_CHANNEL: ${{ github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/')) && 'stable' || 'preview' }}
+      KINGDOM_RELEASE_CHANNEL: ${{ github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/')) && 'stable' || 'preview' }}
+      KINGDOM_BUILD_REVISION: ${{ github.sha }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     strategy:
@@ -122,12 +166,13 @@ jobs:
       - name: Build frontend
         run: |
           npm --prefix frontend ci
-          npm --prefix frontend audit --audit-level=high
+          npm --prefix frontend audit --audit-level=moderate
           npm --prefix frontend run build
       - name: Validate version and run tests against built web assets
         run: |
           python scripts/validate_version.py --tag "$RELEASE_TAG"
           node --test desktop/launcher.test.js
+          node --test desktop/updates.test.js
           python -m pytest --maxfail=1
       - name: Build native frozen backend
         run: python scripts/build_native_backend.py
@@ -138,7 +183,7 @@ jobs:
           CSC_IDENTITY_AUTO_DISCOVERY: 'false'
         run: |
           npm --prefix desktop ci
-          npm --prefix desktop audit --audit-level=high
+          npm --prefix desktop audit --audit-level=moderate
           npm --prefix desktop run build -- --x64 --publish never
       - name: Exercise actual native installer setup and dashboard
         run: python scripts/smoke_native_installer.py '${{ matrix.platform }}'
@@ -150,7 +195,7 @@ jobs:
           path: evidence/
           retention-days: 3
       - name: Stage required installers, hashes, and evidence
-        run: python scripts/release_artifacts.py stage --platform '${{ matrix.platform }}' --version "$RELEASE_VERSION" --commit '${{ github.sha }}'
+        run: python scripts/release_artifacts.py stage --platform '${{ matrix.platform }}' --version "$RELEASE_VERSION" --commit '${{ github.sha }}' --channel "$RELEASE_CHANNEL"
       - uses: actions/upload-artifact@v4
         with:
           name: kingdom-verified-${{ matrix.platform }}
@@ -158,14 +203,48 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
+  verify-build:
+    name: Verify cross-platform build manifests
+    if: ${{ github.event_name != 'push' || github.ref != 'refs/heads/main' }}
+    needs: [identity, native-build]
+    env:
+      RELEASE_VERSION: ${{ needs.identity.outputs.version }}
+      RELEASE_CHANNEL: ${{ github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/')) && 'stable' || 'preview' }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: kingdom-verified-*
+          merge-multiple: true
+          path: release_staging
+      - name: Verify all platform manifests and artifact bytes
+        run: |
+          python scripts/release_artifacts.py verify --version "$RELEASE_VERSION" --commit '${{ github.sha }}' --channel "$RELEASE_CHANNEL" --directory release_staging
+          cd release_staging
+          sha256sum -c SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: kingdom-build-manifest
+          path: release_staging/release-manifest.json
+          if-no-files-found: error
+          retention-days: 30
+
   publish:
     name: Publish verified release
-    if: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/main' }}
+    if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
     needs: [identity, native-build]
     env:
       RELEASE_VERSION: ${{ needs.identity.outputs.version }}
       RELEASE_TAG: ${{ needs.identity.outputs.tag }}
       RELEASE_NOTES: ${{ needs.identity.outputs.notes }}
+      RELEASE_CHANNEL: stable
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -182,7 +261,7 @@ jobs:
           path: release_staging
       - name: Independently verify downloaded build artifacts
         run: |
-          python scripts/release_artifacts.py verify --version "$RELEASE_VERSION" --commit '${{ github.sha }}'
+          python scripts/release_artifacts.py verify --version "$RELEASE_VERSION" --commit '${{ github.sha }}' --channel "$RELEASE_CHANNEL"
           cd release_staging
           sha256sum -c SHA256SUMS
       - name: Require release-ready P0/P1 ledger and dependencies

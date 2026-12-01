@@ -4,26 +4,32 @@
 
 Published stable: [v1.2.11](https://github.com/wests-cmd/kingdom/releases/tag/v1.2.11). The v1.3.0 candidate is on [PR #200](https://github.com/wests-cmd/kingdom/pull/200). Native CI artifacts are opt-in test downloads, not stable releases.
 
-## Two-track delivery
+## Three distinct delivery channels
 
-1. Stable: latest published release only; pin download links and checksums to its exact verified asset inventory.
-2. Preview: immutable source SHA and native workflow run; expose artifacts only after the exact-source native test passes. Label the branch, version, SHA, platform, signing limits and expiry. Use a disposable environment or independent backed-up data. Never replace stable assets with a preview.
-3. Compare against the current stable baseline: reproduce the target improvement, confirm regressions and resource use, verify local startup without a mandatory passcode, check full integrated task/approval/receipt and recovery paths. Record real model and installed security gates separately. A CI success alone is not promotion evidence.
-4. Promote only when all required gates and independent trust-policy review pass. Prepare a new exact stable version and reviewed notes, merge through normal checks, run the existing exact-main native publication pipeline. Do not move existing tags or delete the rollback release.
-5. After publication verify actual release assets and checksums, reconcile the default README, docs/status and updater-facing metadata. Test installation, health and rollback before advertising new capabilities. Continue the next preview from the newly proven stable baseline.
+1. **Development:** the working branch and pull request are source under review, not a downloadable or supported installer channel.
+2. **Opt-in preview:** expose a downloadable candidate only after the exact current PR #200 source has completed backend, frontend, documentation, mobile and native checks. Verify the native run's source SHA, platform manifests, archive digests, per-file hashes and artifact expiry. Label every artifact as temporary, unsigned where applicable, and not a GitHub Release or stable-updater target. Use a separate disposable installation and data directory. Never replace stable assets.
+3. **Stable:** only the latest published, verified GitHub Release is the supported download and update source. The current stable baseline is v1.2.11.
 
-A preview CI artifact is not a permanent signed prerelease package and must not be advertised as one. The existing stable updater intentionally ignores prereleases. Keep the live-model and physical acceptance gates intact.
+The v1.3.0 preview uses the same application version as the planned stable release. The native desktop updater is `desktop/updates.js`: it reads a version-matched `kingdom-release.json` manifest and only a build explicitly classified as `stable` may query `/releases/latest`. Preview, development and unknown builds fail closed and use separate user-data roots. `backend/system/updater.py` remains a separate stable-feed helper; it is not the native desktop updater entry point. A 1.3.0 preview cannot be upgraded in place to a 1.3.0 stable release because the version is the same and preview updater access is disabled. The preview installer still lacks a distinct native application/install identity, so side-by-side installation is not certified: do not install a preview over a stable copy or on a normal user machine. Use only an isolated disposable test environment until that identity is implemented. No durable public preview release is published today.
+
+Compare each preview against the current stable baseline: reproduce the target improvement, confirm regressions and resource use, verify local startup without mandatory protection, and test the integrated task/approval/receipt and recovery paths. Record real model-size and installed-security gates separately. A CI success alone is not promotion evidence.
+
+Promote only when every required gate and independent protected-policy review passes. Prepare a new exact stable version and reviewed notes, merge through normal checks, and run the existing exact-main native publication pipeline. Never move existing tags or delete the rollback release.
+
+Fleet release reconciliation compares the desired `stable` or `preview` channel with each signed report; an unknown or mismatched channel is never classified as current. Development is not a promotable fleet target.
+
+Stable publication is separately blocked by `scripts/check_completion_evidence.py --require-public-ready`: the existing ledger must be classified `public-ready` or `security-ready`, every P0/P1 item must be `VERIFIED`, and verified items must have verified dependencies plus attributable immutable evidence. The current `source-candidate` classification is not publishable. Preview CI does not change the ledger or unlock stable publication.
+
+After publication, verify actual release assets and checksums; reconcile the default README, documentation, version metadata and updater-facing metadata. Test installation, health and rollback before advertising new capabilities. Continue the next preview from the newly proven stable baseline.
+
+A preview CI artifact is temporary test output, not a permanent signed prerelease package. The stable updater intentionally ignores prereleases. Keep live-model, physical installed and security acceptance gates intact.
+
+The source candidate now reads its immutable build manifest before enabling the desktop updater and gives non-stable builds separate user-data roots (`Kingdom-Preview`, `Kingdom-Development`, or `Kingdom-Unknown`). Stable builds retain the existing data root. The native installer still needs a distinct preview application/install identity before side-by-side installation is certified; do not install a preview over a stable copy. No preview installer or GitHub Release is published by this change.
 
 The canonical version is the literal `STATE['version']` in backend/state.py.
 Native CI resolves it once, validates the four package versions and three lockfile
 root versions, and requires reviewed version-specific release notes. All platform
 builds and aggregate publication use that version and the exact candidate SHA.
-
-Stable publication additionally requires the existing completion ledger to be
-classified `public-ready` (or the stronger `security-ready`) with every P0/P1
-dependency satisfied. A source candidate can still build preview artifacts but
-cannot publish stable. Existing draft or published releases are never deleted or
-replaced; a pre-existing tag must already point at the exact reviewed commit.
 This removes workflow version edits; it does not remove test or publication gates.
 
 Run `python scripts/prepare_version.py X.Y.Z` first. This is a dry-run: it reports
@@ -73,14 +79,17 @@ The documentation workflow runs `python scripts/check_download_inventory.py --of
 on pull requests to validate that the README keeps stable and preview channels
 separate, pins a stable asset inventory, names all three supported x86_64 preview
 artifacts, and discloses that those artifacts are temporary and not updater-visible.
-On main, the same workflow uses read-only GitHub metadata to compare pinned stable
-URLs with the actual latest published release, then checks that PR #200's recorded
-head matches the successful native workflow run and that each platform artifact
-still exists and has not expired. A stale preview link or an out-of-date stable
-asset list fails the documentation check.
+On main and PR #200, the same workflow uses read-only GitHub metadata to compare pinned stable
+URLs with the actual latest published release. An explicit no-download preview state must
+contain no temporary artifact links and no self-referential source/run pointers. When downloads
+are advertised, the check verifies that PR #200's recorded source is an ancestor of the current
+head with only approved pointer-only changes, the native run built that exact source, and each
+platform artifact still exists and has not expired. A stale preview link or an out-of-date
+stable asset list fails the documentation check.
 
 This metadata check does not download installers or certify their bytes. The
 native release workflow remains responsible for archive manifests, per-file
 hashes, installer smoke tests and source identity. Physical installation,
 multi-computer recovery, real model tiers and installed-security acceptance remain
 separate ledger gates; this guard never changes their status.
+

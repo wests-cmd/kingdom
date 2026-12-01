@@ -36,6 +36,11 @@ class ModelService:
         ollama = await self.ollama.health()
         return {"default_provider": self.default_provider, "ollama": ollama, "openai_compatible": {"configured": bool(self.openai_url and self.openai_key)}, "usage": self.usage}
 
+    def require_legacy_local_ollama_headroom(self):
+        """Reuse profile admission for legacy Ollama routes without measuring remote hosts."""
+        from backend.models.capacity import require_local_headroom
+        require_local_headroom({'endpoint': self.ollama.base_url, 'provider': 'ollama'})
+
     async def generate(self, prompt, model=None, provider=None, profile=None, images=None):
         if not profile and not model and not provider:
             from backend.models.profiles import ModelProfiles
@@ -49,6 +54,7 @@ class ModelService:
         provider = provider or self.default_provider
         model = model or self.router.route(prompt)
         if provider == "ollama":
+            self.require_legacy_local_ollama_headroom()
             payload = await self.ollama.generate(model, prompt)
             result = ModelResult("ollama", model, payload.get("response", ""), {"prompt_tokens": payload.get("prompt_eval_count", 0), "completion_tokens": payload.get("eval_count", 0)})
         elif provider == "openai_compatible":
@@ -64,15 +70,20 @@ class ModelService:
         from backend.models.capacity import capacity
         profiles = ModelProfiles(db)
         configured = profiles.list()
+        pooled = isinstance(ident, str) and ident.startswith('pool:')
         if ident == 'auto':
             from backend.models.selection import eligible_profiles
             candidates = await eligible_profiles([profiles.get(p['id'], credential=True) for p in configured],
                                                  characters=len(prompt), images=bool(images))
-        elif ident.startswith('pool:'):
+        elif pooled:
             group = ident.removeprefix('pool:')
             if not group:
                 raise ValueError('Select a named model pool')
-            candidates = [p for p in configured if p.get('pool_group') == group and (not images or p.get('vision'))]
+            from backend.models.selection import eligible_profiles
+            pool_profiles = [profiles.get(p['id'], credential=True) for p in configured if p.get('pool_group') == group]
+            candidates = await eligible_profiles(pool_profiles, characters=len(prompt), images=bool(images))
+            if not candidates:
+                raise ValueError('No eligible model connections in this pool; review hosting consent, installed models and context limits')
         else:
             candidate = profiles.get(ident)
             if images and not candidate.get('vision'):
@@ -80,6 +91,8 @@ class ModelService:
             candidates = [candidate]
         async with capacity.acquire(candidates, server_profiles=configured) as selected:
             profile = profiles.get(selected['id'], credential=True)
+            from backend.models.profile_fence import require_current_profile
+            require_current_profile(selected, profile, automatic=ident == 'auto' or pooled)
             result = await self._generate_connection(prompt, profile, images)
             if ident == 'auto':
                 from backend.models.selection import selection_reason
@@ -90,8 +103,10 @@ class ModelService:
 
     async def _generate_connection(self, prompt, profile, images):
         from backend.runtime.attachments import compact_text
-        from backend.models.profiles import model_tls_context
+        from backend.models.profiles import model_tls_context, validate_model_profile_transport
+        from backend.models.capacity import require_local_headroom
         import base64
+        endpoint = validate_model_profile_transport(profile)
         ident = profile['id']
         if images and not profile.get('vision'):
             raise ValueError('Select a vision-capable model profile to inspect image contents')
@@ -114,8 +129,9 @@ class ModelService:
             body = {'model': profile['model'], 'messages': [{'role': 'user', 'content': content}], 'stream': False}
             if 'max_output_tokens' in profile: body['max_tokens'] = profile['max_output_tokens']
             path = '/chat/completions'
-        async with httpx.AsyncClient(timeout=profile.get('timeout_seconds', 120), follow_redirects=False, verify=model_tls_context(profile)) as client:
-            response = await client.post(profile['endpoint'] + path, headers=headers, json=body)
+        async with httpx.AsyncClient(timeout=profile.get('timeout_seconds', 120), follow_redirects=False, trust_env=False, verify=model_tls_context(profile)) as client:
+            require_local_headroom(profile)
+            response = await client.post(endpoint + path, headers=headers, json=body)
             response.raise_for_status(); payload = response.json()
         if profile['provider'] == 'ollama':
             if payload.get('done') is False or payload.get('done_reason') == 'length':
@@ -134,11 +150,14 @@ class ModelService:
         self._record(result.usage)
         return {**result.export(), 'profile': ident, 'context': {k:v for k,v in context.items() if k != 'text'}}
 
-    async def plan_chat(self, prompt, profile='auto', hosting=None):
+    async def plan_chat(self, prompt, profile='auto', hosting=None, profile_revision=None):
         """Plan through chat connections; coding models are not planner fallbacks."""
-        payload = await self.chat(profile, {'messages': [
+        request = {'messages': [
             {'role': 'system', 'content': 'You are Kingdom’s planning assistant. Identify uncertainty, ask a specific question when needed, and reconsider the answer before proposing work. Never execute or grant authority.'},
-            {'role': 'user', 'content': prompt}]}, planner=True, **({'planner_hosting': hosting} if hosting else {}))
+            {'role': 'user', 'content': prompt}]}
+        if profile_revision is not None:
+            request['_kingdom_profile_revision'] = profile_revision
+        payload = await self.chat(profile, request, planner=True, **({'planner_hosting': hosting} if hosting else {}))
         choice = payload['choices'][0]
         if choice.get('finish_reason') == 'length':
             raise RuntimeError('Planner response was incomplete')
@@ -147,8 +166,8 @@ class ModelService:
     async def chat(self, ident, request, *, planner=False, planner_hosting=None):
         """Forward a complete chat/tool conversation to one owner-approved computer."""
         from backend.models.profiles import ModelProfiles
-        from backend.models.profiles import model_tls_context
-        from backend.models.capacity import capacity
+        from backend.models.profiles import model_tls_context, validate_model_profile_transport
+        from backend.models.capacity import capacity, require_local_headroom
         from backend.storage.db import db
         profiles = ModelProfiles(db)
         configured = profiles.list()
@@ -156,6 +175,7 @@ class ModelService:
             isinstance(part, dict) and part.get('type') in {'image_url', 'input_image', 'image'}
             for part in m['content']) for m in request['messages'])
         automatic = not ident or ident == 'auto'
+        pooled = isinstance(ident, str) and ident.startswith('pool:')
         if automatic:
             import json
             from backend.models.selection import eligible_profiles
@@ -164,9 +184,17 @@ class ModelService:
             if not candidates:
                 from backend.models.selection import ModelSelectionError
                 raise ModelSelectionError('No reachable eligible model connection fits this request. Check tool support, installed models, model host connectivity and context limits in coding setup.')
-        elif ident.startswith('pool:'):
+        elif pooled:
             group = ident.removeprefix('pool:')
-            candidates = [p for p in configured if group and p.get('pool_group') == group and (not has_images or p.get('vision'))]
+            if not group:
+                raise ValueError('Select a named model pool')
+            import json
+            from backend.models.selection import eligible_profiles, ModelSelectionError
+            pool_profiles = [profiles.get(p['id'], credential=True) for p in configured if p.get('pool_group') == group]
+            candidates = await eligible_profiles(pool_profiles, characters=len(json.dumps(request['messages'])),
+                images=has_images, tools=bool(request.get('tools')))
+            if not candidates:
+                raise ModelSelectionError('No reachable eligible model connection in this pool; review hosting consent, capabilities and context limits')
         else:
             candidates = [profiles.get(ident)]
             if has_images and not candidates[0].get('vision'):
@@ -184,6 +212,9 @@ class ModelService:
             candidates=ranked
         async with capacity.acquire(candidates, server_profiles=configured) as selected:
             profile = profiles.get(selected['id'], credential=True)
+            from backend.models.profile_fence import require_current_profile
+            require_current_profile(selected, profile, automatic=automatic or pooled)
+            endpoint = validate_model_profile_transport(profile)
             if '_kingdom_profile_revision' in request and (
                     profile.get('updated_at')!=request['_kingdom_profile_revision'] or profile.get('disabled')):
                 raise ValueError('The approved model connection changed; review a new request')
@@ -213,8 +244,9 @@ class ModelService:
             else:
                 path = '/chat/completions'
             headers = {'Authorization': 'Bearer ' + profile['api_key']} if profile['api_key'] else {}
-            async with httpx.AsyncClient(timeout=profile.get('timeout_seconds', 120), follow_redirects=False, verify=model_tls_context(profile)) as client:
-                response = await client.post(profile['endpoint'] + path, json=body, headers=headers)
+            async with httpx.AsyncClient(timeout=profile.get('timeout_seconds', 120), follow_redirects=False, trust_env=False, verify=model_tls_context(profile)) as client:
+                require_local_headroom(profile)
+                response = await client.post(endpoint + path, json=body, headers=headers)
                 response.raise_for_status()
                 payload = response.json()
             if profile['provider'] == 'ollama':
@@ -237,16 +269,19 @@ class ModelService:
         model = model or self.router.route(prompt)
         if provider != "ollama":
             raise RuntimeError("Streaming currently requires the Ollama provider")
+        self.require_legacy_local_ollama_headroom()
         async for token in self.ollama.stream(model, prompt):
             yield token
 
     async def _generate_openai_compatible(self, model, prompt):
         if not self.openai_url or not self.openai_key:
             raise RuntimeError("OpenAI-compatible provider is not configured")
+        from backend.models.profiles import model_tls_context, normalize_model_endpoint
+        endpoint = normalize_model_endpoint(self.openai_url)
         headers = {"Authorization": f"Bearer {self.openai_key}"}
         body = {"model": model, "messages": [{"role": "user", "content": prompt}], "stream": False}
-        async with httpx.AsyncClient(timeout=60) as client:
-            response = await client.post(f"{self.openai_url}/chat/completions", headers=headers, json=body)
+        async with httpx.AsyncClient(timeout=60, follow_redirects=False, trust_env=False, verify=model_tls_context({})) as client:
+            response = await client.post(f"{endpoint}/chat/completions", headers=headers, json=body)
             response.raise_for_status()
         payload = response.json()
         usage = payload.get("usage", {})

@@ -12,13 +12,24 @@ jobs:
   android-release:
     name: Signed Android release APK
     if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref_name == 'feat/mobile-signing-both')
+    needs: refresh-mobile-lockfile
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
       - uses: actions/setup-node@v4
         with:
           node-version: 24
+      - name: Use the audited mobile dependency lock for this run
+        uses: actions/download-artifact@v4
+        with:
+          name: kingdom-mobile-lock-refresh
+          path: apps/mobile/native
+      - name: Reject known compromised dependencies before npm ci
+        run: python scripts/audit_known_compromises.py
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -29,7 +40,7 @@ jobs:
           accept-android-sdk-licenses: true
       - name: Install Android SDK platform and build tools
         run: sdkmanager --install 'platforms;android-36' 'build-tools;36.0.0' 'platform-tools'
-      - run: npm ci && npm test && npm run build && npx cap sync android
+      - run: npm ci && npm audit --audit-level=moderate && npm test && npm run build && npx cap sync android
         working-directory: apps/mobile/native
       - name: Decode Android release signing key
         env:
@@ -58,7 +69,8 @@ jobs:
           mkdir -p ../platform-output/android
           VERSION=$(node -p "require('../package.json').version")
           cp app/build/outputs/apk/release/app-release.apk "../platform-output/android/kingdom-android-${VERSION}-release.apk"
-          sha256sum ../platform-output/android/*.apk > ../platform-output/android/SHA256SUMS
+          cp ../package-lock.json ../platform-output/android/package-lock.json
+          sha256sum ../platform-output/android/*.apk ../platform-output/android/package-lock.json > ../platform-output/android/SHA256SUMS
       - uses: actions/upload-artifact@v4
         with:
           name: kingdom-android-release-apk
@@ -94,25 +106,63 @@ jobs:
           path: apps/mobile/native/platform-output/android/
   ios-simulator:
     name: iOS Simulator app (not for iPhone distribution)
+    needs: refresh-mobile-lockfile
     runs-on: macos-15
 
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
       - uses: actions/setup-node@v4
         with:
           node-version: 24
-      - run: npm ci && npm test && npm run build && npx cap sync ios
+      - name: Use the audited mobile dependency lock for this run
+        uses: actions/download-artifact@v4
+        with:
+          name: kingdom-mobile-lock-refresh
+          path: apps/mobile/native
+      - name: Reject known compromised dependencies before npm ci
+        run: python scripts/audit_known_compromises.py
+      - run: npm ci && npm audit --audit-level=moderate && npm test && npm run build && npx cap sync ios
         working-directory: apps/mobile/native
+      - name: Clear stale SwiftPM binary artifact caches
+        shell: bash
+        run: |
+          rm -rf "$HOME/Library/Caches/org.swift.swiftpm/artifacts" \
+            "$HOME/Library/Developer/Xcode/DerivedData/SourcePackages/artifacts"
       - name: Build simulator app
         working-directory: apps/mobile/native
+        shell: bash
         run: |
-          xcodebuild -project ios/App/App.xcodeproj -scheme App -configuration Release \
-            -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' \
-            -derivedDataPath build/ios-simulator CODE_SIGNING_ALLOWED=NO build
-          mkdir -p platform-output/ios-simulator
+          set -euo pipefail
+          mkdir -p build platform-output/ios-simulator
+          build_simulator() {
+            xcodebuild -project ios/App/App.xcodeproj -scheme App -configuration Release \
+              -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' \
+              -derivedDataPath build/ios-simulator \
+              -clonedSourcePackagesDirPath "$RUNNER_TEMP/kingdom-swiftpm-checkouts" \
+              CODE_SIGNING_ALLOWED=NO build
+          }
+          set +e
+          build_simulator 2>&1 | tee build/ios-simulator-build.log
+          status=${PIPESTATUS[0]}
+          set -e
+          if [ "$status" -ne 0 ]; then
+            if ! grep -Fq 'already exists in file system' build/ios-simulator-build.log; then
+              exit "$status"
+            fi
+            echo 'SwiftPM binary artifact path collision; clearing disposable caches and retrying once.'
+            rm -rf "$HOME/Library/Caches/org.swift.swiftpm/artifacts" \
+              "$HOME/Library/Developer/Xcode/DerivedData/SourcePackages/artifacts" \
+              "$RUNNER_TEMP/kingdom-swiftpm-checkouts" build/ios-simulator
+            sleep 3
+            build_simulator 2>&1 | tee build/ios-simulator-build-retry.log
+          fi
           ditto -c -k --sequesterRsrc --keepParent build/ios-simulator/Build/Products/Release-iphonesimulator/App.app platform-output/ios-simulator/kingdom-ios-simulator.zip
-          shasum -a 256 platform-output/ios-simulator/kingdom-ios-simulator.zip > platform-output/ios-simulator/SHA256SUMS
+          cp package-lock.json platform-output/ios-simulator/package-lock.json
+          shasum -a 256 platform-output/ios-simulator/kingdom-ios-simulator.zip platform-output/ios-simulator/package-lock.json > platform-output/ios-simulator/SHA256SUMS
       - name: Boot iPhone Simulator and smoke test Kingdom
         working-directory: apps/mobile/native
         run: |
@@ -132,14 +182,25 @@ jobs:
   ios-device:
     name: Signed iOS device IPA
     if: github.event_name == 'workflow_dispatch' && vars.KINGDOM_ENABLE_SIGNED_IOS_RELEASE == 'true'
+    needs: refresh-mobile-lockfile
     runs-on: macos-15
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
       - uses: actions/setup-node@v4
         with:
           node-version: 24
-      - run: npm ci && npm test && npm run build && npx cap sync ios
+      - name: Use the audited mobile dependency lock for this run
+        uses: actions/download-artifact@v4
+        with:
+          name: kingdom-mobile-lock-refresh
+          path: apps/mobile/native
+      - name: Reject known compromised dependencies before npm ci
+        run: python scripts/audit_known_compromises.py
+      - run: npm ci && npm audit --audit-level=moderate && npm test && npm run build && npx cap sync ios
         working-directory: apps/mobile/native
       - name: Import distribution signing certificate and profile
         env:
@@ -185,7 +246,8 @@ jobs:
           xcodebuild -exportArchive -archivePath build/Kingdom.xcarchive -exportOptionsPlist build/ExportOptions.plist -exportPath build/export
           mkdir -p platform-output/ios
           cp build/export/*.ipa "platform-output/ios/kingdom-ios-${VERSION}.ipa"
-          shasum -a 256 platform-output/ios/*.ipa > platform-output/ios/SHA256SUMS
+          cp package-lock.json platform-output/ios/package-lock.json
+          shasum -a 256 platform-output/ios/*.ipa platform-output/ios/package-lock.json > platform-output/ios/SHA256SUMS
       - uses: actions/upload-artifact@v4
         with:
           name: kingdom-ios-release-ipa
@@ -195,13 +257,24 @@ jobs:
   android-debug:
     name: Android debug validation (no publisher secrets)
     if: github.event_name == 'pull_request'
+    needs: refresh-mobile-lockfile
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
       - uses: actions/setup-node@v4
         with:
           node-version: 24
+      - name: Use the audited mobile dependency lock for this run
+        uses: actions/download-artifact@v4
+        with:
+          name: kingdom-mobile-lock-refresh
+          path: apps/mobile/native
+      - name: Reject known compromised dependencies before npm ci
+        run: python scripts/audit_known_compromises.py
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -212,7 +285,7 @@ jobs:
           accept-android-sdk-licenses: true
       - name: Install Android SDK platform and build tools
         run: sdkmanager --install 'platforms;android-36' 'build-tools;36.0.0' 'platform-tools'
-      - run: npm ci && npm test && npm run build && npx cap sync android
+      - run: npm ci && npm audit --audit-level=moderate && npm test && npm run build && npx cap sync android
         working-directory: apps/mobile/native
       - name: Build debug validation APK
         working-directory: apps/mobile/native/android
@@ -221,6 +294,8 @@ jobs:
           ./gradlew --no-daemon assembleDebug
           mkdir -p ../platform-output/android
           cp app/build/outputs/apk/debug/app-debug.apk ../platform-output/android/kingdom-debug.apk
+          cp ../package-lock.json ../platform-output/android/package-lock.json
+          sha256sum ../platform-output/android/kingdom-debug.apk ../platform-output/android/package-lock.json > ../platform-output/android/SHA256SUMS
       - name: Enable hardware acceleration for emulator smoke test
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -248,3 +323,34 @@ jobs:
         with:
           name: kingdom-android-debug-evidence
           path: apps/mobile/native/platform-output/android/
+
+  refresh-mobile-lockfile:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Regenerate lockfile without lifecycle scripts or forced upgrades
+        working-directory: apps/mobile/native
+        run: npm install --package-lock-only --ignore-scripts --no-audit --no-fund
+      - name: Apply only semver-compatible npm audit fixes
+        working-directory: apps/mobile/native
+        shell: bash
+        run: |
+          set +e
+          npm audit fix --package-lock-only --ignore-scripts --no-fund
+          fix_status=$?
+          set -e
+          npm audit --audit-level=moderate --json > mobile-audit.json
+          printf 'npm_audit_fix_exit=%s\n' "$fix_status" > mobile-lock-refresh.txt
+          sha256sum package-lock.json >> mobile-lock-refresh.txt
+          node -e "const p=require('./package-lock.json').packages; for (const n of ['glob','minimatch','tar','uuid']) console.log(n, p['node_modules/'+n]?.version || 'absent')" > mobile-dependency-tree.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: kingdom-mobile-lock-refresh
+          path: |
+            apps/mobile/native/package-lock.json
+            apps/mobile/native/mobile-audit.json
+            apps/mobile/native/mobile-lock-refresh.txt
+            apps/mobile/native/mobile-dependency-tree.txt

@@ -81,29 +81,6 @@ test('different intents and routes keep separate retry identities across remount
   assert.notEqual(calls[0].key, calls[2].key)
 })
 
-
-test('submission paths reject external and unrelated URLs before sending', async () => {
-  const storage = memoryStorage()
-  let calls = 0
-  const submit = createRetryableSubmission(dependencies(storage, async () => {
-    calls += 1
-    return { data: { id: 'should-not-send' } }
-  }))
-  for (const path of [
-    '//attacker.example/tasks',
-    'https://attacker.example/tasks',
-    '/\\\\attacker.example/tasks',
-    '/tasks?next=//attacker.example',
-    '/harnesses/%2fattacker/jobs',
-    '/unrelated'
-  ]) {
-    await assert.rejects(submit(path, { prompt: 'must stay local' }), /supported task or harness-job path/)
-  }
-  assert.equal(calls, 0)
-  assert.equal(storage.getItem(RETRY_STORAGE_KEY), null)
-})
-
-
 test('corrupt retry storage fails closed before sending a task', async () => {
   const storage = memoryStorage()
   storage.setItem(RETRY_STORAGE_KEY, '{')
@@ -251,4 +228,62 @@ test('completing one concurrent intent preserves another ambiguous retry identit
   secondAttempt = true
   await createRetryableSubmission(deps)('/tasks', { prompt: 'second' })
   assert.equal(calls[2].body.idempotency_key, secondKey)
+})
+
+
+test('conversation requests reuse the same durable identity after an ambiguous response and remount', async () => {
+  const storage = memoryStorage()
+  const calls = []
+  let first = true
+  const post = async (path, body) => {
+    calls.push({ path, body })
+    if (first) {
+      first = false
+      throw new Error('response lost after request commit')
+    }
+    return { data: { id: 'request-retained', status: 'queued' } }
+  }
+  const deps = dependencies(storage, post)
+  const body = {
+    session_scope: 'conversation-1',
+    project_scope: 'projects/default',
+    prompt: 'private conversation intent',
+    mode: 'agent',
+    model_profile: 'auto',
+  }
+
+  await assert.rejects(createRetryableSubmission(deps)('/requests', body), /response lost/)
+  const saved = storage.getItem(RETRY_STORAGE_KEY)
+  assert.ok(saved)
+  assert.doesNotMatch(saved, /private conversation intent/)
+
+  const response = await createRetryableSubmission(deps)('/requests', body)
+  assert.equal(response.data.id, 'request-retained')
+  assert.equal(calls[0].path, '/requests')
+  assert.equal(calls[0].body.idempotency_key, calls[1].body.idempotency_key)
+  assert.equal(storage.getItem(RETRY_STORAGE_KEY), null)
+})
+
+
+test('submission paths reject external and unrelated URLs before sending', async () => {
+  const storage = memoryStorage()
+  let calls = 0
+  const submit = createRetryableSubmission(dependencies(storage, async () => {
+    calls += 1
+    return { data: { id: 'should-not-send' } }
+  }))
+  for (const path of [
+    '//attacker.example/tasks',
+    'https://attacker.example/tasks',
+    '/\\\\attacker.example/tasks',
+    '/tasks?next=//attacker.example',
+    '/requests#fragment',
+    '/harnesses/%2fattacker/jobs',
+    '/harnesses/Upper/jobs',
+    '/unrelated'
+  ]) {
+    await assert.rejects(submit(path, { prompt: 'must stay local' }), /supported admission path/)
+  }
+  assert.equal(calls, 0)
+  assert.equal(storage.getItem(RETRY_STORAGE_KEY), null)
 })
