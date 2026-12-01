@@ -130,6 +130,29 @@ async def test_unavailable_local_memory_measurement_fails_closed(profiles, monke
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize('measurement', ['virtual_memory', 'swap_memory'])
+async def test_access_denied_local_memory_measurement_fails_closed(profiles, monkeypatch, measurement):
+    import psutil
+    from backend.models.capacity import capacity
+    from backend.runtime.agent_activity import AgentRejection
+
+    def denied():
+        raise psutil.AccessDenied(pid=123)
+
+    monkeypatch.setattr(psutil, measurement, denied)
+    with model_server() as (endpoint, state):
+        save(profiles, 'local', endpoint)
+        service = ModelService()
+        with pytest.raises(AgentRejection) as failure:
+            await service.chat('local', {'messages': [{'role': 'user', 'content': 'Hello'}]})
+        assert failure.value.code == 'model_resource_unavailable'
+        assert 'AccessDenied' not in str(failure.value)
+        assert state['bodies'] == []
+        assert service.usage['requests'] == 0
+        assert capacity.status(profiles.list())[0]['active'] == 0
+
+
+@pytest.mark.asyncio
 async def test_resource_pressure_never_silently_selects_another_pool_profile(profiles, monkeypatch):
     from backend.models.capacity import capacity
     from backend.runtime.agent_activity import AgentRejection
