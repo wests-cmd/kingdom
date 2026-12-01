@@ -8,7 +8,7 @@ import pytest
 from backend.integrations.ollama.client import OllamaClient
 
 
-def test_legacy_ollama_ignores_proxies_and_refuses_redirects(monkeypatch):
+def test_legacy_ollama_ignores_proxies_and_refuses_redirects(monkeypatch, tmp_path):
     calls = []
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, *args):
