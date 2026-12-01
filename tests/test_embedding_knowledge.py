@@ -295,3 +295,24 @@ async def test_real_local_embedding_ranking_and_scoped_delete(tmp_path):
     assert len(hits) == 2 and all(hit['source'] != 'private.md' for hit in hits)
     knowledge.delete('garden', cats['document_id'])
     assert len(knowledge.list_documents('garden')) == 1
+
+
+@pytest.mark.asyncio
+async def test_embedding_memory_admission_precedes_network(tmp_path, monkeypatch):
+    profiles = ModelProfiles(Database(tmp_path / 'profiles.db'), tmp_path / 'vault')
+    knowledge = service(tmp_path, ProfileEmbeddingProvider(profiles))
+    rejected = []
+
+    def reject(profile):
+        rejected.append(profile['id'])
+        raise ValueError('resource admission rejected')
+
+    monkeypatch.setattr('backend.models.capacity.require_local_headroom', reject)
+    with embedding_server() as (endpoint, calls):
+        profiles.save('embed', {'endpoint': endpoint, 'provider': 'ollama', 'model': 'fixture', 'variant': 'standard'})
+        with pytest.raises(ValueError, match='resource admission rejected'):
+            await knowledge.ingest('project', 'embed', 'source', 'Example document')
+
+    assert rejected == ['embed']
+    assert calls == []
+    assert knowledge.list_documents('project') == []
