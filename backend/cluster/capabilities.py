@@ -16,15 +16,9 @@ SUPPORTED_CAPABILITIES = [
 class CapabilityAuthorizer:
     @staticmethod
     def approve_node_and_capabilities(node_id: str, granted_capabilities: List[str]) -> Optional[Dict[str, Any]]:
-        node = node_registry.get_node(node_id)
-        if not node:
-            return None
-
-        valid_granted = [cap for cap in granted_capabilities if cap in SUPPORTED_CAPABILITIES or cap.endswith(".execute")]
-
-        node.granted_capabilities = valid_granted
-        node_registry.repo.save(node.to_dict())
-        updated = node_registry.update_node_state(node_id, NodeState.APPROVED)
+        valid_granted = [cap for cap in granted_capabilities if isinstance(cap, str) and
+                         (cap in SUPPORTED_CAPABILITIES or cap.endswith(".execute"))]
+        updated = node_registry.approve_pending_node(node_id, valid_granted)
 
         event_bus.publish("cluster.node_approved", {
             "node_id": node_id,
@@ -38,8 +32,8 @@ class CapabilityAuthorizer:
         if not node:
             return False
 
-        state = node.status
-        if state not in [NodeState.APPROVED.value, NodeState.CONNECTED.value, NodeState.APPROVED, NodeState.CONNECTED]:
+        state = node.node_state
+        if state not in [NodeState.APPROVED.value, NodeState.CONNECTED.value]:
             return False
 
         granted = node.granted_capabilities or []
@@ -63,18 +57,16 @@ class CapabilityAuthorizer:
 
     @staticmethod
     def update_capabilities(node_id: str, granted_capabilities: List[str]) -> Optional[Dict[str, Any]]:
-        node = node_registry.get_node(node_id)
-        if not node:
+        valid_granted = [cap for cap in granted_capabilities if isinstance(cap, str) and
+                         (cap in SUPPORTED_CAPABILITIES or cap.endswith(".execute"))]
+        updated = node_registry.update_granted_capabilities(node_id, valid_granted)
+        if not updated:
             return None
-
-        valid_granted = [cap for cap in granted_capabilities if cap in SUPPORTED_CAPABILITIES or cap.endswith(".execute")]
-        node.granted_capabilities = valid_granted
-        node_registry.repo.save(node.to_dict())
 
         event_bus.publish("cluster.capabilities_updated", {
             "node_id": node_id,
             "granted_capabilities": valid_granted
         }, source="capability_authorizer")
-        return node.to_dict()
+        return updated
 
 capability_authorizer = CapabilityAuthorizer()
