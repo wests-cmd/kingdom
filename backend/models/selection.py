@@ -6,7 +6,7 @@ import httpx
 class ModelSelectionError(ValueError):
     """Safe configuration diagnostic; never includes endpoint credentials."""
 
-from backend.models.profiles import model_tls_context
+from backend.models.profiles import model_tls_context, validate_model_profile_transport
 
 
 async def availability(profile):
@@ -14,8 +14,9 @@ async def availability(profile):
     headers = {'Authorization': 'Bearer ' + profile['api_key']} if profile.get('api_key') else {}
     path = '/api/tags' if profile['provider'] == 'ollama' else '/models'
     try:
-        async with httpx.AsyncClient(timeout=3, follow_redirects=False, verify=model_tls_context(profile)) as client:
-            response = await client.get(profile['endpoint'] + path, headers=headers)
+        endpoint = validate_model_profile_transport(profile)
+        async with httpx.AsyncClient(timeout=3, follow_redirects=False, trust_env=False, verify=model_tls_context(profile)) as client:
+            response = await client.get(endpoint + path, headers=headers)
             response.raise_for_status()
             payload = response.json()
         names = {item.get('name') or item.get('model') for item in payload.get('models', [])} if profile['provider'] == 'ollama' else {item.get('id') for item in payload.get('data', [])}

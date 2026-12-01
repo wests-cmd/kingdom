@@ -57,9 +57,10 @@ async def import_discord(scope:str,request:DiscordUpload):
     except ValueError as error:raise HTTPException(400,'Invalid Discord export') from error
     if not request.checksum or not secrets.compare_digest(request.checksum,digest):raise HTTPException(409,'Preview the exact export, scope and embedding connection before importing')
     async def ingest_all():
+        embedding = service.bind_embedding(request.profile)
         results=[]
         for document in documents:
-            results.append(await service.ingest(scope,request.profile,document['source'],document['text'],provenance=document['provenance']))
+            results.append(await service.ingest(scope,embedding,document['source'],document['text'],provenance=document['provenance']))
         return {'documents':results,'scope':scope,'trust':'untrusted','notice':'Sources retain channel/message labels. Repeated unchanged imports reuse embeddings; partial failures preserve completed documents.'}
     return await boundary(ingest_all)
 
