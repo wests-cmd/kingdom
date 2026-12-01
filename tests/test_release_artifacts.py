@@ -43,6 +43,13 @@ def test_native_release_build_uses_the_audited_desktop_lock_before_npm_ci():
         (Path(__file__).resolve().parents[1] / ".github" / "workflows" / "release.yml")
         .read_text(encoding="utf-8")
     )
+    refresh_steps = workflow["jobs"]["refresh-desktop-lockfile"]["steps"]
+    refresh = next(
+        step for step in refresh_steps
+        if step.get("name") == "Apply only compatible fixes and require a clean audit"
+    )
+    assert "printf 'npm_audit_fix_exit=%s\\n'" in refresh["run"]
+    assert "sha256sum package-lock.json" in refresh["run"]
     steps = workflow["jobs"]["native-build"]["steps"]
     download = next(
         i for i, step in enumerate(steps)
