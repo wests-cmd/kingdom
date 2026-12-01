@@ -5,6 +5,7 @@ from pathlib import Path
 import re
 import time
 import ssl
+import certifi
 from urllib.parse import urlsplit, urlunsplit
 from cryptography.fernet import Fernet
 
@@ -28,8 +29,14 @@ def validate_model_endpoint(endpoint):
 
 
 def model_tls_context(config):
+    """Use explicit public roots plus the owner's CA; ignore ambient OpenSSL CA paths."""
     certificate = config.get('ca_certificate', '')
-    return ssl.create_default_context(cadata=certificate) if certificate else True
+    if not certificate:
+        # HTTPX creates its certifi-backed default context when verify=True.
+        # trust_env=False at every caller prevents SSL_CERT_FILE/SSL_CERT_DIR
+        # from becoming an unreviewed trust-root override.
+        return True
+    return ssl.create_default_context(cafile=certifi.where(), cadata=certificate)
 
 def normalize_model_endpoint(endpoint):
     """Validate an endpoint and remove HTTP localhost DNS from the trust boundary."""

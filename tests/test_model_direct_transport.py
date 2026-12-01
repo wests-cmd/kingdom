@@ -187,3 +187,33 @@ def test_private_ca_is_revalidated_before_model_transport():
         validate_model_profile_transport({
             'endpoint': 'https://model.example', 'ca_certificate': 'not a certificate',
         })
+
+
+def test_default_model_tls_does_not_load_ambient_openssl_ca_paths(monkeypatch):
+    import ssl
+    from backend.models.profiles import model_tls_context
+
+    monkeypatch.setenv('SSL_CERT_FILE', '/untrusted/ambient-roots.pem')
+    monkeypatch.setenv('SSL_CERT_DIR', '/untrusted/ambient-roots')
+
+    def forbidden(**_kwargs):
+        pytest.fail('Default TLS trust must be created by HTTPX with trust_env=False')
+
+    monkeypatch.setattr(ssl, 'create_default_context', forbidden)
+    assert model_tls_context({}) is True
+
+
+def test_private_model_ca_uses_explicit_certifi_bundle_not_ambient_paths(monkeypatch):
+    import certifi
+    import ssl
+    from backend.models.profiles import model_tls_context
+
+    monkeypatch.setenv('SSL_CERT_FILE', '/untrusted/ambient-roots.pem')
+    monkeypatch.setenv('SSL_CERT_DIR', '/untrusted/ambient-roots')
+    monkeypatch.setattr(certifi, 'where', lambda: '/explicit/certifi-ca.pem')
+    calls = []
+    expected_context = object()
+    monkeypatch.setattr(ssl, 'create_default_context', lambda **kwargs: calls.append(kwargs) or expected_context)
+
+    assert model_tls_context({'ca_certificate': 'owner-configured-ca'}) is expected_context
+    assert calls == [{'cafile': '/explicit/certifi-ca.pem', 'cadata': 'owner-configured-ca'}]
