@@ -19,13 +19,9 @@ Install and launch Kingdom. On its own computer the opening passcode is optional
 
 ## Try the next Kingdom — v1.3.0 development preview
 
-The new runtime, model capacity, recovery, unified work overview and optional-passcode improvements are being developed in [PR #200](https://github.com/wests-cmd/kingdom/pull/200). This is not the stable release.
+The next runtime is a **development preview**, not the stable release. Draft [PR #200](https://github.com/wests-cmd/kingdom/pull/200) remains under review; the published stable remains **v1.2.11**. Any preview downloads are temporary, opt-in CI artifacts—not a GitHub Release, not a durable preview channel, and not discoverable by the stable updater.
 
-- [Most recent verified native test build inspected](https://github.com/wests-cmd/kingdom/actions/runs/46301747621) — commit `08a78276a8f201ab5ed9762d94b24943691c3958`. Sign in to GitHub and download the OS-specific **kingdom-verified** artifact ZIP at the bottom of the run; extract it, read the included manifest and use the matching installer. These are CI test builds, not a published stable release. Artifacts may expire.
-- [Newest optional-passcode changes and build status](https://github.com/wests-cmd/kingdom/actions/runs/46426296750) — commit `82a8bc87e9f4e7268b73d1a9c0554e87e1efc54f`; this run must finish successfully before use. It adds separate save and enable controls for startup protection.
-- [Current native build history](https://github.com/wests-cmd/kingdom/actions/workflows/release.yml) and [development branch](https://github.com/wests-cmd/kingdom/tree/feat/v1.3.0-unified-runtime-model-matrix).
-
-Use a disposable test environment or separate backed-up installation; do not overwrite your working installation simply to try an unqualified candidate. The stable updater does not select preview artifacts. The preview is promoted only after exact-source regression, comparative improvement, model, installed and security acceptance; the prior stable remains available for recovery. See [release process](docs/RELEASE_PROCESS.md).
+No downloadable preview artifacts are currently available. The previous artifact set was built before the latest product-source change and is no longer the current candidate. New downloads will be linked only after the exact candidate's native CI, platform manifests and checksums pass.
 
 ## Watch: Download and use Kingdom (beginner video)
 
