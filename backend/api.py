@@ -1292,7 +1292,10 @@ def process_node_pairing(request: NodePairRequest):
 @router.post("/nodes/{node_id}/approve")
 def approve_cluster_node(node_id: str, request: NodeApproveRequest):
     k_identity = KingdomIdentity.get_or_create()
-    node = capability_authorizer.approve_node_and_capabilities(node_id, request.granted_capabilities)
+    try:
+        node = capability_authorizer.approve_node_and_capabilities(node_id, request.granted_capabilities)
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
     if not node:
         raise HTTPException(status_code=404, detail="Node not found")
     audit_logger.log_event("node_approved", node_id, k_identity.node_id, {"granted": request.granted_capabilities})
@@ -1357,7 +1360,10 @@ def get_node_capabilities(node_id: str):
 
 @router.post("/nodes/{node_id}/capabilities")
 def update_node_capabilities(node_id: str, request: NodeCapabilitiesRequest):
-    node = capability_authorizer.update_capabilities(node_id, request.granted_capabilities)
+    try:
+        node = capability_authorizer.update_capabilities(node_id, request.granted_capabilities)
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
     if not node:
         raise HTTPException(status_code=404, detail="Node not found")
     return node
