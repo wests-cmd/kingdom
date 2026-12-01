@@ -134,7 +134,6 @@ jobs:
           python - <<'PY'
           from hashlib import sha256
           from pathlib import Path
-          import re
 
           artifact = Path(".desktop-lock-refresh")
           lock = artifact / "package-lock.json"
@@ -143,9 +142,12 @@ jobs:
               raise SystemExit("Audited desktop lock artifact is incomplete.")
           expected = None
           for line in report.read_text(encoding="utf-8").splitlines():
-              match = re.fullmatch(r"([0-9a-f]{64})\\s+package-lock\\.json", line.strip())
-              if match:
-                  expected = match.group(1)
+                  break
+              fields = line.split()
+              if (len(fields) == 2 and fields[1] == "package-lock.json"
+                      and len(fields[0]) == 64
+                      and all(char in "0123456789abcdef" for char in fields[0])):
+                  expected = fields[0]
                   break
           if expected is None or sha256(lock.read_bytes()).hexdigest() != expected:
               raise SystemExit("Audited desktop lock checksum is invalid.")
