@@ -201,16 +201,49 @@
           "actual": "The platform job completed successfully, including version/dependency checks, full pytest, frozen backend, native backend smoke, installer packaging, actual installer setup/dashboard smoke, and staged checksums. Artifact 15462367260 SHA-256 ccf9b605adf1b8f4e5fe44073f69b10e363fd741d5aebbf6d0854db0246ff5e5; retained until 2026-12-31. PR artifact only; not a public release. Physical user-machine installation, upgrade/rollback and multi-computer acceptance remain unverified.",
           "observed_at": "2026-12-01T07:22:41Z",
           "sha256": "ccf9b605adf1b8f4e5fe44073f69b10e363fd741d5aebbf6d0854db0246ff5e5"
+        },
+        {
+          "source_sha": "9d33bb228d559c13170dc899c38185e8b9250c29",
+          "evidence_url": "https://github.com/wests-cmd/kingdom/actions/runs/46604986217",
+          "verifier": "GitHub Actions hosted runner plus independent artifact archive read-back in this run; not a human security review",
+          "platform": "Windows x86_64",
+          "command": "Verified native release run 46604986217: python -m pytest --maxfail=1; python scripts/smoke_native_backend.py; npm --prefix desktop run build -- --x64 --publish never; python scripts/smoke_native_installer.py <platform>; python scripts/release_artifacts.py stage --platform <platform> --version 1.3.0 --commit d26c123b59509f47ee452080cd301bf5f4f1299a; downloaded ZIP and verified every platform-manifest file size and SHA-256.",
+          "expected": "Exact-source native installer, frozen backend, full platform tests, installer setup/dashboard smoke, and manifest file digests all pass.",
+          "actual": "2,270 passed, 24 skipped, 1 warning; native installer setup/dashboard smoke passed. Artifact 15465743021 ZIP SHA-256 55275a527f180e7c535b542f6d619b1773a84332cfc7c36e2cd5643e679cacaa; manifest installer digest: Kingdom-Setup-1.3.0.exe f1e5ddcda4fc5fb8461094723311437c05b89b55d3d9a70eee7297bc3413b3cf. Downloaded archive digest matched GitHub metadata and all manifest-listed file sizes/hashes matched. Expires 2026-12-31. Windows/macOS are unsigned; Intel macOS is not notarized. Hosted only; no physical install, upgrade/rollback, or multi-computer acceptance.",
+          "observed_at": "2026-12-01T08:27:32Z",
+          "sha256": "55275a527f180e7c535b542f6d619b1773a84332cfc7c36e2cd5643e679cacaa"
+        },
+        {
+          "source_sha": "9d33bb228d559c13170dc899c38185e8b9250c29",
+          "evidence_url": "https://github.com/wests-cmd/kingdom/actions/runs/46604986217",
+          "verifier": "GitHub Actions hosted runner plus independent artifact archive read-back in this run; not a human security review",
+          "platform": "Intel macOS x86_64",
+          "command": "Verified native release run 46604986217: python -m pytest --maxfail=1; python scripts/smoke_native_backend.py; npm --prefix desktop run build -- --x64 --publish never; python scripts/smoke_native_installer.py <platform>; python scripts/release_artifacts.py stage --platform <platform> --version 1.3.0 --commit d26c123b59509f47ee452080cd301bf5f4f1299a; downloaded ZIP and verified every platform-manifest file size and SHA-256.",
+          "expected": "Exact-source native installer, frozen backend, full platform tests, installer setup/dashboard smoke, and manifest file digests all pass.",
+          "actual": "2,303 passed, 5 skipped, 1 warning; native installer setup/dashboard smoke passed. Artifact 15466932551 ZIP SHA-256 87c4e84a1c4468d90ace7d04fbe85486c38d2ef5d695e220d30f37245bf1430c; manifest installer digest: Kingdom-1.3.0.dmg 0a5eb355f263fe8daa8f6ec36d49da7718e96432ac1ddf78696671ceb883fa5a. Downloaded archive digest matched GitHub metadata and all manifest-listed file sizes/hashes matched. Expires 2026-12-31. Windows/macOS are unsigned; Intel macOS is not notarized. Hosted only; no physical install, upgrade/rollback, or multi-computer acceptance.",
+          "observed_at": "2026-12-01T08:34:54Z",
+          "sha256": "87c4e84a1c4468d90ace7d04fbe85486c38d2ef5d695e220d30f37245bf1430c"
+        },
+        {
+          "source_sha": "9d33bb228d559c13170dc899c38185e8b9250c29",
+          "evidence_url": "https://github.com/wests-cmd/kingdom/actions/runs/46604986217",
+          "verifier": "GitHub Actions hosted runner plus independent artifact archive read-back in this run; not a human security review",
+          "platform": "Linux x86_64",
+          "command": "Verified native release run 46604986217: python -m pytest --maxfail=1; python scripts/smoke_native_backend.py; npm --prefix desktop run build -- --x64 --publish never; python scripts/smoke_native_installer.py <platform>; python scripts/release_artifacts.py stage --platform <platform> --version 1.3.0 --commit d26c123b59509f47ee452080cd301bf5f4f1299a; downloaded ZIP and verified every platform-manifest file size and SHA-256.",
+          "expected": "Exact-source native installer, frozen backend, full platform tests, installer setup/dashboard smoke, and manifest file digests all pass.",
+          "actual": "2,303 passed, 5 skipped, 1 warning; native installer setup/dashboard smoke passed. Artifact 15465768963 ZIP SHA-256 871ee67e7e7c875d0fc3640f86a3da22eae3fa3501a41879a4f73c34d23d54aa; manifest installer digest: AppImage ebb12811a9d36922e368b8aa43b6f7586bd3f3e387108956d02a2c443613ea48; DEB 6c17859d1dc20d97c0c1fba0cfa8c6bf68039a7f2a9e2c5acbff169e3728e96e. Downloaded archive digest matched GitHub metadata and all manifest-listed file sizes/hashes matched. Expires 2026-12-31. Windows/macOS are unsigned; Intel macOS is not notarized. Hosted only; no physical install, upgrade/rollback, or multi-computer acceptance.",
+          "observed_at": "2026-12-01T08:21:33Z",
+          "sha256": "871ee67e7e7c875d0fc3640f86a3da22eae3fa3501a41879a4f73c34d23d54aa"
         }
       ],
       "source_checkpoint": {
-        "source_sha": "8931a3b7c4c78653eddfe828ce3c14115ebcc0b3",
-        "platform": "GitHub-hosted Windows x86_64, Intel macOS x86_64, and Linux x86_64 native release runners",
-        "command": "Backend/frontend CI 46522988369; documentation 46522988635; mobile companion 46522989407; native release 46522988383; downloaded all three ZIP artifacts, computed ZIP SHA-256, and verified every manifest-listed file size and SHA-256.",
-        "expected": "Build one exact-source v1.3.0 candidate for each supported x86_64 desktop platform, run native installer/dashboard smoke, and retain verifiable platform manifests without publishing or changing stable assets.",
-        "actual": "All four exact-source workflows passed for PR head 8931a3b7c4c78653eddfe828ce3c14115ebcc0b3. The three platform manifests record merge-build commit 1c5b26ca88c9d7df514e2a872c327ff6a54492d8, whose parents are build base ed91e57dc1774df1bbf990e2f552243b94202d93 and the exact PR source head. Windows artifact 15430380189 expires 2026-12-30 UTC; ZIP SHA-256 5b690f7b373a9b6528437379abc34d584a038844392c66599dbed555804d1f10; installer Kingdom-Setup-1.3.0.exe SHA-256 af26c7038e79ad69b1c86806e2e992578ba8dc04c15bddaf31937a21c91a31b9. Intel macOS artifact 15430660489 expires 2026-12-30 UTC; ZIP SHA-256 f097b71b9c0179e49a7a4d3b3e5fdecbdb5df72258d6846265e54c4726ce75a5; installer Kingdom-1.3.0.dmg SHA-256 8cdaa72f01e5c0d1c99c7c32c627230c6cd1cc2f005dbe0a958294f535990550. Linux artifact 15428407109 expires 2026-12-30 UTC; ZIP SHA-256 0d3cf6ee73c6c008c81701c87d92cb7ed42b4cccfc73041f5606b03bd8e1bffb; AppImage SHA-256 d36d65ed7ee313c01a76bc3518b3a55649b436c58ec322b42b89bda95f83d515; Debian package SHA-256 1d29335c6a4594e5702dbd55e0b4c6eaa97d1e967240ce6a078d4235de54b536. Every manifest-listed file matched its recorded size and SHA-256. README and ledger now point to these artifacts; the live inventory checker permits only release-pointer/validator files to change after the recorded artifact source. No release was published.",
-        "remaining": "No physical installed-machine upgrade/rollback was run. Hosted-runner smoke does not satisfy physical Laptop 1/Laptop 2/DT1 or multi-computer acceptance, small/medium/large model evidence, installed-security gates, or a durable isolated opt-in preview channel. Keep v1.2.11 assets and updater unchanged; recheck artifact expiry before download.",
-        "rollback": "No release, tag, stable installer or installed data was changed. The temporary artifacts expire automatically. Remove the preview links with a normal reviewed documentation revert if needed; v1.2.11 remains the stable rollback baseline."
+        "source_sha": "9d33bb228d559c13170dc899c38185e8b9250c29",
+        "platform": "Windows x86_64, Intel macOS x86_64, and Linux x86_64 GitHub-hosted native release runners",
+        "command": "Backend CI 46604986208; documentation 46604986245; mobile companion 46604986293; native release 46604986217; full pytest; native backend and installer smoke; downloaded all three native ZIP artifacts and verified archive and platform-manifest file SHA-256/size entries.",
+        "expected": "Exact PR source head builds all three x86_64 installers against the current main base, passes platform smoke, and retains verifiable per-platform manifests without publishing.",
+        "actual": "All four exact-head workflows completed successfully. PR source head 9d33bb228d559c13170dc899c38185e8b9250c29 was built against main base 1a6a5203614f972f179e2cec8e37bed1a5558b7c; merge-build d26c123b59509f47ee452080cd301bf5f4f1299a has exactly those two parents. Windows pytest 2,270 passed/24 skipped/1 warning; Linux and Intel macOS 2,303 passed/5 skipped/1 warning. All three installer setup/dashboard smoke jobs passed. The three ZIP archive digests match GitHub metadata and every manifest-listed file size/SHA-256 matched on read-back. The PR publish job was skipped. Windows/macOS unsigned; Intel macOS not notarized. Temporary artifacts expire 2026-12-31.",
+        "remaining": "No physical Laptop 1/Laptop 2/DT1 installation, upgrade/rollback from v1.2.11, physical multi-computer acceptance, real model qualification or installed-security certification. The eight protected installed-security gates remain open. No durable opt-in preview channel exists.",
+        "rollback": "No release, tag, stable asset, updater target, application data or authority changed. Temporary artifacts expire automatically; v1.2.11 remains the stable rollback baseline."
       }
     },
     {
@@ -314,16 +347,49 @@
           "actual": "The exact candidate's full pytest suite passed in backend CI 46596571358 and each native platform job in run 46596571339; tests/test_mesh_async_storage.py is included. This does not prove a physical three-node LAN, installed revocation/re-enrollment or offline recovery. Artifact 15462367260 SHA-256 ccf9b605adf1b8f4e5fe44073f69b10e363fd741d5aebbf6d0854db0246ff5e5. Physical multi-computer evidence remains unverified.",
           "observed_at": "2026-12-01T07:22:41Z",
           "sha256": "ccf9b605adf1b8f4e5fe44073f69b10e363fd741d5aebbf6d0854db0246ff5e5"
+        },
+        {
+          "source_sha": "9d33bb228d559c13170dc899c38185e8b9250c29",
+          "evidence_url": "https://github.com/wests-cmd/kingdom/actions/runs/46604986217",
+          "verifier": "GitHub Actions hosted runner plus independent artifact archive read-back in this run; not a human security review",
+          "platform": "Windows x86_64",
+          "command": "python -m pytest --maxfail=1 in native workflow 46604986217; inspect tests/test_mesh_async_storage.py and tests/e2e/test_process_distributed_execution.py output.",
+          "expected": "Blocking SQLite/registry work does not stall the async mesh event loop; local process lifecycle, reconnect and revocation tests pass.",
+          "actual": "tests/test_mesh_async_storage.py: 9 passed. tests/e2e/test_process_distributed_execution.py: 5 passed, 1 skipped; the skipped first test requires an approved real remote POSIX worker via KINGDOM_E2E_REMOTE_CONFIG, which was not configured. Full platform suite: 2,270 passed, 24 skipped, 1 warning. This is hosted CI and local loopback process evidence only; physical multi-computer, installed revocation/re-enrollment and offline recovery remain unverified.",
+          "observed_at": "2026-12-01T08:27:32Z",
+          "sha256": "55275a527f180e7c535b542f6d619b1773a84332cfc7c36e2cd5643e679cacaa"
+        },
+        {
+          "source_sha": "9d33bb228d559c13170dc899c38185e8b9250c29",
+          "evidence_url": "https://github.com/wests-cmd/kingdom/actions/runs/46604986217",
+          "verifier": "GitHub Actions hosted runner plus independent artifact archive read-back in this run; not a human security review",
+          "platform": "Intel macOS x86_64",
+          "command": "python -m pytest --maxfail=1 in native workflow 46604986217; inspect tests/test_mesh_async_storage.py and tests/e2e/test_process_distributed_execution.py output.",
+          "expected": "Blocking SQLite/registry work does not stall the async mesh event loop; local process lifecycle, reconnect and revocation tests pass.",
+          "actual": "tests/test_mesh_async_storage.py: 9 passed. tests/e2e/test_process_distributed_execution.py: 5 passed, 1 skipped; the skipped first test requires an approved real remote POSIX worker via KINGDOM_E2E_REMOTE_CONFIG, which was not configured. Full platform suite: 2,303 passed, 5 skipped, 1 warning. This is hosted CI and local loopback process evidence only; physical multi-computer, installed revocation/re-enrollment and offline recovery remain unverified.",
+          "observed_at": "2026-12-01T08:34:54Z",
+          "sha256": "87c4e84a1c4468d90ace7d04fbe85486c38d2ef5d695e220d30f37245bf1430c"
+        },
+        {
+          "source_sha": "9d33bb228d559c13170dc899c38185e8b9250c29",
+          "evidence_url": "https://github.com/wests-cmd/kingdom/actions/runs/46604986217",
+          "verifier": "GitHub Actions hosted runner plus independent artifact archive read-back in this run; not a human security review",
+          "platform": "Linux x86_64",
+          "command": "python -m pytest --maxfail=1 in native workflow 46604986217; inspect tests/test_mesh_async_storage.py and tests/e2e/test_process_distributed_execution.py output.",
+          "expected": "Blocking SQLite/registry work does not stall the async mesh event loop; local process lifecycle, reconnect and revocation tests pass.",
+          "actual": "tests/test_mesh_async_storage.py: 9 passed. tests/e2e/test_process_distributed_execution.py: 5 passed, 1 skipped; the skipped first test requires an approved real remote POSIX worker via KINGDOM_E2E_REMOTE_CONFIG, which was not configured. Full platform suite: 2,303 passed, 5 skipped, 1 warning. This is hosted CI and local loopback process evidence only; physical multi-computer, installed revocation/re-enrollment and offline recovery remain unverified.",
+          "observed_at": "2026-12-01T08:21:33Z",
+          "sha256": "871ee67e7e7c875d0fc3640f86a3da22eae3fa3501a41879a4f73c34d23d54aa"
         }
       ],
       "source_checkpoint": {
-        "source_sha": "650fa6c4c39720ac2889c85d3209c071a71618ad",
-        "platform": "Windows x86_64 hosted native release runner; Python 3.12; two local worker processes",
-        "command": "Diagnostic-only test harness correction pushed as 650fa6c4c39720ac2889c85d3209c071a71618ad. Exact native workflow 46565351059 is pending; exact backend CI 46565351202 is in progress; mobile 46565351031 and docs 46565351012 are running (docs failed live inventory because the README still pointed at an older source/run before the pointer was refreshed).",
-        "expected": "The two-worker policy timeout produces redacted Commander thread stacks and durable per-process stdout/stderr logs, while no child can block on an unread Windows pipe.",
-        "actual": "The test now starts both workers with the existing _logged_process helper and routes the policy request through _open_http, which triggers the existing filesystem stack-dump and redacted log capture on timeout. This changes test diagnostics only; it is not a runtime repair and does not claim the timeout is fixed.",
-        "remaining": "Re-run the exact current head after the README pointer is refreshed. If Windows still fails, inspect captured Commander stacks and both worker logs, identify the blocked codepath/lock, implement a focused production fix, and rerun the real-process regression. Keep MESH-01 IN_PROGRESS; hosted CI does not replace physical multi-computer acceptance.",
-        "rollback": "The change is confined to tests/e2e/test_process_distributed_execution.py and can be reverted independently if diagnostic capture fails. No production runtime, database schema, stable release, installer or device state was changed."
+        "source_sha": "9d33bb228d559c13170dc899c38185e8b9250c29",
+        "platform": "Windows, Linux and Intel macOS x86_64 hosted runners; local Commander/Knight OS processes communicating over loopback",
+        "command": "Native release workflow 46604986217: python -m pytest --maxfail=1; tests/test_mesh_async_storage.py; tests/e2e/test_process_distributed_execution.py.",
+        "expected": "Blocking SQLite and registry operations stay off the async network event loop; local process enrollment, task execution, restart/reconnect and revocation tests pass.",
+        "actual": "tests/test_mesh_async_storage.py passed all 9 cases on each platform. tests/e2e/test_process_distributed_execution.py reported s.....: five local process tests passed; the real remote POSIX worker test was skipped because KINGDOM_E2E_REMOTE_CONFIG was not supplied. Full suite: Windows 2,270 passed/24 skipped; Linux and Intel macOS 2,303 passed/5 skipped. This proves hosted and loopback behavior, not a physical multi-computer network.",
+        "remaining": "Run a real approved second computer/three-node LAN, offline recovery, installed revocation/re-enrollment, TLS identity and split-brain tests.",
+        "rollback": "No schema migration or stable deployment occurred. Revert the mesh event-loop offload through a reviewed PR if a regression is found."
       },
       "diagnostic_history": [
         {
@@ -386,8 +452,39 @@
           "actual": "iOS simulator app built and launched in hosted iPhone Simulator. Signed iOS device IPA job was skipped. Artifact 15461852116 SHA-256 fcd872bb37b3e2b0a6575afc27a4f7ba7f7e3ccb7f0a94251dcb27944b1da3f4; no physical phone, signed package, store compliance or real-device pairing evidence.",
           "observed_at": "2026-12-01T07:19:25Z",
           "sha256": "fcd872bb37b3e2b0a6575afc27a4f7ba7f7e3ccb7f0a94251dcb27944b1da3f4"
+        },
+        {
+          "source_sha": "9d33bb228d559c13170dc899c38185e8b9250c29",
+          "evidence_url": "https://github.com/wests-cmd/kingdom/actions/runs/46604986293",
+          "verifier": "GitHub Actions hosted Android emulator plus independent archive read-back; not a physical device or human security review",
+          "platform": "Android x86_64 hosted emulator debug validation",
+          "command": "Mobile workflow 46604986293; build and launch debug APK in hosted emulator; download artifact 15467500771 and verify archive digest and contained file hashes.",
+          "expected": "Build and launch a debug companion in the emulator without claiming a signed or public phone release.",
+          "actual": "Workflow completed successfully. Artifact 15467500771 ZIP SHA-256 444a6891f4aa80eaabd29e80b06242083c35768ee55b8e9d7d092b2c391e6da0; contained kingdom-debug.apk SHA-256 a2181ad2eb067e8018753c67e29a08a32543ddf6b6ddd265f250649e4b80df5d. Activity, UI XML, screenshot and logcat are included. Signed Android release job skipped; no physical phone, signed package, store compliance or real-device pairing.",
+          "observed_at": "2026-12-01T08:33:13Z",
+          "sha256": "444a6891f4aa80eaabd29e80b06242083c35768ee55b8e9d7d092b2c391e6da0"
+        },
+        {
+          "source_sha": "9d33bb228d559c13170dc899c38185e8b9250c29",
+          "evidence_url": "https://github.com/wests-cmd/kingdom/actions/runs/46604986293",
+          "verifier": "GitHub Actions hosted iPhone Simulator plus independent archive read-back; not a physical device or human security review",
+          "platform": "Intel macOS hosted iPhone Simulator",
+          "command": "Mobile workflow 46604986293; build and launch iOS Simulator app; download artifact 15465677027 and verify archive digest and contained file hashes.",
+          "expected": "Build and launch a simulator app without claiming a signed iPhone IPA.",
+          "actual": "Workflow completed successfully. Artifact 15465677027 ZIP SHA-256 2974925731a5cb53bb8f4e8602ac91f2088e62c832c0568549ae9a5b1d1579e7; contained kingdom-ios-simulator.zip SHA-256 da7f4d1c50ebcd201f72325048aa6cfa73e29669f6808e264d44a81fd1ef5640. Startup screenshot and SHA256SUMS are included. Signed iOS device IPA job skipped; no physical iPhone, signed package, store compliance or real-device pairing.",
+          "observed_at": "2026-12-01T08:20:32Z",
+          "sha256": "2974925731a5cb53bb8f4e8602ac91f2088e62c832c0568549ae9a5b1d1579e7"
         }
-      ]
+      ],
+      "source_checkpoint": {
+        "source_sha": "9d33bb228d559c13170dc899c38185e8b9250c29",
+        "platform": "Android x86_64 hosted emulator and Intel macOS hosted iPhone Simulator",
+        "command": "Mobile workflow 46604986293; download artifacts 15467500771 and 15465677027; verify GitHub archive digests and contained APK/simulator files.",
+        "expected": "Build and launch Android debug and iOS simulator companion apps without implying signed or installable phone packages.",
+        "actual": "Android debug APK built and launched in hosted emulator; iOS simulator app built and launched in hosted iPhone Simulator. Archive hashes matched GitHub metadata and contained package hashes were checked. Signed Android APK and iOS IPA jobs were skipped; no physical phone or real-device pairing.",
+        "remaining": "Signed Android APK/iOS IPA, store compliance, physical Android/iPhone installation, real pairing, permission and network-security acceptance.",
+        "rollback": "No signed package, store publication, phone trust or device data changed."
+      }
     },
     {
       "id": "REL-02",
@@ -415,13 +512,13 @@
         "CORE-01"
       ],
       "source_checkpoint": {
-        "source_sha": "e7f9e8e151bcdd6d5e803213e4715db26ce58d80",
-        "platform": "Windows x64, Python 3.12.14, SQLite WAL",
-        "command": "python -m pytest -q tests/test_direct_admission.py tests/test_work_projection.py tests/test_durable_task_admission.py tests/test_harness_connections.py tests/test_request_bridge.py tests/test_request_recovery.py tests/test_shared_work_integration.py tests/test_execution_policy.py tests/test_completion_evidence.py",
-        "expected": "Authenticated same-intent retries retain an existing execution, approval and result. Competing different intents conflict. One harmless harness child runs after approval.",
-        "actual": "141 passed. A disposable check with the persisted fingerprint comparison removed failed the two-operator-intent race regression as expected.",
-        "remaining": "Collect CI for this candidate and qualify remaining clients, installed recovery, external effect reconciliation and cross-computer authority.",
-        "rollback": "If reverted before deployment, no schema rollback is needed. If deployed, reconcile any previously keyed client submissions before allowing retries against an older runtime."
+        "source_sha": "9d33bb228d559c13170dc899c38185e8b9250c29",
+        "platform": "Windows, Linux and Intel macOS hosted CI; Python 3.12 and Node 24",
+        "command": "Backend CI 46604986208: python -m pytest and node --test frontend/tests/*.test.js apps/mobile/mobile-client.test.js desktop/*.test.js; native workflow 46604986217: full pytest matrix.",
+        "expected": "Same-intent direct and harness retries preserve durable identity; competing intents conflict; request recovery is scoped and repeatable; browser retry reuses its idempotency key.",
+        "actual": "Backend full pytest passed 2,303 tests with 5 skipped and 1 warning; tests/test_durable_task_admission.py had 5 passing cases and tests/test_request_recovery.py had 12 passing cases. Frontend contract tests included retryableSubmission.test.js and realtimeClient.test.js. All three native platform suites passed. Hosted tests only; retry state is per-tab and cross-tab/browser reload plus installed multi-host acceptance remain unverified.",
+        "remaining": "Cross-tab/browser storage persistence, installed client recovery across process restart, physical multi-host acceptance, real effect reconciliation and independent receipts.",
+        "rollback": "No schema migration occurred. If reverted before deployment no data change is needed; after deployment reconcile keyed client submissions before older clients can retry."
       },
       "evidence": [
         {
@@ -489,6 +586,39 @@
           "actual": "Backend CI run 46596571358 passed the full pytest suite and frontend contract tests; native run 46596571339 passed full pytest on Windows, Intel macOS and Linux. The exact integrated source includes PR #216 mesh offload and PR #217 direct retry identity. Hosted evidence only; no physical multi-host acceptance. Artifact 15462367260 SHA-256 ccf9b605adf1b8f4e5fe44073f69b10e363fd741d5aebbf6d0854db0246ff5e5; no installed physical computer or cross-tab browser acceptance.",
           "observed_at": "2026-12-01T07:22:41Z",
           "sha256": "ccf9b605adf1b8f4e5fe44073f69b10e363fd741d5aebbf6d0854db0246ff5e5"
+        },
+        {
+          "source_sha": "9d33bb228d559c13170dc899c38185e8b9250c29",
+          "evidence_url": "https://github.com/wests-cmd/kingdom/actions/runs/46604986208",
+          "verifier": "GitHub Actions hosted runner plus independent artifact archive read-back in this run; not a human security review",
+          "platform": "Windows x86_64",
+          "command": "Backend CI 46604986208: python -m pytest and node --test frontend/tests/*.test.js apps/mobile/mobile-client.test.js desktop/*.test.js; native workflow 46604986217: python -m pytest --maxfail=1.",
+          "expected": "Same-intent direct/harness retries preserve durable identity and recovery; different intents conflict; client retry uses the same idempotency key.",
+          "actual": "Backend CI 46604986208 passed the full pytest suite (2,303 passed, 5 skipped, 1 warning); tests/test_durable_task_admission.py had 5 passing cases and tests/test_request_recovery.py had 12 passing cases. Frontend job ran node --test frontend/tests/*.test.js apps/mobile/mobile-client.test.js desktop/*.test.js, including retryableSubmission.test.js and realtimeClient.test.js. Native platform suite: 2,270 passed, 24 skipped, 1 warning. Hosted source tests only; browser retry remains per-tab, and cross-tab plus installed multi-host acceptance remain unverified.",
+          "observed_at": "2026-12-01T08:27:32Z",
+          "sha256": "55275a527f180e7c535b542f6d619b1773a84332cfc7c36e2cd5643e679cacaa"
+        },
+        {
+          "source_sha": "9d33bb228d559c13170dc899c38185e8b9250c29",
+          "evidence_url": "https://github.com/wests-cmd/kingdom/actions/runs/46604986208",
+          "verifier": "GitHub Actions hosted runner plus independent artifact archive read-back in this run; not a human security review",
+          "platform": "Intel macOS x86_64",
+          "command": "Backend CI 46604986208: python -m pytest and node --test frontend/tests/*.test.js apps/mobile/mobile-client.test.js desktop/*.test.js; native workflow 46604986217: python -m pytest --maxfail=1.",
+          "expected": "Same-intent direct/harness retries preserve durable identity and recovery; different intents conflict; client retry uses the same idempotency key.",
+          "actual": "Backend CI 46604986208 passed the full pytest suite (2,303 passed, 5 skipped, 1 warning); tests/test_durable_task_admission.py had 5 passing cases and tests/test_request_recovery.py had 12 passing cases. Frontend job ran node --test frontend/tests/*.test.js apps/mobile/mobile-client.test.js desktop/*.test.js, including retryableSubmission.test.js and realtimeClient.test.js. Native platform suite: 2,303 passed, 5 skipped, 1 warning. Hosted source tests only; browser retry remains per-tab, and cross-tab plus installed multi-host acceptance remain unverified.",
+          "observed_at": "2026-12-01T08:34:54Z",
+          "sha256": "87c4e84a1c4468d90ace7d04fbe85486c38d2ef5d695e220d30f37245bf1430c"
+        },
+        {
+          "source_sha": "9d33bb228d559c13170dc899c38185e8b9250c29",
+          "evidence_url": "https://github.com/wests-cmd/kingdom/actions/runs/46604986208",
+          "verifier": "GitHub Actions hosted runner plus independent artifact archive read-back in this run; not a human security review",
+          "platform": "Linux x86_64",
+          "command": "Backend CI 46604986208: python -m pytest and node --test frontend/tests/*.test.js apps/mobile/mobile-client.test.js desktop/*.test.js; native workflow 46604986217: python -m pytest --maxfail=1.",
+          "expected": "Same-intent direct/harness retries preserve durable identity and recovery; different intents conflict; client retry uses the same idempotency key.",
+          "actual": "Backend CI 46604986208 passed the full pytest suite (2,303 passed, 5 skipped, 1 warning); tests/test_durable_task_admission.py had 5 passing cases and tests/test_request_recovery.py had 12 passing cases. Frontend job ran node --test frontend/tests/*.test.js apps/mobile/mobile-client.test.js desktop/*.test.js, including retryableSubmission.test.js and realtimeClient.test.js. Native platform suite: 2,303 passed, 5 skipped, 1 warning. Hosted source tests only; browser retry remains per-tab, and cross-tab plus installed multi-host acceptance remain unverified.",
+          "observed_at": "2026-12-01T08:21:33Z",
+          "sha256": "871ee67e7e7c875d0fc3640f86a3da22eae3fa3501a41879a4f73c34d23d54aa"
         }
       ]
     },
@@ -615,7 +745,50 @@
         "COHERENCE-07",
         "COHERENCE-08"
       ],
-      "evidence": []
+      "evidence": [
+        {
+          "source_sha": "9d33bb228d559c13170dc899c38185e8b9250c29",
+          "evidence_url": "https://github.com/wests-cmd/kingdom/actions/runs/46604986217",
+          "verifier": "GitHub Actions hosted runner plus independent artifact archive read-back in this run; not a human security review",
+          "platform": "Windows x86_64",
+          "command": "python scripts/smoke_native_installer.py <platform>; python scripts/release_artifacts.py stage --platform <platform> --version 1.3.0 in native workflow 46604986217.",
+          "expected": "Packaged native app setup, profile persistence, dashboard/catalog, realtime, runtime start/stop and verified task smoke succeed on each supported x86_64 desktop platform.",
+          "actual": "Native installer smoke passed in run 46604986217. The release staging gate verified dashboardLoaded, profilePersisted, catalogLoaded, realtimeConnected, runtimeStarted, runtimeStopped, and taskExecuted with VERIFIED result; accessibility and mission workspace evidence also passed. The Windows job additionally satisfied its update-control and existing-data-preservation checks. This is hosted runner smoke, not a physical user-machine install or a real upgrade/rollback from v1.2.11. Artifact 15465743021 ZIP SHA-256 55275a527f180e7c535b542f6d619b1773a84332cfc7c36e2cd5643e679cacaa; unsigned package.",
+          "observed_at": "2026-12-01T08:27:32Z",
+          "sha256": "55275a527f180e7c535b542f6d619b1773a84332cfc7c36e2cd5643e679cacaa"
+        },
+        {
+          "source_sha": "9d33bb228d559c13170dc899c38185e8b9250c29",
+          "evidence_url": "https://github.com/wests-cmd/kingdom/actions/runs/46604986217",
+          "verifier": "GitHub Actions hosted runner plus independent artifact archive read-back in this run; not a human security review",
+          "platform": "Intel macOS x86_64",
+          "command": "python scripts/smoke_native_installer.py <platform>; python scripts/release_artifacts.py stage --platform <platform> --version 1.3.0 in native workflow 46604986217.",
+          "expected": "Packaged native app setup, profile persistence, dashboard/catalog, realtime, runtime start/stop and verified task smoke succeed on each supported x86_64 desktop platform.",
+          "actual": "Native installer smoke passed in run 46604986217. The release staging gate verified dashboardLoaded, profilePersisted, catalogLoaded, realtimeConnected, runtimeStarted, runtimeStopped, and taskExecuted with VERIFIED result; accessibility and mission workspace evidence also passed. The Windows job additionally satisfied its update-control and existing-data-preservation checks. This is hosted runner smoke, not a physical user-machine install or a real upgrade/rollback from v1.2.11. Artifact 15466932551 ZIP SHA-256 87c4e84a1c4468d90ace7d04fbe85486c38d2ef5d695e220d30f37245bf1430c; unsigned package.",
+          "observed_at": "2026-12-01T08:34:54Z",
+          "sha256": "87c4e84a1c4468d90ace7d04fbe85486c38d2ef5d695e220d30f37245bf1430c"
+        },
+        {
+          "source_sha": "9d33bb228d559c13170dc899c38185e8b9250c29",
+          "evidence_url": "https://github.com/wests-cmd/kingdom/actions/runs/46604986217",
+          "verifier": "GitHub Actions hosted runner plus independent artifact archive read-back in this run; not a human security review",
+          "platform": "Linux x86_64",
+          "command": "python scripts/smoke_native_installer.py <platform>; python scripts/release_artifacts.py stage --platform <platform> --version 1.3.0 in native workflow 46604986217.",
+          "expected": "Packaged native app setup, profile persistence, dashboard/catalog, realtime, runtime start/stop and verified task smoke succeed on each supported x86_64 desktop platform.",
+          "actual": "Native installer smoke passed in run 46604986217. The release staging gate verified dashboardLoaded, profilePersisted, catalogLoaded, realtimeConnected, runtimeStarted, runtimeStopped, and taskExecuted with VERIFIED result; accessibility and mission workspace evidence also passed. The Windows job additionally satisfied its update-control and existing-data-preservation checks. This is hosted runner smoke, not a physical user-machine install or a real upgrade/rollback from v1.2.11. Artifact 15465768963 ZIP SHA-256 871ee67e7e7c875d0fc3640f86a3da22eae3fa3501a41879a4f73c34d23d54aa; unsigned package.",
+          "observed_at": "2026-12-01T08:21:33Z",
+          "sha256": "871ee67e7e7c875d0fc3640f86a3da22eae3fa3501a41879a4f73c34d23d54aa"
+        }
+      ],
+      "source_checkpoint": {
+        "source_sha": "9d33bb228d559c13170dc899c38185e8b9250c29",
+        "platform": "Windows x86_64, Intel macOS x86_64 and Linux x86_64 hosted native installers",
+        "command": "Native release workflow 46604986217: python scripts/smoke_native_installer.py <platform>; python scripts/release_artifacts.py stage; downloaded and verified each platform archive manifest.",
+        "expected": "The packaged desktop app completes setup, profile persistence, dashboard/catalog load, realtime connection, runtime start/stop and a verified task.",
+        "actual": "All three native installer setup/dashboard smoke jobs passed. Staging verified dashboardLoaded, profilePersisted, catalogLoaded, realtimeConnected, runtimeStarted, runtimeStopped and taskExecuted with VERIFIED result; accessibility and mission workspace evidence passed. Windows update-control and existing-data-preservation evidence passed. Hosted smoke only; no physical user-machine installation, v1.2.11 in-place upgrade or rollback was performed. All packages are unsigned; Intel macOS is not notarized.",
+        "remaining": "Physical install/upgrade/rollback, data and authority continuity, physical multi-computer, signed update and installed-security acceptance.",
+        "rollback": "No stable assets, tags, updater state or installed data changed. Retain v1.2.11 as rollback baseline; temporary artifacts expire."
+      }
     }
   ]
 }

@@ -78,6 +78,8 @@ def fixture_compare():
         {"filename": "docs/RELEASE_PROCESS.md"},
         {"filename": "docs/V1_3_REDESIGN.md"},
         {"filename": "docs/WHOLE_PROJECT_COHERENCE.md"},
+        {"filename": "docs/acceptance/failures/desktop-cross-spawn-20261201.md"},
+        {"filename": "docs/acceptance/failures/mobile-swiftpm-artifact-collision-20261201.md"},
     ]}
 
 
@@ -248,6 +250,17 @@ def test_artifact_pointer_may_follow_approved_program_documentation_only():
         merge_commit=fixture_merge_commit(),
     )
     assert errors == []
+
+
+def test_preview_rejects_unrelated_acceptance_note_changes():
+    compare = fixture_compare()
+    compare["files"].append({"filename": "docs/acceptance/failures/unrelated.md"})
+    errors = validate_live(
+        fixture_readme(), fixture_release(), fixture_pr(), fixture_run(), fixture_artifacts(),
+        now=datetime(2026, 11, 30, tzinfo=timezone.utc), compare=compare,
+        merge_commit=fixture_merge_commit(),
+    )
+    assert any("non-pointer/product files" in error for error in errors)
 
 
 def test_live_inventory_workflow_runs_for_pr_200_and_main():

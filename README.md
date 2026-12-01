@@ -19,15 +19,32 @@ Install and launch Kingdom. On its own computer the opening passcode is optional
 
 ## Try the next Kingdom — v1.3.0 development preview
 
-The next runtime is a **development preview**, not the stable release. Draft [PR #200](https://github.com/wests-cmd/kingdom/pull/200) remains under review; the published stable remains **v1.2.11**. Any future downloads are temporary, opt-in CI artifacts—not a GitHub Release, not a durable preview channel, and not discoverable by the stable updater.
+The next runtime is a **development preview**, not the stable release. Draft [PR #200](https://github.com/wests-cmd/kingdom/pull/200) remains under review; the published stable remains **v1.2.11**. These are temporary, opt-in CI artifacts—not a GitHub Release, not a durable preview channel, and not discoverable by the stable updater.
 
-**No downloadable preview artifacts are currently available.** The previous temporary artifacts were built before the current SDK retry-identity update and native iOS build adjustment. They are superseded and intentionally unlinked; do not use those older installers.
+**Exact artifact source and build identity**
+Artifact source PR head: `9d33bb228d559c13170dc899c38185e8b9250c29`.
+Artifact merge-build base: `1a6a5203614f972f179e2cec8e37bed1a5558b7c`.
+Manifest merge-build commit: `d26c123b59509f47ee452080cd301bf5f4f1299a`.
+Current native workflow run: `46604986217`; backend/frontend CI: `46604986208`; documentation: `46604986245`; mobile companion: `46604986293`. All four completed successfully for the recorded PR source head. The native build commit has exactly the recorded main base and PR source as its two parents.
+Artifact retention ends December 31, 2026 (UTC).
 
-New download links will be added only after an exact-source native run completes successfully and its Windows, Intel macOS and Linux manifests and hashes are verified.
+| Platform | Temporary CI artifact | Archive SHA-256 | Installer SHA-256 |
+| --- | --- | --- | --- |
+| Windows x86_64 | [Download ZIP](https://github.com/wests-cmd/kingdom/actions/runs/46604986217/artifacts/15465743021) | `55275a527f180e7c535b542f6d619b1773a84332cfc7c36e2cd5643e679cacaa` | `Kingdom-Setup-1.3.0.exe`: `f1e5ddcda4fc5fb8461094723311437c05b89b55d3d9a70eee7297bc3413b3cf` |
+| Intel macOS x86_64 | [Download ZIP](https://github.com/wests-cmd/kingdom/actions/runs/46604986217/artifacts/15466932551) | `87c4e84a1c4468d90ace7d04fbe85486c38d2ef5d695e220d30f37245bf1430c` | `Kingdom-1.3.0.dmg`: `0a5eb355f263fe8daa8f6ec36d49da7718e96432ac1ddf78696671ceb883fa5a` |
+| Linux x86_64 | [Download ZIP](https://github.com/wests-cmd/kingdom/actions/runs/46604986217/artifacts/15465768963) | `871ee67e7e7c875d0fc3640f86a3da22eae3fa3501a41879a4f73c34d23d54aa` | `Kingdom-1.3.0.AppImage`: `ebb12811a9d36922e368b8aa43b6f7586bd3f3e387108956d02a2c443613ea48`; `kingdom-desktop_1.3.0_amd64.deb`: `6c17859d1dc20d97c0c1fba0cfa8c6bf68039a7f2a9e2c5acbff169e3728e96e` |
 
-**Upgrade boundary:** a future preview package reports version `1.3.0`, and the stable updater reads only GitHub's `/releases/latest` endpoint and requires a strictly newer stable version. If stable `1.3.0` is published, a `1.3.0` preview cannot update in place to the same version. Keep preview and stable in separate installations/data directories; back up compatible data and reinstall stable when promotion occurs. A durable opt-in preview channel has **not** been published.
+Each ZIP includes its platform-specific manifest (`windows-manifest.json`, `macos-manifest.json`, or `linux-manifest.json`) and runner evidence. All three ZIPs were downloaded: their archive SHA-256 values match GitHub's artifact digests, and every file listed in each platform manifest matched its recorded size and SHA-256.
 
-Native CI and emulator checks are not physical installs on Laptop 1, Laptop 2 or DT1, not real small/medium/large model qualification, not multi-computer acceptance, and not installed-security certification. The eight protected installed-security gates remain open; v1.2.11 and its assets are the rollback baseline. See [release process](docs/RELEASE_PROCESS.md) and [native build history](https://github.com/wests-cmd/kingdom/actions/workflows/release.yml).
+Windows and macOS installers are unsigned; the Intel Mac package is not notarized. These are x86_64 desktop builds only. The mobile workflow produced an Android debug-emulator artifact and an iOS Simulator artifact, not signed Android APK or iOS IPA releases. No Apple Silicon installer is supplied.
+
+The native workflow's publish job was skipped because this is a pull request. No GitHub Release, tag, stable asset, or stable-updater target changed. The artifacts are temporary opt-in test downloads, not supported production installers.
+
+Hosted native smoke is not a physical install or upgrade/rollback on Laptop 1, Laptop 2, or DT1; it is not physical multi-computer acceptance, real small/medium/large model qualification, or installed-security certification. The remote POSIX worker test was skipped because no approved remote-host configuration was supplied. The eight protected installed-security gates remain open; v1.2.11 remains the rollback baseline.
+
+**Upgrade boundary:** a preview package reports version `1.3.0`, and the stable updater reads only GitHub's `/releases/latest` endpoint and requires a strictly newer stable version. If stable `1.3.0` is published, a `1.3.0` preview cannot update in place to the same version. Keep preview and stable in separate installations/data directories; back up compatible data and reinstall stable when promotion occurs. A durable opt-in preview channel has **not** been published.
+
+See [release process](docs/RELEASE_PROCESS.md) and [native build history](https://github.com/wests-cmd/kingdom/actions/workflows/release.yml).
 ## Watch: Download and use Kingdom (beginner video)
 
 [![Kingdom getting started: from GitHub to your first task](https://raw.githubusercontent.com/wests-cmd/kingdom/main/docs/media/kingdom-getting-started-preview.gif)](https://github.com/wests-cmd/kingdom/blob/main/docs/media/kingdom-getting-started.mp4)
