@@ -217,3 +217,77 @@ def test_private_model_ca_uses_explicit_certifi_bundle_not_ambient_paths(monkeyp
 
     assert model_tls_context({'ca_certificate': 'owner-configured-ca'}) is expected_context
     assert calls == [{'cafile': '/explicit/certifi-ca.pem', 'cadata': 'owner-configured-ca'}]
+
+
+def test_model_tls_ignores_ambient_ca_but_accepts_owner_configured_private_ca(tmp_path, monkeypatch):
+    import ipaddress
+    import ssl
+    from datetime import datetime, timedelta, timezone
+    from cryptography import x509
+    from cryptography.x509.oid import NameOID
+    from cryptography.hazmat.primitives import hashes, serialization
+    from cryptography.hazmat.primitives.asymmetric import rsa
+    import certifi
+    from backend.models.service import ModelService
+
+    key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    name = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, 'fixture-model')])
+    now = datetime.now(timezone.utc)
+    certificate = (x509.CertificateBuilder().subject_name(name).issuer_name(name)
+        .public_key(key.public_key()).serial_number(x509.random_serial_number())
+        .not_valid_before(now - timedelta(minutes=1))
+        .not_valid_after(now + timedelta(days=1))
+        .add_extension(x509.SubjectAlternativeName([
+            x509.IPAddress(ipaddress.ip_address('127.0.0.1'))]), critical=False)
+        .add_extension(x509.BasicConstraints(ca=True, path_length=None), critical=True)
+        .sign(key, hashes.SHA256()))
+    certificate_pem = certificate.public_bytes(serialization.Encoding.PEM).decode()
+    key_pem = key.private_bytes(serialization.Encoding.PEM,
+        serialization.PrivateFormat.TraditionalOpenSSL, serialization.NoEncryption())
+    cert_path, key_path = tmp_path / 'ambient-ca.pem', tmp_path / 'server-key.pem'
+    cert_path.write_text(certificate_pem, encoding='ascii')
+    key_path.write_bytes(key_pem)
+    (tmp_path / 'empty-ca-dir').mkdir()
+    monkeypatch.setenv('SSL_CERT_FILE', str(cert_path))
+    monkeypatch.setenv('SSL_CERT_DIR', str(tmp_path / 'empty-ca-dir'))
+
+    calls = []
+    class Handler(BaseHTTPRequestHandler):
+        def log_message(self, *_args):
+            pass
+        def do_POST(self):
+            self.rfile.read(int(self.headers['Content-Length']))
+            calls.append(self.path)
+            self.send_response(200)
+            self.send_header('Content-Type', 'application/json')
+            self.end_headers()
+            self.wfile.write(b'{"response":"fixture answer","done":true,"prompt_eval_count":1,"eval_count":1}')
+
+    server = ThreadingHTTPServer(('127.0.0.1', 0), Handler)
+    tls = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    tls.load_cert_chain(str(cert_path), str(key_path))
+    server.socket = tls.wrap_socket(server.socket, server_side=True)
+    thread = Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    profile = {'id': 'fixture', 'provider': 'ollama',
+        'endpoint': f'https://127.0.0.1:{server.server_port}',
+        'model': 'tiny', 'api_key': '', 'context_characters': 24000,
+        'timeout_seconds': 30}
+
+    async def run():
+        # A process environment variable alone must not make this certificate trusted.
+        with pytest.raises(httpx.ConnectError):
+            await ModelService()._generate_connection('fixture prompt', profile, [])
+        assert calls == []
+        # The same certificate is accepted only after the owner pins it in the profile.
+        result = await ModelService()._generate_connection(
+            'fixture prompt', {**profile, 'ca_certificate': certificate_pem}, [])
+        assert result['text'] == 'fixture answer'
+        assert calls == ['/api/generate']
+
+    try:
+        asyncio.run(run())
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(2)
