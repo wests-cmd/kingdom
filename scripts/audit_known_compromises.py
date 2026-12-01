@@ -30,6 +30,12 @@ def risk(name, version, ecosystem):
     name = normalize(name)
     if ecosystem == "npm" and name == "mem0-mcp-server":
         return "All published npm mem0-mcp-server versions are malicious"
+    if ecosystem == "npm" and name == "cross-spawn":
+        v = version_tuple(version)
+        if v is None:
+            return "Unpinned cross-spawn cannot be checked against Windows cmd.exe command-injection advisories"
+        if v[0] < 6 or (v[0] == 6 and v < (6, 0, 8)) or (v[0] == 7 and v < (7, 1, 1)):
+            return "Windows cmd.exe command-injection advisories require cross-spawn >=6.0.8 or >=7.1.1"
     if ecosystem == "PyPI" and name == "agent-framework":
         if version in {"1.26.1", "1.26.2"}:
             return "PyPI agent-framework credential stealer"

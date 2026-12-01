@@ -16,6 +16,11 @@ jobs:
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Reject known compromised dependencies before npm ci
+        run: python scripts/audit_known_compromises.py
       - uses: actions/setup-node@v4
         with:
           node-version: 24
@@ -29,7 +34,7 @@ jobs:
           accept-android-sdk-licenses: true
       - name: Install Android SDK platform and build tools
         run: sdkmanager --install 'platforms;android-36' 'build-tools;36.0.0' 'platform-tools'
-      - run: npm ci && npm test && npm run build && npx cap sync android
+      - run: npm ci && npm audit --audit-level=high && npm test && npm run build && npx cap sync android
         working-directory: apps/mobile/native
       - name: Decode Android release signing key
         env:
@@ -99,26 +104,49 @@ jobs:
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Reject known compromised dependencies before npm ci
+        run: python scripts/audit_known_compromises.py
       - uses: actions/setup-node@v4
         with:
           node-version: 24
-      - run: npm ci && npm test && npm run build && npx cap sync ios
+      - run: npm ci && npm audit --audit-level=high && npm test && npm run build && npx cap sync ios
         working-directory: apps/mobile/native
-      - name: Clear stale Capacitor SwiftPM binary artifact cache
+      - name: Clear stale SwiftPM binary artifact caches
         shell: bash
         run: |
-          artifact_cache="$HOME/Library/Caches/org.swift.swiftpm/artifacts"
-          if [ -d "$artifact_cache" ]; then
-            find "$artifact_cache" -mindepth 1 -maxdepth 1 \
-              \( -iname '*Capacitor*' -o -iname '*Cordova*' \) -exec rm -rf -- {} +
-          fi
+          rm -rf "$HOME/Library/Caches/org.swift.swiftpm/artifacts" \
+            "$HOME/Library/Developer/Xcode/DerivedData/SourcePackages/artifacts"
       - name: Build simulator app
         working-directory: apps/mobile/native
+        shell: bash
         run: |
-          xcodebuild -project ios/App/App.xcodeproj -scheme App -configuration Release \
-            -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' \
-            -derivedDataPath build/ios-simulator CODE_SIGNING_ALLOWED=NO build
-          mkdir -p platform-output/ios-simulator
+          set -euo pipefail
+          mkdir -p build platform-output/ios-simulator
+          build_simulator() {
+            xcodebuild -project ios/App/App.xcodeproj -scheme App -configuration Release \
+              -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' \
+              -derivedDataPath build/ios-simulator \
+              -clonedSourcePackagesDirPath "$RUNNER_TEMP/kingdom-swiftpm-checkouts" \
+              CODE_SIGNING_ALLOWED=NO build
+          }
+          set +e
+          build_simulator 2>&1 | tee build/ios-simulator-build.log
+          status=${PIPESTATUS[0]}
+          set -e
+          if [ "$status" -ne 0 ]; then
+            if ! grep -Fq 'already exists in file system' build/ios-simulator-build.log; then
+              exit "$status"
+            fi
+            echo 'SwiftPM binary artifact path collision; clearing disposable caches and retrying once.'
+            rm -rf "$HOME/Library/Caches/org.swift.swiftpm/artifacts" \
+              "$HOME/Library/Developer/Xcode/DerivedData/SourcePackages/artifacts" \
+              "$RUNNER_TEMP/kingdom-swiftpm-checkouts" build/ios-simulator
+            sleep 3
+            build_simulator 2>&1 | tee build/ios-simulator-build-retry.log
+          fi
           ditto -c -k --sequesterRsrc --keepParent build/ios-simulator/Build/Products/Release-iphonesimulator/App.app platform-output/ios-simulator/kingdom-ios-simulator.zip
           shasum -a 256 platform-output/ios-simulator/kingdom-ios-simulator.zip > platform-output/ios-simulator/SHA256SUMS
       - name: Boot iPhone Simulator and smoke test Kingdom
@@ -144,10 +172,15 @@ jobs:
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Reject known compromised dependencies before npm ci
+        run: python scripts/audit_known_compromises.py
       - uses: actions/setup-node@v4
         with:
           node-version: 24
-      - run: npm ci && npm test && npm run build && npx cap sync ios
+      - run: npm ci && npm audit --audit-level=high && npm test && npm run build && npx cap sync ios
         working-directory: apps/mobile/native
       - name: Import distribution signing certificate and profile
         env:
@@ -207,6 +240,11 @@ jobs:
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Reject known compromised dependencies before npm ci
+        run: python scripts/audit_known_compromises.py
       - uses: actions/setup-node@v4
         with:
           node-version: 24
@@ -220,7 +258,7 @@ jobs:
           accept-android-sdk-licenses: true
       - name: Install Android SDK platform and build tools
         run: sdkmanager --install 'platforms;android-36' 'build-tools;36.0.0' 'platform-tools'
-      - run: npm ci && npm test && npm run build && npx cap sync android
+      - run: npm ci && npm audit --audit-level=high && npm test && npm run build && npx cap sync android
         working-directory: apps/mobile/native
       - name: Build debug validation APK
         working-directory: apps/mobile/native/android
