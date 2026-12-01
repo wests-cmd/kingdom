@@ -23,8 +23,8 @@ The next runtime is a **development preview**, not the stable release. Draft [PR
 
 **No downloadable preview artifacts are currently available.** The previous temporary artifacts were built before the current SDK retry-identity update and native iOS build adjustment. They are superseded and intentionally unlinked; do not use those older installers.
 
-Artifact source PR head: `f1be9b337890412eda7c514e4a0ba08b272ae8b7`.
-Current native workflow run: `46560563034` ([check its status](https://github.com/wests-cmd/kingdom/actions/runs/46560563034)). New download links will be added only after this exact-source run completes successfully and its Windows, Intel macOS and Linux manifests and hashes are verified.
+Artifact source PR head: `650fa6c4c39720ac2889c85d3209c071a71618ad`.
+Current native workflow run: `46565351059` ([check its status](https://github.com/wests-cmd/kingdom/actions/runs/46565351059)). New download links will be added only after this exact-source run completes successfully and its Windows, Intel macOS and Linux manifests and hashes are verified.
 
 **Upgrade boundary:** a future preview package reports version `1.3.0`, and the stable updater reads only GitHub's `/releases/latest` endpoint and requires a strictly newer stable version. If stable `1.3.0` is published, a `1.3.0` preview cannot update in place to the same version. Keep preview and stable in separate installations/data directories; back up compatible data and reinstall stable when promotion occurs. A durable opt-in preview channel has **not** been published.
 
