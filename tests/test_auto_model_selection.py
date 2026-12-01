@@ -325,7 +325,7 @@ async def test_remote_local_label_and_computer_id_are_not_device_attestation(pro
     remote = profiles.save('remote_local', {
         'provider': 'openai_compatible', 'endpoint': 'https://models.example/v1',
         'model': 'remote', 'variant': 'standard', 'hosting': 'local',
-        'computer_id': 'paired-knight-label',
+        'computer_id': 'computer-label',
     })
     probes = []
     async def available(profile):
@@ -342,7 +342,7 @@ async def test_named_pool_excludes_remote_local_label_before_probe(profiles, mon
     profiles.save('remote_local', {
         'provider': 'openai_compatible', 'endpoint': 'https://models.example/v1',
         'model': 'remote', 'variant': 'standard', 'hosting': 'local',
-        'computer_id': 'paired-knight-label', 'pool_group': 'shared',
+        'computer_id': 'computer-label', 'pool_group': 'shared',
     })
     async def forbidden(_profile):
         pytest.fail('A computer label is not an authenticated model endpoint')
@@ -358,7 +358,7 @@ async def test_explicit_remote_local_profile_remains_a_direct_owner_choice(profi
     remote = profiles.save('remote_local', {
         'provider': 'openai_compatible', 'endpoint': 'https://models.example/v1',
         'model': 'remote', 'variant': 'standard', 'hosting': 'local',
-        'computer_id': 'paired-knight-label',
+        'computer_id': 'computer-label',
     })
     calls = []
     async def generate_connection(self, prompt, profile, images):
@@ -376,11 +376,11 @@ async def test_planner_cloud_mode_does_not_trust_remote_local_label(profiles, mo
     profiles.save('remote_local', {
         'provider': 'openai_compatible', 'endpoint': 'https://models.example/v1',
         'model': 'remote', 'variant': 'standard', 'hosting': 'local',
-        'computer_id': 'paired-knight-label',
+        'computer_id': 'computer-label',
     })
     async def forbidden(_profile):
         pytest.fail('A hosting label cannot authorize remote planner inference')
-    monkeypatch.setattr('backend.models.planner_routing.availability', forbidden)
+    monkeypatch.setattr('backend.models.selection.availability', forbidden)
     from backend.models.planner_routing import routed_stage
     async def record(*_args):
         return None
