@@ -46,6 +46,16 @@ def hosting(profile):
     return 'local' if profile['provider'] == 'ollama' and is_loopback_endpoint(profile['endpoint']) else 'cloud'
 
 
+def automatic_hosting_allowed(profile):
+    """Require owner-selected Cloud hosting before auto-routing to remote providers."""
+    configured = profile.get('hosting', 'auto')
+    if configured in {'local', 'cloud'}:
+        return True
+    if configured != 'auto':
+        return False
+    return hosting(profile) == 'local'
+
+
 async def routed_stage(models, prompt, mode, stage, record, unavailable=None, preferred_profile=None):
     from backend.models.profiles import ModelProfiles
     from backend.models.capacity import capacity
@@ -53,11 +63,11 @@ async def routed_stage(models, prompt, mode, stage, record, unavailable=None, pr
     profiles = ModelProfiles(db)
     configured = profiles.list()
     unavailable = unavailable if unavailable is not None else set()
-    eligible = [p for p in configured if p['id'] not in unavailable and not p.get('disabled') and p.get('auto_select', True)
+    from backend.models.selection import availability, automatic_profile_eligible
+    eligible = [p for p in configured if p['id'] not in unavailable
+                and automatic_profile_eligible(p, characters=len(prompt) + 500)
                 and 'codex' not in (p['id'] + ' ' + p['model']).casefold()
-                and len(prompt) + 500 <= p.get('context_characters', 24000)
                 and (mode != 'local' or hosting(p) == 'local')]
-    from backend.models.selection import availability
     semaphore = asyncio.Semaphore(4)
     async def probe(profile):
         async with semaphore:
