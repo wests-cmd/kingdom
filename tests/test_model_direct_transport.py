@@ -34,6 +34,8 @@ def test_legacy_ollama_ignores_proxies_and_refuses_redirects(monkeypatch):
         monkeypatch.setenv(key, 'http://127.0.0.1:1')
     for key in ('NO_PROXY', 'no_proxy'):
         monkeypatch.setenv(key, '')
+    keylog = tmp_path / 'legacy-ollama-tls-keys.log'
+    monkeypatch.setenv('SSLKEYLOGFILE', str(keylog))
     async def run():
         client = OllamaClient(f'http://127.0.0.1:{server.server_port}')
         assert await client.health() == {'available': True, 'models': ['tiny']}
@@ -46,6 +48,7 @@ def test_legacy_ollama_ignores_proxies_and_refuses_redirects(monkeypatch):
     try:
         asyncio.run(run())
         assert calls == [('GET', '/api/tags'), ('POST', '/api/generate'), ('POST', '/api/generate')]
+        assert not keylog.exists()
     finally:
         server.shutdown()
         server.server_close()
@@ -189,18 +192,27 @@ def test_private_ca_is_revalidated_before_model_transport():
         })
 
 
-def test_default_model_tls_does_not_load_ambient_openssl_ca_paths(monkeypatch):
+def test_default_model_tls_does_not_load_ambient_openssl_ca_paths(monkeypatch, tmp_path):
     import ssl
     from backend.models.profiles import model_tls_context
 
+    keylog = tmp_path / 'ambient-tls-keys.log'
     monkeypatch.setenv('SSL_CERT_FILE', '/untrusted/ambient-roots.pem')
     monkeypatch.setenv('SSL_CERT_DIR', '/untrusted/ambient-roots')
+    monkeypatch.setenv('SSLKEYLOGFILE', str(keylog))
 
-    def forbidden(**_kwargs):
-        pytest.fail('Default TLS trust must be created by HTTPX with trust_env=False')
+    def forbidden(*_args, **_kwargs):
+        pytest.fail('Model TLS must not call create_default_context or inherit SSL environment')
 
     monkeypatch.setattr(ssl, 'create_default_context', forbidden)
-    assert model_tls_context({}) is True
+    context = model_tls_context({})
+    assert isinstance(context, ssl.SSLContext)
+    assert context.check_hostname is True
+    assert context.verify_mode == ssl.CERT_REQUIRED
+    assert context.minimum_version >= ssl.TLSVersion.TLSv1_2
+    assert context.keylog_filename is None
+    assert context.get_ca_certs()
+    assert not keylog.exists()
 
 
 def test_private_model_ca_uses_explicit_certifi_bundle_not_ambient_paths(monkeypatch):
@@ -210,12 +222,24 @@ def test_private_model_ca_uses_explicit_certifi_bundle_not_ambient_paths(monkeyp
 
     monkeypatch.setenv('SSL_CERT_FILE', '/untrusted/ambient-roots.pem')
     monkeypatch.setenv('SSL_CERT_DIR', '/untrusted/ambient-roots')
+    monkeypatch.setenv('SSLKEYLOGFILE', '/untrusted/ambient-tls-keys.log')
     monkeypatch.setattr(certifi, 'where', lambda: '/explicit/certifi-ca.pem')
     calls = []
-    expected_context = object()
-    monkeypatch.setattr(ssl, 'create_default_context', lambda **kwargs: calls.append(kwargs) or expected_context)
 
-    assert model_tls_context({'ca_certificate': 'owner-configured-ca'}) is expected_context
+    class FakeContext:
+        def __init__(self, protocol):
+            self.protocol = protocol
+
+        def load_verify_locations(self, **kwargs):
+            calls.append(kwargs)
+
+    monkeypatch.setattr(ssl, 'SSLContext', FakeContext)
+    context = model_tls_context({'ca_certificate': 'owner-configured-ca'})
+    assert context.protocol == ssl.PROTOCOL_TLS_CLIENT
+    assert context.check_hostname is True
+    assert context.verify_mode == ssl.CERT_REQUIRED
+    assert context.minimum_version == ssl.TLSVersion.TLSv1_2
+    assert context.keylog_filename is None
     assert calls == [{'cafile': '/explicit/certifi-ca.pem', 'cadata': 'owner-configured-ca'}]
 
 
@@ -250,6 +274,8 @@ def test_model_tls_ignores_ambient_ca_but_accepts_owner_configured_private_ca(tm
     (tmp_path / 'empty-ca-dir').mkdir()
     monkeypatch.setenv('SSL_CERT_FILE', str(cert_path))
     monkeypatch.setenv('SSL_CERT_DIR', str(tmp_path / 'empty-ca-dir'))
+    keylog = tmp_path / 'ambient-tls-keys.log'
+    monkeypatch.setenv('SSLKEYLOGFILE', str(keylog))
 
     calls = []
     class Handler(BaseHTTPRequestHandler):
@@ -284,9 +310,66 @@ def test_model_tls_ignores_ambient_ca_but_accepts_owner_configured_private_ca(tm
             'fixture prompt', {**profile, 'ca_certificate': certificate_pem}, [])
         assert result['text'] == 'fixture answer'
         assert calls == ['/api/generate']
+        assert not keylog.exists()
 
     try:
         asyncio.run(run())
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(2)
+
+
+def test_legacy_openai_compatible_uses_explicit_tls_and_no_environment_proxy(tmp_path, monkeypatch):
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+    from threading import Thread
+
+    calls = []
+    class Handler(BaseHTTPRequestHandler):
+        def log_message(self, *_):
+            pass
+        def do_POST(self):
+            self.rfile.read(int(self.headers['Content-Length']))
+            calls.append(self.path)
+            self.send_response(200)
+            self.send_header('Content-Type', 'application/json')
+            self.end_headers()
+            self.wfile.write(b'{"choices":[{"message":{"content":"fixture answer"}}],"usage":{"prompt_tokens":1,"completion_tokens":1}}')
+
+    server = ThreadingHTTPServer(('127.0.0.1', 0), Handler)
+    thread = Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    keylog = tmp_path / 'legacy-openai-tls-keys.log'
+    monkeypatch.setenv('SSLKEYLOGFILE', str(keylog))
+    monkeypatch.setenv('HTTP_PROXY', 'http://127.0.0.1:1')
+    monkeypatch.setenv('HTTPS_PROXY', 'http://127.0.0.1:1')
+    monkeypatch.setenv('ALL_PROXY', 'http://127.0.0.1:1')
+    monkeypatch.setenv('NO_PROXY', '')
+    real_client = httpx.AsyncClient
+    captured = []
+
+    def client_factory(*args, **kwargs):
+        captured.append(kwargs)
+        return real_client(*args, **kwargs)
+
+    monkeypatch.setattr(httpx, 'AsyncClient', client_factory)
+    monkeypatch.setenv('KINGDOM_OPENAI_COMPATIBLE_URL', f'http://127.0.0.1:{server.server_port}')
+    monkeypatch.setenv('KINGDOM_OPENAI_COMPATIBLE_API_KEY', 'fictional-key')
+
+    async def run():
+        from backend.models.service import ModelService
+        result = await ModelService()._generate_openai_compatible('fixture-model', 'fixture prompt')
+        assert result.text == 'fixture answer'
+
+    try:
+        asyncio.run(run())
+        assert calls == ['/chat/completions']
+        assert len(captured) == 1
+        assert captured[0]['trust_env'] is False
+        assert captured[0]['follow_redirects'] is False
+        assert isinstance(captured[0]['verify'], __import__('ssl').SSLContext)
+        assert captured[0]['verify'].keylog_filename is None
+        assert not keylog.exists()
     finally:
         server.shutdown()
         server.server_close()
