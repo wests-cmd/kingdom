@@ -70,6 +70,11 @@ def profiles(monkeypatch, tmp_path):
     # HTTP fixtures do not load a model; keep their host and cgroup metrics deterministic.
     memory_snapshot(monkeypatch)
     monkeypatch.setattr('backend.models.capacity.visible_cgroup_memory', lambda: None)
+    # These HTTP fixtures exercise capacity and request paths, not discovery.
+    # Their availability is deterministic; discovery behavior is tested separately.
+    async def available(_profile):
+        return {'available': True, 'retryable': False}
+    monkeypatch.setattr('backend.models.selection.availability', available, raising=False)
     return ModelProfiles(database)
 
 
