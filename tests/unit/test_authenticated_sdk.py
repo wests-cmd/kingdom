@@ -1,5 +1,8 @@
 import httpx
 import pytest
+import certifi
+import ssl
+import sdk.kingdom_sdk as sdk_module
 from sdk.kingdom_sdk import KingdomSDK
 
 
@@ -72,15 +75,40 @@ def test_sdk_allows_remote_https_without_owner_credentials():
         sdk.close()
 
 
-def test_sdk_does_not_inherit_ambient_proxy_or_tls_environment(monkeypatch):
+def test_sdk_does_not_inherit_proxy_ca_or_tls_keylog_environment(monkeypatch, tmp_path):
     for name in ("HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "http_proxy", "https_proxy", "all_proxy"):
         monkeypatch.setenv(name, "http://127.0.0.1:9")
     monkeypatch.setenv("SSL_CERT_FILE", "/nonexistent/kingdom-sdk-ca.pem")
     monkeypatch.setenv("SSL_CERT_DIR", "/nonexistent/kingdom-sdk-ca-dir")
+    keylog = tmp_path / "ambient-tls.keys"
+    monkeypatch.setenv("SSLKEYLOGFILE", str(keylog))
+    monkeypatch.setattr(
+        sdk_module.ssl,
+        "create_default_context",
+        lambda *args, **kwargs: (_ for _ in ()).throw(AssertionError("ambient SSL context used")),
+    )
     transport = httpx.MockTransport(lambda request: httpx.Response(200, json={"running": False}))
     sdk = KingdomSDK("https://kingdom.example.invalid", transport=transport)
     try:
         assert sdk.client._trust_env is False
+        assert sdk._tls_context.minimum_version >= ssl.TLSVersion.TLSv1_2
+        assert sdk._tls_context.verify_mode == ssl.CERT_REQUIRED
+        assert sdk._tls_context.check_hostname is True
+        assert sdk._tls_context.keylog_filename is None
+        assert sdk._tls_context.get_ca_certs()
         assert sdk.get_status() == {"running": False}
+        assert not keylog.exists()
     finally:
         sdk.close()
+
+
+def test_sdk_accepts_only_an_explicit_existing_owner_ca_bundle(tmp_path):
+    transport = httpx.MockTransport(lambda request: httpx.Response(200, json={"running": False}))
+    sdk = KingdomSDK("https://kingdom.example.invalid", ca_bundle=certifi.where(), transport=transport)
+    try:
+        assert sdk._tls_context.get_ca_certs()
+    finally:
+        sdk.close()
+
+    with pytest.raises(ValueError, match="Owner CA bundle"):
+        KingdomSDK("https://kingdom.example.invalid", ca_bundle=tmp_path / "missing.pem", transport=transport)
