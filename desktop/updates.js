@@ -112,10 +112,12 @@ function launchHandoff(script, receipt) {
   const encoded = Buffer.from(script, 'utf16le').toString('base64');
   const bootstrap = "$ErrorActionPreference='Stop'; Start-Process -FilePath powershell.exe -WindowStyle Hidden -RedirectStandardOutput " + quote(receipt + ".out.log") + " -RedirectStandardError " + quote(receipt + ".err.log") + " -ArgumentList @('-NoProfile','-NonInteractive','-EncodedCommand','" + encoded + "')";
   return new Promise((resolve, reject) => {
-    const child = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(bootstrap, 'utf16le').toString('base64')], { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
-    child.stdout.resume(); child.stderr.resume();
+    // The long-lived helper must not inherit pipes from this short-lived launcher.
+    // PowerShell Start-Process redirects its own output to files; piped stdio here
+    // can keep the launcher alive when descendant handles remain open on Windows.
+    const child = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(bootstrap, 'utf16le').toString('base64')], { windowsHide: true, stdio: 'ignore' });
     child.once('error', reject);
-    child.once('exit', code => { child.stdout.destroy(); child.stderr.destroy(); code === 0 ? resolve() : reject(new Error('Could not start the update helper')); });
+    child.once('exit', code => { code === 0 ? resolve() : reject(new Error('Could not start the update helper')); });
   });
 }
 class DesktopUpdates {
