@@ -423,6 +423,4 @@ class TaskManager:
             raise ValueError("Task execution identity is missing; stale result rejected")
         if not isinstance(execution_id, str) or execution_id != current_execution:
             raise ValueError("Task execution identity changed or is missing; stale result rejected")
-        if current_execution is None and execution_id is not None:
-            raise ValueError("Task has no active execution identity")
         return task
