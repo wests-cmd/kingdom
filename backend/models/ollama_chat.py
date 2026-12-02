@@ -56,6 +56,8 @@ def request_body(profile, request, output_limit):
             message['thinking'] = original['reasoning_content']
         native_calls = original.get('tool_calls')
         if native_calls is not None:
+            if role != 'assistant':
+                raise ValueError('Only assistant messages may contain tool calls')
             if not isinstance(native_calls, list):
                 raise ValueError('Tool calls must be a list')
             if len(native_calls) > MAX_TOOL_CALLS - total_tool_calls:
