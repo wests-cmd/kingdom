@@ -111,3 +111,14 @@ def test_local_execution_identity_is_per_attempt_and_rejects_stale_results(tmp_p
     assert completed["status"] == "completed"
     assert completed["result"]["receipt"] == "current second attempt"
 
+def test_scheduler_sees_tasks_admitted_by_another_controller_process(tmp_path):
+    first, second = managers(tmp_path)
+    created = first.create("visible across schedulers", metadata())
+
+    claimed = second.claim_next()
+
+    assert claimed is not None
+    assert claimed["id"] == created["id"]
+    assert claimed["status"] == "running"
+    assert claimed["execution_id"]
+
