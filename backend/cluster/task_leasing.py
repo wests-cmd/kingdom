@@ -9,7 +9,6 @@ from typing import Optional
 from pydantic import BaseModel, Field
 from backend.storage.db import db
 from backend.storage.resource_admission import (
-    mark_external_heavy_job_recovery,
     release_heavy_slot,
     reserve_heavy_slot,
     set_heavy_slot_state,
