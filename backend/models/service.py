@@ -45,13 +45,15 @@ class ModelService:
     def _legacy_ollama_capacity_context(self, model):
         """Build a transient admission profile from the existing saved endpoint inventory."""
         from backend.models.profiles import ModelProfiles, normalize_model_endpoint
+        from backend.models.capacity import capacity
         from backend.storage.db import db
 
         endpoint = normalize_model_endpoint(self.ollama.base_url)
+        endpoint_key = capacity._endpoint_key({'endpoint': endpoint})
         configured = ModelProfiles(db).list()
         matching = [
             profile for profile in configured
-            if normalize_model_endpoint(profile.get('endpoint')) == endpoint
+            if capacity._endpoint_key(profile) == endpoint_key
         ]
         computer_ids = set()
         hosting_modes = set()
@@ -70,7 +72,7 @@ class ModelService:
         hosting = next(iter(hosting_modes), 'auto')
         relevant = []
         for profile in configured:
-            profile_endpoint = normalize_model_endpoint(profile.get('endpoint'))
+            profile_endpoint_key = capacity._endpoint_key(profile)
             computer_id = profile.get('computer_id')
             if computer_id is not None and (
                     not isinstance(computer_id, str) or len(computer_id) > 64):
@@ -78,7 +80,7 @@ class ModelService:
             profile_hosting = profile.get('hosting', 'auto')
             if not isinstance(profile_hosting, str) or profile_hosting not in {'auto', 'local', 'cloud'}:
                 raise ValueError('Model server hosting metadata is invalid; review saved profiles')
-            if profile_endpoint == endpoint or (computer_id and computer_id in computer_ids):
+            if profile_endpoint_key == endpoint_key or (computer_id and computer_id in computer_ids):
                 relevant.append(profile)
         signature = tuple(sorted(
             (

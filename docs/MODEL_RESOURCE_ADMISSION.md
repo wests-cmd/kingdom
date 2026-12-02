@@ -30,3 +30,5 @@ For a direct legacy endpoint matching several saved profiles, the transient admi
 ## Capacity endpoint identity
 
 The shared capacity key canonicalizes syntactic URL aliases (host case, IDNA spelling, trailing DNS dot, literal IP compression and default ports) while preserving the configured path and non-default port. This prevents equivalent URL spellings from bypassing an endpoint's configured concurrency limit. It does not resolve DNS aliases, attest a remote host, or coordinate separate Kingdom processes.
+
+Legacy profile matching, inherited computer-capacity groups and the post-wait revision signature use the same canonical endpoint key as slot admission. Equivalent URL spellings therefore cannot omit a saved group or hide a profile change while a legacy request waits.

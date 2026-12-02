@@ -648,7 +648,6 @@ async def test_capacity_normalizes_hostname_case_and_default_port_aliases():
 
 
 @pytest.mark.asyncio
-@pytest.mark.asyncio
 async def test_capacity_normalizes_idna_and_trailing_dns_dot_aliases():
     slots = ModelCapacity()
     first = {'id': 'a', 'computer_id': 'worker-a',
@@ -677,6 +676,7 @@ async def test_capacity_normalizes_ipv6_literal_compression():
             async with slots.acquire([second], wait_seconds=.05, server_profiles=configured):
                 pass
 
+@pytest.mark.asyncio
 async def test_capacity_keeps_distinct_non_default_ports_separate():
     slots = ModelCapacity()
     first = {'id': 'a', 'computer_id': 'worker-a',
@@ -688,6 +688,47 @@ async def test_capacity_keeps_distinct_non_default_ports_separate():
     async with slots.acquire([first], server_profiles=configured):
         async with slots.acquire([second], wait_seconds=.05, server_profiles=configured):
             assert len(slots.status(configured)) == 2
+
+@pytest.mark.asyncio
+async def test_legacy_ollama_alias_inherits_saved_computer_capacity_group(profiles, monkeypatch):
+    endpoint = 'https://model.example:443/v1'
+    save(profiles, 'legacy', 'https://MODEL.EXAMPLE/v1/', computer_id='worker-a',
+         max_parallel=1, hosting='cloud')
+    save(profiles, 'other', 'https://other.example/v1', computer_id='worker-a',
+         max_parallel=1, hosting='cloud')
+    legacy_service, profile_service = ModelService(), ModelService()
+    legacy_service.ollama.base_url = endpoint
+    legacy_started = asyncio.Event()
+    release_legacy = asyncio.Event()
+    profile_started = asyncio.Event()
+
+    async def held_legacy(model, prompt, stream=False):
+        legacy_started.set()
+        await release_legacy.wait()
+        return {'response': 'READY', 'prompt_eval_count': 1, 'eval_count': 1}
+
+    async def profile_connection(prompt, profile, images):
+        profile_started.set()
+        return {'text': 'READY', 'usage': {}, 'profile': profile['id']}
+
+    monkeypatch.setattr(legacy_service.ollama, 'generate', held_legacy)
+    monkeypatch.setattr(profile_service, '_generate_connection', profile_connection)
+    legacy = asyncio.create_task(legacy_service.generate('legacy', model='tiny', provider='ollama'))
+    await legacy_started.wait()
+
+    profile_started_signal = asyncio.Event()
+    async def run_profile():
+        profile_started_signal.set()
+        return await profile_service.generate('profile', profile='other')
+
+    profile = asyncio.create_task(run_profile())
+    await profile_started_signal.wait()
+    assert not profile_started.is_set()
+
+    release_legacy.set()
+    assert (await legacy)['text'] == 'READY'
+    assert (await profile)['text'] == 'READY'
+    assert profile_started.is_set()
 
 @pytest.mark.asyncio
 async def test_legacy_generate_and_stream_share_endpoint_capacity_across_service_instances(profiles, monkeypatch):
@@ -779,8 +820,9 @@ async def test_legacy_generate_shares_capacity_with_configured_profile_generatio
 
 @pytest.mark.asyncio
 async def test_legacy_ollama_capacity_rejects_profile_change_while_waiting(profiles, monkeypatch):
-    endpoint = 'http://127.0.0.1:11434'
-    save(profiles, 'configured', endpoint, computer_id='worker-a', max_parallel=1)
+    endpoint = 'https://model.example:443/v1'
+    profile_endpoint = 'https://MODEL.EXAMPLE/v1/'
+    save(profiles, 'configured', profile_endpoint, computer_id='worker-a', max_parallel=1, hosting='cloud')
     first_service, second_service = ModelService(), ModelService()
     first_service.ollama.base_url = endpoint
     second_service.ollama.base_url = endpoint
@@ -810,7 +852,7 @@ async def test_legacy_ollama_capacity_rejects_profile_change_while_waiting(profi
     second = asyncio.create_task(run_second())
     await second_started.wait()
 
-    save(profiles, 'configured', endpoint, computer_id='worker-a', max_parallel=2)
+    save(profiles, 'configured', profile_endpoint, computer_id='worker-a', max_parallel=2, hosting='cloud')
     release_first.set()
     assert (await first)['text'] == 'READY'
     with pytest.raises(ValueError, match='capacity configuration changed'):
