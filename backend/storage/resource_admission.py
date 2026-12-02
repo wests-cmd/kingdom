@@ -10,6 +10,7 @@ import hashlib
 import json
 import sqlite3
 import time
+from contextlib import contextmanager
 from pathlib import Path
 from uuid import uuid4
 
@@ -257,9 +258,18 @@ def _open_existing_controller_db(database_path, *, readonly=False):
     return conn
 
 
+@contextmanager
+def _controller_connection(database_path, *, readonly=False):
+    conn = _open_existing_controller_db(database_path, readonly=readonly)
+    try:
+        yield conn
+    finally:
+        conn.close()
+
+
 def reserve_external_heavy_job(database_path, job_id: str, node_id="controller-local"):
     """Reserve the controller slot for a local CLI job without HTTP credentials or schema creation."""
-    with _open_existing_controller_db(database_path) as conn:
+    with _controller_connection(database_path) as conn:
         conn.execute("BEGIN IMMEDIATE")
         token = reserve_heavy_slot(conn, job_id, node_id, job_id)
         if token is None:
@@ -270,7 +280,7 @@ def reserve_external_heavy_job(database_path, job_id: str, node_id="controller-l
 
 
 def release_external_heavy_job(database_path, job_id: str, evidence: dict, reason: str):
-    with _open_existing_controller_db(database_path) as conn:
+    with _controller_connection(database_path) as conn:
         conn.execute("BEGIN IMMEDIATE")
         digest = release_heavy_slot(conn, job_id, job_id, evidence, reason)
         if not digest:
@@ -281,7 +291,7 @@ def release_external_heavy_job(database_path, job_id: str, evidence: dict, reaso
 
 
 def mark_external_heavy_job_recovery(database_path, job_id: str, reason: str):
-    with _open_existing_controller_db(database_path) as conn:
+    with _controller_connection(database_path) as conn:
         conn.execute("BEGIN IMMEDIATE")
         changed = set_heavy_slot_state(conn, job_id, job_id, "RECOVERY_REQUIRED", reason)
         if not changed:
@@ -292,7 +302,7 @@ def mark_external_heavy_job_recovery(database_path, job_id: str, reason: str):
 
 
 def read_resource_slot(database_path):
-    with _open_existing_controller_db(database_path, readonly=True) as conn:
+    with _controller_connection(database_path, readonly=True) as conn:
         row = conn.execute(
             "SELECT * FROM resource_admissions WHERE resource_class=?",
             (HEAVY_RESOURCE_CLASS,),
@@ -303,9 +313,20 @@ def read_resource_slot(database_path):
                ORDER BY created_at DESC LIMIT 20""",
             (HEAVY_RESOURCE_CLASS,),
         ).fetchall()
+        active_rows = conn.execute(
+            """SELECT id,status,assigned_knight,execution_id,metadata_json
+               FROM tasks WHERE lower(status) IN ('running','leased','verifying','recovery_required')"""
+        ).fetchall()
+        active = []
+        for item in active_rows:
+            if task_requires_heavy(json.loads(item["metadata_json"] or "{}")):
+                active.append({
+                    "task_id": item["id"], "status": item["status"],
+                    "node_id": item["assigned_knight"], "execution_id": item["execution_id"],
+                })
         if row is None:
             raise RuntimeError("Controller heavy-admission schema is not initialized")
-        return dict(row), [dict(item) for item in events]
+        return dict(row), [dict(item) for item in events], active
 
 
 def owner_reconcile_heavy_slot(database_path, task_id: str, holder_token: str, evidence_path, reason: str):
@@ -313,15 +334,55 @@ def owner_reconcile_heavy_slot(database_path, task_id: str, holder_token: str, e
     if evidence_file.is_symlink() or not evidence_file.is_file() or evidence_file.stat().st_size > 1_000_000:
         raise ValueError("Supply an existing non-symlink evidence file no larger than 1 MB")
     raw = evidence_file.read_bytes()
-    evidence = {
-        "kind": "explicit_owner_reconciliation",
-        "actor": "owner",
-        "reason": reason,
-        "evidence_file_sha256": hashlib.sha256(raw).hexdigest(),
-    }
-    with _open_existing_controller_db(database_path) as conn:
+    try:
+        evidence_document = json.loads(raw.decode("utf-8"))
+    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise ValueError("Owner evidence must be a UTF-8 JSON object") from exc
+    if not isinstance(evidence_document, dict):
+        raise ValueError("Owner evidence must be a JSON object")
+    stopped_ids = evidence_document.get("stopped_task_ids")
+    if (not isinstance(stopped_ids, list)
+            or any(not isinstance(item, str) or not item.strip() for item in stopped_ids)
+            or len(stopped_ids) != len(set(stopped_ids))):
+        raise ValueError("Owner evidence must list distinct stopped_task_ids")
+    if not isinstance(reason, str) or not reason.strip():
+        raise ValueError("Owner reconciliation requires a reason")
+
+    with _controller_connection(database_path) as conn:
         conn.execute("BEGIN IMMEDIATE")
-        digest = release_heavy_slot(conn, task_id, holder_token, evidence, "owner_reconciliation: " + reason)
+        active_rows = conn.execute(
+            """SELECT id,status,assigned_knight,execution_id,metadata_json
+               FROM tasks WHERE lower(status) IN ('running','leased','verifying','recovery_required')"""
+        ).fetchall()
+        active = [
+            row for row in active_rows
+            if task_requires_heavy(json.loads(row["metadata_json"] or "{}"))
+        ]
+        expected_ids = sorted(row["id"] for row in active)
+        if sorted(stopped_ids) != expected_ids:
+            conn.rollback()
+            raise ValueError("Evidence stopped_task_ids must exactly match every active heavy task in the controller DB")
+        # This is an explicit owner assertion backed by a local evidence file.
+        # Record every affected task as failed before releasing the singleton
+        # slot; a new attempt must be a new explicit task admission.
+        now = time.time()
+        for row in active:
+            conn.execute(
+                """UPDATE tasks SET status='failed',error=?,completed_at=?,version=version+1,updated_at=?
+                   WHERE id=? AND lower(status) IN ('running','leased','verifying','recovery_required')""",
+                ("Owner reconciled process stop; create a new task for any retry: " + reason[:350],
+                 now, now, row["id"]),
+            )
+        evidence = {
+            "kind": "explicit_owner_reconciliation",
+            "actor": "owner",
+            "reason": reason,
+            "evidence_file_sha256": hashlib.sha256(raw).hexdigest(),
+            "stopped_task_ids": expected_ids,
+        }
+        digest = release_heavy_slot(
+            conn, task_id, holder_token, evidence, "owner_reconciliation: " + reason
+        )
         if not digest:
             conn.rollback()
             raise RuntimeError("Owner reconciliation did not match the current slot holder")
