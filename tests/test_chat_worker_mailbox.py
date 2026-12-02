@@ -313,13 +313,18 @@ class MailboxTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     m.API(origin, 'x' * 48)
         local = m.API('http://127.0.0.1:8000', 'x' * 48)
+        self.assertTrue(any(isinstance(handler, m.NoHTTPS) for handler in local.opener.handlers))
         self.assertFalse(any(isinstance(handler, urllib.request.HTTPSHandler)
-                             for handler in local.opener.handlers))
+                             and not isinstance(handler, m.NoHTTPS) for handler in local.opener.handlers))
         self.assertTrue(any(isinstance(handler, m.NoRedirect) for handler in local.opener.handlers))
         proxies = [handler for handler in local.opener.handlers
                    if isinstance(handler, urllib.request.ProxyHandler)]
         self.assertEqual(len(proxies), 1)
         self.assertEqual(proxies[0].proxies, {})
+        for path in ('https://evil.example', '//evil.example/path',
+                     '/repos/example/private-queue\\\\@evil', '/status\\r\\nHost: evil'):
+            with self.assertRaises(ValueError):
+                local.call('GET', path)
 
     def test_wrong_host_cannot_poll(self):
         with tempfile.TemporaryDirectory() as d:
