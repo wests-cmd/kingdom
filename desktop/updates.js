@@ -1,5 +1,6 @@
 // Owner-initiated Windows upgrades. User data lives outside the application directory.
 const https = require('https');
+const tls = require('tls');
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
@@ -9,6 +10,18 @@ const { spawn } = require('child_process');
 const RELEASES = 'https://api.github.com/repos/wests-cmd/kingdom/releases/latest';
 const HOSTS = new Set(['api.github.com', 'github.com', 'release-assets.githubusercontent.com', 'objects.githubusercontent.com']);
 const MAX_INSTALLER = 512 * 1024 * 1024;
+
+let updateTrust;
+function getUpdateTrust() {
+  if (!updateTrust) {
+    const roots = tls.rootCertificates;
+    if (!Array.isArray(roots) || roots.length === 0) throw new Error('Bundled TLS roots unavailable');
+    const ca = Object.freeze([...roots]);
+    const agent = new https.Agent({ca, rejectUnauthorized: true, minVersion: 'TLSv1.2', keepAlive: false});
+    updateTrust = Object.freeze({ca, agent});
+  }
+  return updateTrust;
+}
 
 function version(value) {
   if (!/^\d+\.\d+\.\d+$/.test(value)) throw new Error('Unsupported release version');
@@ -34,15 +47,39 @@ function candidate(release, current) {
   return { available: true, current, latest, name, url, size: asset.size, sha256: asset.digest.slice(7) };
 }
 function request(url, redirects = 0) {
-  const target = new URL(url);
-  if (target.protocol !== 'https:' || !HOSTS.has(target.hostname) || target.username || target.password || redirects > 5) {
+  let target;
+  try { target = new URL(url); }
+  catch { return Promise.reject(new Error('Untrusted update download')); }
+  if (target.protocol !== 'https:' || !HOSTS.has(target.hostname) ||
+      (target.port && target.port !== '443') || target.username || target.password ||
+      target.hash || !Number.isSafeInteger(redirects) || redirects < 0 || redirects > 5) {
     return Promise.reject(new Error('Untrusted update download'));
   }
+  let trust;
+  try { trust = getUpdateTrust(); }
+  catch { return Promise.reject(new Error('Update TLS trust unavailable')); }
   return new Promise((resolve, reject) => {
-    const req = https.get(target, { headers: { 'User-Agent': 'Kingdom-desktop-updates', Accept: 'application/vnd.github+json' } }, res => {
+    const req = https.get(target, {
+      agent: trust.agent,
+      ca: trust.ca,
+      rejectUnauthorized: true,
+      minVersion: 'TLSv1.2',
+      headers: { 'User-Agent': 'Kingdom-desktop-updates', Accept: 'application/vnd.github+json' },
+    }, res => {
       if ([301, 302, 303, 307, 308].includes(res.statusCode)) {
+        const location = res.headers.location;
         res.resume();
-        request(new URL(res.headers.location, target).href, redirects + 1).then(resolve, reject);
+        if (typeof location !== 'string' || !location) {
+          reject(new Error('Invalid update redirect'));
+          return;
+        }
+        let redirected;
+        try { redirected = new URL(location, target); }
+        catch {
+          reject(new Error('Invalid update redirect'));
+          return;
+        }
+        request(redirected.href, redirects + 1).then(resolve, reject);
       } else if (res.statusCode === 200) resolve(res);
       else { res.resume(); reject(new Error(`Update server returned HTTP ${res.statusCode}`)); }
     });
@@ -140,4 +177,4 @@ class DesktopUpdates {
     } catch (error) { this.installing = false; throw error; }
   }
 }
-module.exports = { DesktopUpdates, candidate, newer, verifyFile, handoffScript, launchHandoff };
+module.exports = { DesktopUpdates, candidate, newer, verifyFile, handoffScript, launchHandoff, request };
