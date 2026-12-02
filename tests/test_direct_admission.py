@@ -166,11 +166,13 @@ def test_competing_different_operations_cannot_share_a_retry_key(tmp_path):
     assert managers[0].repo.list_all() == retained
 
 
-def test_direct_admission_identity_survives_real_process_restart_and_rejects_changed_intent(tmp_path):
+def test_direct_admission_identity_survives_real_process_restart_and_rejects_changed_intent(
+    tmp_path,
+):
     path = tmp_path / "process-restart.db"
     Database(path)
 
-    script = """\\
+    script = """
 import json
 import sys
 from backend.runtime.direct_admission import AdmissionConflict, DirectAdmission
@@ -206,7 +208,9 @@ except AdmissionConflict:
         try:
             return json.loads(completed.stdout)
         except ValueError as error:
-            raise AssertionError(f"Child process returned invalid admission evidence: {completed.stdout!r}") from error
+            raise AssertionError(
+                f"Child process returned invalid admission evidence: {completed.stdout!r}"
+            ) from error
 
     first = run_process("same approved objective")
     restarted = run_process("same approved objective")
