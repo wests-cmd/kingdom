@@ -1291,7 +1291,13 @@ def handle_cluster_rpc(request: RPCMessageRequest):
                 raise HTTPException(status_code=403, detail=f"Task lease fencing error: {str(exc)}")
 
             if payload.get("status") == "failed":
-                failed = engine.tasks.fail(task_id, "Remote operation failed: " + str(payload.get("error", "No verified outcome"))[:500])
+                try:
+                    failed = engine.tasks.fail(task_id, "Remote operation failed: " + str(payload.get("error", "No verified outcome"))[:500])
+                except ValueError as exc:
+                    raise HTTPException(
+                        status_code=409,
+                        detail="Task authority changed before result acceptance; the task remains held for recovery.",
+                    ) from exc
                 task_lease_manager.revoke_lease(task_id)
                 engine.events.publish("task.failed", failed)
                 return {"status": "ok", "failed": failed}
@@ -1300,7 +1306,13 @@ def handle_cluster_rpc(request: RPCMessageRequest):
                 verification = verify_request_result(task, output, allow_local_model=False)
             except Exception as exc:
                 raise HTTPException(status_code=422, detail="Independent result verification failed") from exc
-            completed = engine.tasks.complete(task_id, result={"output": output, "executed_by": sender_id, "verification": verification})
+            try:
+                completed = engine.tasks.complete(task_id, result={"output": output, "executed_by": sender_id, "verification": verification})
+            except ValueError as exc:
+                raise HTTPException(
+                    status_code=409,
+                    detail="Task authority changed before result acceptance; the task remains held for recovery.",
+                ) from exc
             task_lease_manager.revoke_lease(task_id)
             engine.memory.record_task(completed)
             engine.events.publish("task.completed", {"task_id": task_id, "executed_by": executed_by})
