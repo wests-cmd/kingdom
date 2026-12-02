@@ -252,9 +252,6 @@ def get_heavy_slot_status(database):
         "resource_class": "heavy",
         "state": row["state"],
         "active": row["state"] != "FREE",
-        "task_id": row["task_id"],
-        "execution_id": row["execution_id"],
-        "node_id": row["node_id"],
         "fencing_token": row["fencing_token"],
         "updated_at": row["updated_at"],
     }
