@@ -424,7 +424,7 @@ async def test_legacy_loopback_ollama_generate_uses_shared_headroom_guard(monkey
 async def test_legacy_remote_ollama_generate_does_not_use_controller_memory(monkeypatch):
     import psutil
     service = ModelService()
-    service.ollama.base_url = 'http://192.0.2.10:11434'
+    service.ollama.base_url = 'https://192.0.2.10:11434'
     def must_not_measure():
         raise AssertionError('Controller RAM is not remote Ollama host evidence')
     monkeypatch.setattr(psutil, 'virtual_memory', must_not_measure)
