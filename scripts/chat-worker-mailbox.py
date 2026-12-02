@@ -184,6 +184,11 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
         return None
 
 
+class NoHTTPS(urllib.request.HTTPSHandler):
+    def https_open(self, req):
+        raise urllib.error.URLError('HTTPS is not permitted for the local Kingdom API')
+
+
 def github_tls_context():
     """Use compiled OS CA paths only; ignore ambient CA and key-log environment."""
     paths = ssl.get_default_verify_paths()
@@ -219,7 +224,7 @@ class API:
         if parsed.scheme == 'https' and parsed.hostname == 'api.github.com' and port in {None, 443}:
             handlers.append(urllib.request.HTTPSHandler(context=github_tls_context()))
         elif parsed.scheme == 'http' and parsed.hostname == '127.0.0.1' and port is not None:
-            pass
+            handlers.append(NoHTTPS())
         else:
             raise ValueError('API origin not in connector contract')
         self.origin, self.token = origin.rstrip('/'), token
