@@ -295,8 +295,7 @@ class NodeRegistry:
         return updated
 
     def update_granted_capabilities(self, node_id: str, granted_capabilities: List[str]) -> Optional[Dict[str, Any]]:
-        valid_granted = [cap for cap in granted_capabilities if isinstance(cap, str) and
-                         (cap in SUPPORTED_CAPABILITIES or cap.endswith(".execute"))]
+        valid_granted = [cap for cap in granted_capabilities if isinstance(cap, str)]
         result = self.repo.update_granted_capabilities(node_id, valid_granted)
         if isinstance(result, tuple) and len(result) == 2:
             updated, held_task_ids = result
