@@ -36,6 +36,10 @@ def risk(name, version, ecosystem):
             return "Unpinned cross-spawn cannot be checked against Windows cmd.exe command-injection advisories"
         if v[0] < 6 or (v[0] == 6 and v < (6, 0, 8)) or (v[0] == 7 and v < (7, 1, 1)):
             return "Windows cmd.exe command-injection advisories require cross-spawn >=6.0.8 or >=7.1.1"
+    if ecosystem == "npm" and name == "tar":
+        v = version_tuple(version)
+        if v is None or v < (8, 0, 4):
+            return "node-tar security advisories require >=8.0.4 (GHSA-7c32-79xj-j3jp and GHSA-5mp5-f8vr-fwgg)"
     if ecosystem == "PyPI" and name == "agent-framework":
         if version in {"1.26.1", "1.26.2"}:
             return "PyPI agent-framework credential stealer"
@@ -90,6 +94,9 @@ def npm_manifest_entries(data, path):
                 real_name = value[4:].rsplit("@", 1)[0]
                 yield real_name, None, f"{path}:{group}:alias:{name}"
             yield name, value if version_tuple(value) is not None else None, f"{path}:{group}"
+    override = data.get("overrides", {}).get("tar")
+    if override is not None:
+        yield "tar", override if version_tuple(override) is not None else None, f"{path}:overrides"
 
 
 def npm_lock_entries(data, path):
