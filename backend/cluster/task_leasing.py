@@ -68,8 +68,19 @@ class TaskLeaseManager:
             conn.execute("BEGIN IMMEDIATE")
             if self.stopped(conn):
                 raise PermissionError('Owner emergency stop is latched')
+            from backend.cluster.capabilities import CapabilityAuthorizer
+            if not CapabilityAuthorizer.is_capability_granted_in_transaction(
+                conn, assigned_node_id, capability_scope
+            ):
+                raise PermissionError("Worker no longer holds the requested capability")
             task_row = conn.execute("SELECT metadata_json FROM tasks WHERE id=?", (task_id,)).fetchone()
-            if task_row and task_requires_heavy(json.loads(task_row["metadata_json"] or "{}")):
+            if task_row is None:
+                raise ValueError("Task no longer exists")
+            metadata = json.loads(task_row["metadata_json"] or "{}")
+            required_capability = metadata.get("capability", "compute") if isinstance(metadata, dict) else None
+            if not isinstance(required_capability, str) or required_capability != capability_scope:
+                raise PermissionError("Lease scope does not match the task capability")
+            if task_requires_heavy(metadata):
                 raise ValueError("Heavy tasks must use atomic issue_and_claim admission")
             if self._node_busy(conn, assigned_node_id, task_id):
                 raise ValueError("Node already has an active task lease")
@@ -100,6 +111,15 @@ class TaskLeaseManager:
             if self.stopped(conn):
                 conn.rollback()
                 return None
+            # Authorization and capability removal share this controller DB.
+            # Recheck the live grant inside the same BEGIN IMMEDIATE transaction
+            # that reserves capacity, creates the lease and claims the task.
+            from backend.cluster.capabilities import CapabilityAuthorizer
+            if not CapabilityAuthorizer.is_capability_granted_in_transaction(
+                conn, assigned_node_id, capability_scope
+            ):
+                conn.rollback()
+                return None
             if self._node_busy(conn, assigned_node_id, task_id):
                 conn.rollback()
                 return None
@@ -112,6 +132,10 @@ class TaskLeaseManager:
                 conn.rollback()
                 return None
             metadata = json.loads(task_row["metadata_json"] or "{}")
+            required_capability = metadata.get("capability", "compute") if isinstance(metadata, dict) else None
+            if not isinstance(required_capability, str) or required_capability != capability_scope:
+                conn.rollback()
+                return None
             seq = conn.execute("SELECT coalesce(max(fencing_token),0)+1 FROM leases WHERE task_id=?", (task_id,)).fetchone()[0]
             lease = TaskLease(task_id=task_id, assigned_node_id=assigned_node_id, fencing_token=seq,
                               capability_scope=capability_scope, expires_at=time.time()+self.default_ttl)
