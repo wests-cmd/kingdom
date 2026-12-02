@@ -196,12 +196,9 @@ jobs:
           set -euo pipefail
           gh api 'repos/'"$GH_REPO"'/git/ref/heads/main' --jq .object.sha | grep -Fx "$RELEASE_COMMIT"
           python scripts/validate_version.py --release-identity > verified-identity.txt
-          if gh release view "$RELEASE_TAG" --json isDraft --jq .isDraft > existing-release.txt 2>/dev/null; then
-            if [ "$(cat existing-release.txt)" != true ]; then
-              echo "A published $RELEASE_TAG already exists; refusing to replace stable assets."
-              exit 1
-            fi
-            gh release delete "$RELEASE_TAG" --yes
+          if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
+            echo "A draft or published $RELEASE_TAG already exists; refusing to replace or delete existing release assets."
+            exit 1
           fi
           if gh api "repos/$GH_REPO/git/ref/tags/$RELEASE_TAG" > existing-tag.json 2>/dev/null; then
             python -c 'import json,os; t=json.load(open("existing-tag.json"))["object"]; assert t["type"] == "commit" and t["sha"] == os.environ["RELEASE_COMMIT"], "Existing tag targets different source"'
