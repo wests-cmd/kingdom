@@ -377,6 +377,9 @@ class TaskManager:
         task = self.get(task_id)
         if not task or task["status"].lower() != "queued":
             return None
+        from backend.storage.resource_admission import task_requires_heavy
+        if task_requires_heavy(task.get("metadata", {})):
+            raise ValueError("Heavy remote tasks require atomic claim through claim_remote_atomically")
         claimed = self.repo.claim(task_id, task["version"], status="leased", assigned_knight=node_id,
                                   lease_id=lease.lease_id, fencing_token=lease.fencing_token)
         if claimed:
