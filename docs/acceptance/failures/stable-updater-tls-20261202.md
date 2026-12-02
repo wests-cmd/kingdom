@@ -23,7 +23,7 @@ The stable `desktop/updates.js` path used Node's default `https.get` agent and p
 - Main base: `0b4225fcbcd1df9f6c4c77e6d6451c9799e304a3`
 - Implementation commit: `eb0d046941fd194ce2c47188dbf0b69cb662b216`
 - Transport regression commit: `899190a95796e0b0c686c147e5ffaa55dc7c6af8`
-- Tests cover hostile TLS environment values, private agent/root configuration, unsafe initial URLs, malformed redirects, missing redirect locations, untrusted hosts, non-443 ports, and redirect-depth limits.
+- Tests cover the private agent/root configuration, explicit certificate verification and TLS version, unsafe initial URLs, malformed redirects, missing redirect locations, untrusted hosts, non-443 ports, and redirect-depth limits. The fixture does not mutate Node's process-wide TLS verification override.
 - The existing CI command `node --test frontend/tests/*.test.js apps/mobile/mobile-client.test.js desktop/*.test.js` includes the new test file.
 
 ## Evidence limits
