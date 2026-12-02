@@ -35,6 +35,7 @@ def test_valid_commander_identity_is_preserved():
     ("removed", "overrides"),
     [
         (("fencing_token",), {}),
+        (("status",), {}),
         ((), {"fencing_token": None}),
         ((), {"fencing_token": True}),
         ((), {"fencing_token": 1.0}),
