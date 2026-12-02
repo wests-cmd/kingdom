@@ -373,6 +373,7 @@ def owner_reconcile_heavy_slot(database_path, task_id: str, holder_token: str, e
                 ("Owner reconciled process stop; create a new task for any retry: " + reason[:350],
                  now, now, row["id"]),
             )
+            conn.execute("UPDATE leases SET revoked=1 WHERE task_id=?", (row["id"],))
         evidence = {
             "kind": "explicit_owner_reconciliation",
             "actor": "owner",
