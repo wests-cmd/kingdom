@@ -354,7 +354,9 @@ class KnightRepository:
             if updated.rowcount != 1:
                 conn.rollback()
                 raise ValueError("Node state changed while capabilities were being updated")
-            if removed:
+            # Corrupt prior grants cannot establish that any in-flight task remains authorized.
+            # Treat unknown prior authority as a restrictive change and fence every active task.
+            if previous is None or removed:
                 active = conn.execute(
                     """SELECT id,metadata_json,version FROM tasks
                        WHERE lower(status) IN ('leased','running','verifying')

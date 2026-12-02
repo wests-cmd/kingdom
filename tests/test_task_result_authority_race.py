@@ -154,24 +154,26 @@ def test_capability_change_only_holds_tasks_that_require_the_removed_capability(
     database = Database(tmp_path / "capability-hold.db")
     repository = KnightRepository(database)
     registry = NodeRegistry(repository=repository)
-    worker = KnightIdentity("KN-capability-hold", "Capability hold fixture")
     commander = KingdomIdentity(kingdom_id="KG-capability-hold")
-    repository.save({
-        "id": worker.node_id,
-        "role": "knight",
-        "status": "CONNECTED",
-        "node_state": "CONNECTED",
-        "capabilities": ["compute", "storage_write"],
-        "granted_capabilities": ["compute", "storage_write"],
-        "health": "healthy",
-        "is_local": False,
-        "last_heartbeat": time.time(),
-        "public_identity": worker.get_public_identity(),
-        "fingerprint": worker.fingerprint,
-        "kingdom_id": commander.node_id,
-        "connection_metadata": {},
-        "hardware_profile": {},
-    })
+    compute_worker = KnightIdentity("KN-capability-hold-compute", "Unaffected compute fixture")
+    storage_worker = KnightIdentity("KN-capability-hold-storage", "Affected storage fixture")
+    for worker in (compute_worker, storage_worker):
+        repository.save({
+            "id": worker.node_id,
+            "role": "knight",
+            "status": "CONNECTED",
+            "node_state": "CONNECTED",
+            "capabilities": ["compute", "storage_write"],
+            "granted_capabilities": ["compute", "storage_write"],
+            "health": "healthy",
+            "is_local": False,
+            "last_heartbeat": time.time(),
+            "public_identity": worker.get_public_identity(),
+            "fingerprint": worker.fingerprint,
+            "kingdom_id": commander.node_id,
+            "connection_metadata": {},
+            "hardware_profile": {},
+        })
     monkeypatch.setattr(capabilities_module, "node_registry", registry)
     monkeypatch.setattr(event_bus, "publish", lambda *_args, **_kwargs: None)
 
@@ -179,29 +181,30 @@ def test_capability_change_only_holds_tasks_that_require_the_removed_capability(
     leases = TaskLeaseManager(database=database)
     compute_task = tasks.create("Compute fixture", {"capability": "compute"})
     compute_lease = leases.issue_and_claim(
-        compute_task["id"], worker.node_id, "compute", expected_version=compute_task["version"]
+        compute_task["id"], compute_worker.node_id, "compute", expected_version=compute_task["version"]
     )
     assert compute_lease is not None
 
-    task = tasks.create("Storage write fixture", {"capability": "storage_write"})
-    lease = leases.issue_and_claim(
-        task["id"], worker.node_id, "storage_write", expected_version=task["version"]
+    storage_task = tasks.create("Storage write fixture", {"capability": "storage_write"})
+    storage_lease = leases.issue_and_claim(
+        storage_task["id"], storage_worker.node_id, "storage_write", expected_version=storage_task["version"]
     )
-    assert lease is not None
+    assert storage_lease is not None
 
-    capabilities_module.CapabilityAuthorizer.update_capabilities(worker.node_id, ["compute"])
+    capabilities_module.CapabilityAuthorizer.update_capabilities(storage_worker.node_id, ["compute"])
 
-    current = tasks.get(task["id"])
-    assert current["status"] == "RECOVERY_REQUIRED"
+    affected = tasks.get(storage_task["id"])
+    assert affected["status"] == "RECOVERY_REQUIRED"
     assert tasks.counts()["recovery_required"] == 1
     unaffected = tasks.get(compute_task["id"])
     assert unaffected["status"] == "leased"
     assert leases.validate_lease_execution(
-        compute_task["id"], worker.node_id, compute_lease.fencing_token
+        compute_task["id"], compute_worker.node_id, compute_lease.fencing_token
     )
     with pytest.raises(PermissionError):
-        leases.validate_lease_execution(task["id"], worker.node_id, lease.fencing_token)
-
+        leases.validate_lease_execution(
+            storage_task["id"], storage_worker.node_id, storage_lease.fencing_token
+        )
 
 def test_capability_removal_holds_task_for_additional_required_capability(tmp_path, monkeypatch):
     database = Database(tmp_path / "additional-capability-hold.db")
@@ -294,7 +297,13 @@ def test_capability_removal_holds_task_with_malformed_required_capability_metada
     assert tasks.get(task["id"])["status"] == "RECOVERY_REQUIRED"
 
 
-def test_capability_change_fences_active_tasks_when_persisted_grants_are_corrupt(tmp_path, monkeypatch):
+@pytest.mark.parametrize(
+    "corrupt_grants",
+    ["not-json", "{}", '["compute", 7]'],
+)
+def test_capability_change_fences_active_tasks_when_persisted_grants_are_corrupt(
+    tmp_path, monkeypatch, corrupt_grants
+):
     database = Database(tmp_path / "corrupt-worker-grants.db")
     repository = KnightRepository(database)
     registry = NodeRegistry(repository=repository)
@@ -327,8 +336,8 @@ def test_capability_change_fences_active_tasks_when_persisted_grants_are_corrupt
     assert lease is not None
     with database.get_connection() as conn:
         conn.execute(
-            "UPDATE knights SET granted_capabilities_json='not-json' WHERE id=?",
-            (worker.node_id,),
+            "UPDATE knights SET granted_capabilities_json=? WHERE id=?",
+            (corrupt_grants, worker.node_id),
         )
         conn.commit()
 
