@@ -1,4 +1,5 @@
 import os
+import asyncio
 import time
 from enum import Enum
 from typing import Any, Dict, List, Optional
@@ -6,6 +7,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response,
 from backend.security.http_auth import owner_auth, require_owner
 from backend.runtime.direct_admission import AdmissionConflict, AdmissionKey, DirectAdmission
 from fastapi.responses import StreamingResponse
+from starlette.background import BackgroundTask
 from pydantic import BaseModel, Field, ConfigDict
 
 from backend.runtime.engine import RuntimeEngine
@@ -812,18 +814,44 @@ async def stream(request: ModelRequest):
     provider = request.provider or engine.models.default_provider
     if provider != "ollama":
         raise HTTPException(status_code=503, detail="Streaming currently requires the Ollama provider")
-    # Preflight before StreamingResponse sends headers; later stream errors cannot
-    # be converted into a structured HTTP rejection.
+
+    # Enter the same inference lease before StreamingResponse can commit SSE
+    # headers. Capacity timeout, local pressure and inconsistent saved metadata
+    # therefore remain structured HTTP 503 responses.
+    manager = engine.models.open_stream(request.prompt, request.model, provider)
     try:
-        engine.models.require_legacy_local_ollama_headroom()
+        provider_stream = await manager.__aenter__()
     except AgentRejection as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except TimeoutError as exc:
+        raise HTTPException(status_code=503, detail="Model computers are busy; retry when an inference slot is free.") from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=503, detail="Model capacity configuration changed or is inconsistent; review saved model profiles.") from exc
+
+    closed = False
+    close_lock = asyncio.Lock()
+
+    async def close():
+        nonlocal closed
+        async with close_lock:
+            if not closed:
+                closed = True
+                await manager.__aexit__(None, None, None)
 
     async def events():
-        async for token in engine.models.stream(request.prompt, request.model, provider):
-            yield f"data: {token}\n\n"
+        try:
+            async for token in provider_stream:
+                yield f"data: {token}\n\n"
+        finally:
+            await close()
 
-    return StreamingResponse(events(), media_type="text/event-stream")
+    try:
+        return StreamingResponse(
+            events(), media_type="text/event-stream", background=BackgroundTask(close)
+        )
+    except BaseException:
+        await close()
+        raise
 
 @router.get("/memory")
 def memory_entries(limit: int = Query(default=100, ge=1, le=500)):
