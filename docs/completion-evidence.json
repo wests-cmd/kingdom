@@ -55,7 +55,7 @@
       "priority": "P0",
       "status": "IN_PROGRESS",
       "source": "https://github.com/wests-cmd/kingdom/issues/172",
-      "acceptance": "Prove a revoked worker cannot reconnect or re-enroll across restart, snapshot restore and peer sync",
+      "acceptance": "Prove a revoked worker cannot reconnect or re-enroll across restart, snapshot restore and peer sync; revocation or capability removal must atomically fence in-flight leases/results and move affected tasks to RECOVERY_REQUIRED.",
       "dependencies": [],
       "evidence": [
         {

@@ -65,11 +65,12 @@ class TaskManager:
     def load_persisted_tasks(self) -> None:
         try:
             db_tasks = self.repo.list_all(limit=None)
-            for t in db_tasks:
-                self._tasks[t["id"]] = t
-                if t.get("status") in ["queued", "QUEUED"]:
-                    if t["id"] not in self._queue:
-                        self._queue.append(t["id"])
+            self._tasks.clear()
+            self._queue.clear()
+            for task in db_tasks:
+                self._tasks[task["id"]] = task
+                if str(task.get("status", "")).lower() == "queued":
+                    self._queue.append(task["id"])
         except Exception as exc:
             raise RuntimeError("Cannot load durable task state safely") from exc
 
@@ -161,24 +162,53 @@ class TaskManager:
                     any(original.get(key) != metadata.get(key) for key in bindings)):
                 raise ValueError("Retained task admission conflicts with requested operation")
             task = retained
+        else:
+            # Return the canonical durable shape (lease/idempotency/update fields
+            # included) so create, get, list, and post-restart reads agree.
+            task = self.repo.get(task_id)
+            if task is None:
+                raise RuntimeError("Durable task creation could not be read")
         return self._remember_admission(task), created
 
     @synchronized
     def get(self, task_id: str) -> dict[str, Any] | None:
-        task = self._tasks.get(task_id)
-        if not task:
-            task = self.repo.get(task_id)
-            if task:
-                self._tasks[task_id] = task
-        if task and task["status"] == "queued" and task_id not in self._queue:
+        task = self.repo.get(task_id)
+        if task is None:
+            self._tasks.pop(task_id, None)
+            self._queue = deque(item for item in self._queue if item != task_id)
+            return None
+        self._tasks[task_id] = task
+        self._queue = deque(item for item in self._queue if item != task_id)
+        if str(task.get("status", "")).lower() == "queued":
             self._queue.append(task_id)
-        return deepcopy(task) if task else None
+        return deepcopy(task)
 
     @synchronized
     def list(self, status: str | None = None) -> list[dict[str, Any]]:
+        self.load_persisted_tasks()
         if status is None:
-            return [deepcopy(t) for t in self._tasks.values()]
-        return [deepcopy(t) for t in self._tasks.values() if t["status"] == status or t["status"].upper() == status.upper()]
+            return [deepcopy(task) for task in self._tasks.values()]
+        return [deepcopy(task) for task in self._tasks.values()
+                if task["status"] == status or task["status"].upper() == status.upper()]
+
+    def _refresh_task_after_conflict(self, task_id: str) -> None:
+        current = self.repo.get(task_id)
+        self._tasks.pop(task_id, None)
+        self._queue = deque(item for item in self._queue if item != task_id)
+        if current is not None:
+            self._tasks[task_id] = current
+            if str(current.get("status", "")).lower() == "queued":
+                self._queue.append(task_id)
+
+    def _save_versioned(self, task: dict[str, Any], expected_version: int) -> None:
+        try:
+            self.repo.save(task, expected_version=expected_version)
+        except ValueError as exc:
+            # Another process may have revoked authority, stopped the runtime,
+            # or committed a newer task transition. Never publish the stale
+            # in-memory task as if its write succeeded.
+            self._refresh_task_after_conflict(task["id"])
+            raise ValueError("Task changed concurrently; the latest durable state was reloaded") from exc
 
     @synchronized
     def transition_task(self, task_id: str, new_status: str, updates: dict[str, Any] | None = None) -> dict[str, Any]:
@@ -208,7 +238,7 @@ class TaskManager:
                 changed["metadata"] = {**changed.get("metadata", {}),
                                        "assigned_knight": updates["assigned_knight"]}
 
-        self.repo.save(changed, expected_version=task["version"])
+        self._save_versioned(changed, expected_version=task["version"])
         self._tasks[task_id] = changed
         if changed["status"].lower() == "queued" and task_id not in self._queue:
             self._queue.append(task_id)
@@ -227,7 +257,7 @@ class TaskManager:
         changed["assigned_knight"] = target
         changed["metadata"] = {**task["metadata"], "assigned_knight": target, "execution_target": "remote"}
         changed["version"] = task["version"] + 1
-        self.repo.save(changed, expected_version=expected_version)
+        self._save_versioned(changed, expected_version=expected_version)
         saved = self.repo.get(task_id)
         self._tasks[task_id] = saved
         if task_id not in self._queue:
@@ -286,7 +316,7 @@ class TaskManager:
         task = deepcopy(self._require_running(task_id))
         task.update(status="completed", result=result, completed_at=_timestamp())
         task["version"] = task.get("version", 1) + 1
-        self.repo.save(task, expected_version=task["version"] - 1)
+        self._save_versioned(task, expected_version=task["version"] - 1)
         self._tasks[task_id] = task
         if task["status"] == "queued" and task_id not in self._queue:
             self._queue.append(task_id)
@@ -297,7 +327,7 @@ class TaskManager:
         task = deepcopy(self._require_running(task_id))
         task.update(status="failed", error=error, completed_at=_timestamp())
         task["version"] = task.get("version", 1) + 1
-        self.repo.save(task, expected_version=task["version"] - 1)
+        self._save_versioned(task, expected_version=task["version"] - 1)
         self._tasks[task_id] = task
         if task["status"] == "queued" and task_id not in self._queue:
             self._queue.append(task_id)
@@ -312,7 +342,7 @@ class TaskManager:
         else:
             task.update(status="failed", error=error, completed_at=_timestamp())
             task["version"] = task.get("version", 1) + 1
-        self.repo.save(task, expected_version=task["version"] - 1)
+        self._save_versioned(task, expected_version=task["version"] - 1)
         self._tasks[task_id] = task
         if task["status"] == "queued" and task_id not in self._queue:
             self._queue.append(task_id)
@@ -328,7 +358,7 @@ class TaskManager:
         task = deepcopy(task)
         task.update(status="cancelled", cancellation_requested=True, completed_at=_timestamp())
         task["version"] = task.get("version", 1) + 1
-        self.repo.save(task, expected_version=task["version"] - 1)
+        self._save_versioned(task, expected_version=task["version"] - 1)
         self._tasks[task_id] = task
         if task["status"] == "queued" and task_id not in self._queue:
             self._queue.append(task_id)
@@ -336,7 +366,9 @@ class TaskManager:
 
     @synchronized
     def counts(self) -> dict[str, int]:
-        return {status: sum(task["status"] == status for task in self._tasks.values()) for status in ("queued", "running", "completed", "failed", "cancelled")}
+        self.load_persisted_tasks()
+        return {status: sum(task["status"] == status for task in self._tasks.values())
+                for status in ("queued", "running", "completed", "failed", "cancelled")}
 
     def _require_running(self, task_id: str) -> dict[str, Any]:
         task = self._tasks.get(task_id)
