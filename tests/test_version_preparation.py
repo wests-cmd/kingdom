@@ -184,7 +184,9 @@ def test_workflow_uses_setup_identity_and_retains_failclosed_publish_gates():
     script = '\n'.join(step.get('run', '') for step in jobs['publish']['steps'])
     assert 'v1.2.2' not in script
     assert 'ref="refs/tags/$RELEASE_TAG"' in script
-    assert 'refusing to replace stable assets' in script
+    assert 'refusing to replace or delete existing release assets' in script
+    assert 'gh release delete' not in script
+    assert '--method DELETE' not in script
     assert 'Existing tag targets different source' in script
     assert script.count('grep -Fx "$RELEASE_COMMIT"') >= 3
     assert 'diff -u release_staging/SHA256SUMS release_download/SHA256SUMS' in script
