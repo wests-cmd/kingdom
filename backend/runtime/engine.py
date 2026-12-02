@@ -329,7 +329,7 @@ class RuntimeEngine:
             result = await self.swarm.execute(task)
             if not result.get("results") or any(r.get("verification", {}).get("state") != "VERIFIED" for r in result["results"]):
                 raise RuntimeError("Independent execution evidence is required for completion")
-            completed = self.tasks.complete(task["id"], result)
+            completed = self.tasks.complete(task["id"], result, execution_id=task.get("execution_id"))
             self.memory.record_task(completed)
             self.events.publish("task.completed", completed)
         except Exception as exc:
@@ -337,7 +337,27 @@ class RuntimeEngine:
             if current and current.get('cancellation_requested') and current['status'] == 'RECOVERY_REQUIRED':
                 self.events.publish('task.recovery_required', current)
                 return  # Never requeue stopped work after its old execution returns.
-            recovered = self.tasks.retry_or_fail(task["id"], str(exc))
+            try:
+                recovered = self.tasks.retry_or_fail(
+                    task["id"], str(exc), execution_id=task.get("execution_id")
+                )
+            except ValueError:
+                # A later attempt, approval transition or recovery now owns the
+                # durable task. Never let this stale coroutine requeue or fail it.
+                current = self.tasks.get(task["id"])
+                if (current and (
+                    current.get("execution_id") != task.get("execution_id")
+                    or current.get("version") != task.get("version")
+                    or str(current.get("status", "")).lower() not in {"running", "leased"}
+                )):
+                    self.events.publish("task.stale_execution_rejected", {
+                        "task_id": task["id"],
+                        "execution_id": task.get("execution_id"),
+                        "current_execution_id": current.get("execution_id"),
+                        "current_status": current.get("status"),
+                    })
+                    return
+                raise
             if recovered["status"] == "failed":
                 self.memory.record_task(recovered)
                 actor_id = task.get("metadata", {}).get("actor", "system")
