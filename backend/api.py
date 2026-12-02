@@ -1286,8 +1286,14 @@ def handle_cluster_rpc(request: RPCMessageRequest):
             state_val = node.node_state
             if state_val in [NodeState.REVOKED.value, NodeState.REJECTED.value, NodeState.QUARANTINED.value, NodeState.PENDING_APPROVAL.value]:
                 raise HTTPException(status_code=403, detail=f"Executing node '{executed_by}' is in restricted state: {state_val}.")
+            if task.get("assigned_knight") != executed_by:
+                raise HTTPException(status_code=403, detail="Result sender is not the current task assignee")
 
             try:
+                # Reject stale/expired generations before validating an untrusted result.
+                # This read is only an early filter: accept_leased_result rechecks every
+                # authority input atomically with the durable terminal transition.
+                task_lease_manager.validate_lease_execution(task_id, executed_by, fencing_token)
                 if payload.get("status") == "failed":
                     failed = engine.tasks.accept_leased_result(
                         task_lease_manager, task_id, executed_by, payload.get("lease_id"),
