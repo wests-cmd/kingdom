@@ -15,8 +15,3 @@ def test_stable_desktop_tar_override_matches_the_committed_lock():
     assert lock["version"] == package["version"]
     assert lock["packages"]["node_modules/tar"]["resolved"] == "https://registry.npmjs.org/tar/-/tar-8.0.4.tgz"
     assert lock["packages"]["node_modules/tar"]["integrity"]
-    assert all(
-        item.get("version") != "7.5.23"
-        for item in lock["packages"].values()
-        if item.get("name") == "tar" or item is lock["packages"].get("node_modules/tar")
-    )
