@@ -36,9 +36,7 @@ def visible_cgroup_memory():
     container; those require a trusted remote-host measurement.
     """
     v2_limit = _read_cgroup_value(CGROUP_ROOT / "memory.max")
-    if v2_limit is not None:
-        if v2_limit == "max":
-            return None
+    if v2_limit is not None and v2_limit != "max":
         limit = _parse_cgroup_bytes(v2_limit)
         usage_text = _read_cgroup_value(CGROUP_ROOT / "memory.current")
         if usage_text is None:
@@ -46,6 +44,8 @@ def visible_cgroup_memory():
         usage = _parse_cgroup_bytes(usage_text) if usage_text != "0" else 0
         return limit, max(0, limit - usage)
 
+    # A visible v2 hierarchy can leave memory unlimited while a hybrid host
+    # still exposes a finite v1 memory controller. Prefer that finite bound.
     v1_limit = _read_cgroup_value(CGROUP_V1_MEMORY_ROOT / "memory.limit_in_bytes")
     if v1_limit is None:
         return None
