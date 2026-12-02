@@ -104,13 +104,13 @@ def test_sdk_uses_explicit_tls_context_over_real_loopback_https_without_key_logg
         def log_message(self, *_args):
             return
 
-    # This fixture server does not authenticate clients. Use the explicit
-    # TLS server protocol and pin TLS 1.2 before listening.
-    monkeypatch.setenv("SSLKEYLOGFILE", str(keylog_path))
-    server_tls = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    # Construct a secure server context before exposing SSLKEYLOGFILE to the SDK.
+    # CLIENT_AUTH needs no trust roots; the test exercises server identity only.
+    server_tls = ssl.create_default_context(ssl.Purpose.CLIENT_AUTH)
     server_tls.minimum_version = ssl.TLSVersion.TLSv1_2
     server_tls.keylog_filename = None
     assert server_tls.verify_mode == ssl.CERT_NONE
+    monkeypatch.setenv("SSLKEYLOGFILE", str(keylog_path))
     assert not keylog_path.exists()
     server_tls.load_cert_chain(certfile=str(cert_path), keyfile=str(key_path))
     server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)

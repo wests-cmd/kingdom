@@ -2,10 +2,9 @@
 """Fail-closed README checks for stable downloads and the opt-in preview inventory.
 
 Offline mode checks channel structure. Live mode compares the README with GitHub's
-latest stable release, PR #200, the recorded exact-source native run, its two-parent
-merge-build commit, docs-only pointer drift and artifact expiry. This does not download
-installers or replace the native artifact hash verification.
-"""
+latest stable release, PR #200, the exact-source native run, its two-parent merge-build
+commit, all three platform ZIPs, the cross-platform manifest ZIP, archive digests and
+expiry. This does not download installers or replace native per-file hash verification."""
 from __future__ import annotations
 
 import argparse
@@ -35,6 +34,7 @@ ASSET_NAMES = lambda version: (
     "release-manifest.json",
 )
 ARTIFACT_URL = re.compile(r"/actions/runs/(\d+)/artifacts/(\d+)")
+ARTIFACT_DIGEST = re.compile(r"sha256:([0-9a-f]{64})")
 
 
 def preview_section(readme: str) -> str:
@@ -48,7 +48,7 @@ def parse_preview(readme: str) -> dict:
     section = preview_section(readme)
     unavailable = "No downloadable preview artifacts are currently available." in section
     if unavailable:
-        if "Download ZIP" in section or ARTIFACT_URL.search(section):
+        if "Download ZIP" in section or "Download manifest ZIP" in section or ARTIFACT_URL.search(section):
             raise ValueError("Preview marked unavailable must not contain artifact download links")
         if re.search(
             r"Artifact source PR head:|Current native workflow run:|Artifact merge-build base:|Manifest merge-build commit:|Artifact retention ends",
@@ -75,27 +75,44 @@ def parse_preview(readme: str) -> dict:
         raise ValueError("Preview artifact expiry date is invalid") from error
 
     rows = {}
+    manifest = None
     for line in section.splitlines():
-        if "Download ZIP" not in line:
-            continue
-        if line.startswith("| Windows"):
-            platform = "windows"
-        elif line.startswith("| Intel macOS"):
-            platform = "macos"
-        elif line.startswith("| Linux"):
-            platform = "linux"
-        else:
-            continue
-        match = ARTIFACT_URL.search(line)
-        if not match or platform in rows:
-            raise ValueError(f"Preview must contain one valid {platform} artifact row")
-        rows[platform] = {"run_id": int(match.group(1)), "artifact_id": int(match.group(2))}
+        if "Download ZIP" in line:
+            if line.startswith("| Windows"):
+                platform = "windows"
+            elif line.startswith("| Intel macOS"):
+                platform = "macos"
+            elif line.startswith("| Linux"):
+                platform = "linux"
+            else:
+                continue
+            match = ARTIFACT_URL.search(line)
+            digest = ARTIFACT_DIGEST.search(line)
+            if not match or not digest or platform in rows:
+                raise ValueError(f"Preview must contain one valid {platform} artifact row with an archive digest")
+            rows[platform] = {
+                "run_id": int(match.group(1)),
+                "artifact_id": int(match.group(2)),
+                "digest": f"sha256:{digest.group(1)}",
+            }
+        elif line.startswith("| Cross-platform manifest"):
+            match = ARTIFACT_URL.search(line)
+            digest = ARTIFACT_DIGEST.search(line)
+            if not match or not digest or manifest is not None:
+                raise ValueError("Preview must contain one valid cross-platform manifest artifact row with an archive digest")
+            manifest = {
+                "run_id": int(match.group(1)),
+                "artifact_id": int(match.group(2)),
+                "digest": f"sha256:{digest.group(1)}",
+            }
     if set(rows) != set(PLATFORMS):
         raise ValueError("Preview must link one Windows, Intel macOS and Linux x86_64 artifact")
-    run_ids = {row["run_id"] for row in rows.values()}
-    artifact_ids = [row["artifact_id"] for row in rows.values()]
+    if manifest is None:
+        raise ValueError("Preview must link the cross-platform release-manifest artifact")
+    run_ids = {row["run_id"] for row in rows.values()} | {manifest["run_id"]}
+    artifact_ids = [row["artifact_id"] for row in rows.values()] + [manifest["artifact_id"]]
     if len(run_ids) != 1 or len(set(artifact_ids)) != len(artifact_ids):
-        raise ValueError("All preview artifacts must come from one run and have distinct IDs")
+        raise ValueError("All preview artifacts and the manifest must come from one run and have distinct IDs")
     return {
         "available": True,
         "source_head_sha": source_head.group(1),
@@ -104,9 +121,9 @@ def parse_preview(readme: str) -> dict:
         "retention_date": retention_date,
         "run_id": next(iter(run_ids)),
         "rows": rows,
+        "manifest": manifest,
         "section": section,
     }
-
 
 def validate_structure(readme: str) -> list[str]:
     errors = []
@@ -236,6 +253,8 @@ def validate_live(readme: str, release: dict, pr: dict, run: dict,
             continue
         if artifact.get("name") != PLATFORMS[platform]:
             errors.append(f"README {platform} artifact ID resolves to the wrong platform")
+        if artifact.get("digest") != row["digest"]:
+            errors.append(f"README {platform} artifact archive digest differs from GitHub metadata")
         if artifact.get("expired") is not False:
             errors.append(f"README {platform} preview artifact is expired or expiry is unknown")
         try:
@@ -247,6 +266,26 @@ def validate_live(readme: str, release: dict, pr: dict, run: dict,
             errors.append(f"README {platform} preview artifact has expired")
         if expiry.date() != preview["retention_date"]:
             errors.append("README preview retention date differs from the live artifact expiry")
+
+    manifest_artifact = by_id.get(preview["manifest"]["artifact_id"])
+    if not manifest_artifact:
+        errors.append("README cross-platform manifest artifact ID is absent from the workflow run")
+    else:
+        if manifest_artifact.get("name") != "kingdom-build-manifest":
+            errors.append("README manifest artifact ID resolves to the wrong artifact")
+        if manifest_artifact.get("digest") != preview["manifest"]["digest"]:
+            errors.append("README manifest archive digest differs from GitHub metadata")
+        if manifest_artifact.get("expired") is not False:
+            errors.append("README manifest artifact is expired or expiry is unknown")
+        try:
+            manifest_expiry = datetime.fromisoformat(manifest_artifact["expires_at"].replace("Z", "+00:00"))
+        except (KeyError, TypeError, ValueError):
+            errors.append("README manifest artifact has no valid expiry timestamp")
+        else:
+            if manifest_expiry <= observed_now:
+                errors.append("README manifest artifact has expired")
+            if manifest_expiry.date() != preview["retention_date"]:
+                errors.append("README preview retention date differs from the live manifest artifact expiry")
     return errors
 
 def github_get(repo: str, endpoint: str, token: str) -> dict:

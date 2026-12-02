@@ -1,5 +1,6 @@
 // Owner-initiated Windows upgrades. User data lives outside the application directory.
 const https = require('https');
+const tls = require('tls');
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
@@ -9,6 +10,18 @@ const { spawn } = require('child_process');
 const RELEASES = 'https://api.github.com/repos/wests-cmd/kingdom/releases/latest';
 const HOSTS = new Set(['api.github.com', 'github.com', 'release-assets.githubusercontent.com', 'objects.githubusercontent.com']);
 const MAX_INSTALLER = 512 * 1024 * 1024;
+
+let updateTrust;
+function getUpdateTrust() {
+  if (!updateTrust) {
+    const roots = tls.rootCertificates;
+    if (!Array.isArray(roots) || roots.length === 0) throw new Error('Bundled TLS roots unavailable');
+    const ca = Object.freeze([...roots]);
+    const agent = new https.Agent({ca, rejectUnauthorized: true, minVersion: 'TLSv1.2', keepAlive: false});
+    updateTrust = Object.freeze({ca, agent});
+  }
+  return updateTrust;
+}
 
 function version(value) {
   if (!/^\d+\.\d+\.\d+$/.test(value)) throw new Error('Unsupported release version');
@@ -64,15 +77,39 @@ function candidate(release, current) {
   return { available: true, current, latest, name, url, size: asset.size, sha256: asset.digest.slice(7) };
 }
 function request(url, redirects = 0) {
-  const target = new URL(url);
-  if (target.protocol !== 'https:' || !HOSTS.has(target.hostname) || target.username || target.password || redirects > 5) {
+  let target;
+  try { target = new URL(url); }
+  catch { return Promise.reject(new Error('Untrusted update download')); }
+  if (target.protocol !== 'https:' || !HOSTS.has(target.hostname) ||
+      (target.port && target.port !== '443') || target.username || target.password ||
+      target.hash || !Number.isSafeInteger(redirects) || redirects < 0 || redirects > 5) {
     return Promise.reject(new Error('Untrusted update download'));
   }
+  let trust;
+  try { trust = getUpdateTrust(); }
+  catch { return Promise.reject(new Error('Update TLS trust unavailable')); }
   return new Promise((resolve, reject) => {
-    const req = https.get(target, { headers: { 'User-Agent': 'Kingdom-desktop-updates', Accept: 'application/vnd.github+json' } }, res => {
+    const req = https.get(target, {
+      agent: trust.agent,
+      ca: trust.ca,
+      rejectUnauthorized: true,
+      minVersion: 'TLSv1.2',
+      headers: { 'User-Agent': 'Kingdom-desktop-updates', Accept: 'application/vnd.github+json' },
+    }, res => {
       if ([301, 302, 303, 307, 308].includes(res.statusCode)) {
+        const location = res.headers.location;
         res.resume();
-        request(new URL(res.headers.location, target).href, redirects + 1).then(resolve, reject);
+        if (typeof location !== 'string' || !location) {
+          reject(new Error('Invalid update redirect'));
+          return;
+        }
+        let redirected;
+        try { redirected = new URL(location, target); }
+        catch {
+          reject(new Error('Invalid update redirect'));
+          return;
+        }
+        request(redirected.href, redirects + 1).then(resolve, reject);
       } else if (res.statusCode === 200) resolve(res);
       else { res.resume(); reject(new Error(`Update server returned HTTP ${res.statusCode}`)); }
     });
@@ -104,18 +141,24 @@ function handoffScript(pid, installer, executable, digest, latest, receipt) {
     `Remove-Item -LiteralPath ${quote(installer)} -ErrorAction SilentlyContinue\n` +
     `} catch { Save-Receipt @{success=$false;version=${quote(latest)};diagnostic=$_.Exception.Message;message='The upgrade could not finish. Your data is retained. Retry the update.'} } finally { if(-not (Get-Process -Id ${pid} -ErrorAction SilentlyContinue) -and (Test-Path -LiteralPath ${quote(executable)})){ $reopened=Start-Process -FilePath ${quote(executable)} -PassThru; $record=Get-Content -LiteralPath ${quote(receipt)} -Raw | ConvertFrom-Json; $record | Add-Member -NotePropertyName reopenedPID -NotePropertyValue $reopened.Id -Force; Save-Receipt $record } }\n`;
 }
-// PowerShell exits without executing an encoded command when Windows starts it
-// with Node's DETACHED_PROCESS flag. A short-lived bootstrap uses Windows'
- // Start-Process instead, which gives the hidden helper a working process context.
-function launchHandoff(script, receipt) {
-  const quote = value => "\x27" + value.replace(/\x27/g, "\x27\x27") + "\x27";
+// Windows does not execute PowerShell's encoded command reliably when Node
+// starts it with DETACHED_PROCESS. Use cmd.exe's built-in START to detach the
+// hidden helper, then let the short-lived command interpreter exit. The only
+// command text passed through cmd.exe is fixed flags plus base64; installer and
+// receipt paths remain inside the encoded PowerShell script.
+function launchHandoff(script) {
   const encoded = Buffer.from(script, 'utf16le').toString('base64');
-  const bootstrap = "$ErrorActionPreference='Stop'; Start-Process -FilePath powershell.exe -WindowStyle Hidden -RedirectStandardOutput " + quote(receipt + ".out.log") + " -RedirectStandardError " + quote(receipt + ".err.log") + " -ArgumentList @('-NoProfile','-NonInteractive','-EncodedCommand','" + encoded + "')";
+  const command = 'start "" powershell.exe -NoProfile -NonInteractive -WindowStyle Hidden -EncodedCommand ' + encoded;
   return new Promise((resolve, reject) => {
-    const child = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(bootstrap, 'utf16le').toString('base64')], { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
-    child.stdout.resume(); child.stderr.resume();
+    const child = spawn('cmd.exe', ['/d', '/s', '/c', command], {
+      windowsHide: true,
+      windowsVerbatimArguments: true,
+      stdio: 'ignore'
+    });
     child.once('error', reject);
-    child.once('exit', code => { child.stdout.destroy(); child.stderr.destroy(); code === 0 ? resolve() : reject(new Error('Could not start the update helper')); });
+    child.once('exit', code => {
+      code === 0 ? resolve() : reject(new Error('Could not start the update helper'));
+    });
   });
 }
 class DesktopUpdates {
@@ -177,8 +220,8 @@ class DesktopUpdates {
     try {
     await verifyFile(this.ready.file, this.ready.update);
     const script = handoffScript(process.pid, this.ready.file, this.app.getPath('exe'), this.ready.update.sha256, this.ready.update.latest, path.join(this.directory, 'result.json'));
-    await launchHandoff(script, path.join(this.directory, 'result.json')); this.app.quit(); return { restarting: true };
+    await launchHandoff(script); this.app.quit(); return { restarting: true };
     } catch (error) { this.installing = false; throw error; }
   }
 }
-module.exports = { DesktopUpdates, candidate, newer, verifyFile, handoffScript, launchHandoff, releaseChannelFromResources, configureUserDataPath };
+module.exports = { DesktopUpdates, candidate, newer, verifyFile, handoffScript, launchHandoff, releaseChannelFromResources, configureUserDataPath, request };

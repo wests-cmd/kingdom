@@ -4,6 +4,8 @@ import socket
 import time
 
 ERRORS = {
+    'model_remote_requires_cloud_consent': ('This remote model connection has not been explicitly approved for cloud data transfer. No inference request was sent.', 'Review the endpoint and save a matching model profile with Cloud hosting consent, or pair and verify the remote device before automatic routing.'),
+    'model_capacity_configuration_conflict': ('Saved model connections disagree about this server’s host or concurrency configuration. No inference request was sent.', 'Review profiles that share this endpoint or computer and make their host identity and concurrency limits consistent before retrying.'),
     'model_resource_pressure': ('Waiting for local memory headroom. No inference request was sent; another attempt requires explicit review.', 'Free memory or review an existing remote model connection before another explicit attempt. This check does not prove the selected model fits.'),
     'model_resource_unavailable': ('Local model memory headroom could not be measured. No inference request was sent.', 'Check host resource monitoring before another explicit attempt; no model was silently substituted.'),
     'model_output_incomplete': ('The model returned an empty or truncated response. No new operation was dispatched.', 'Review the response token budget and reasoning settings, then continue the retained job within its retry limit.'),

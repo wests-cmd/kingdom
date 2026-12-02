@@ -290,13 +290,15 @@ def test_model_tls_ignores_ambient_ca_but_accepts_owner_configured_private_ca(tm
             self.wfile.write(b'{"response":"fixture answer","done":true,"prompt_eval_count":1,"eval_count":1}')
 
     server = ThreadingHTTPServer(('127.0.0.1', 0), Handler)
-    # Use an explicit TLS server protocol and pin the minimum version before
-    # listening. This local fixture does not need ambient trust or key logging.
-    monkeypatch.setenv('SSLKEYLOGFILE', str(keylog))
+    # Use an explicit TLS server context and enforce the protocol floor
+    # before exposing SSLKEYLOGFILE to the client under test.
     tls = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     tls.minimum_version = ssl.TLSVersion.TLSv1_2
     tls.keylog_filename = None
+    assert tls.protocol == ssl.PROTOCOL_TLS_SERVER
+    assert tls.minimum_version == ssl.TLSVersion.TLSv1_2
     assert tls.verify_mode == ssl.CERT_NONE
+    monkeypatch.setenv('SSLKEYLOGFILE', str(keylog))
     assert not keylog.exists()
     tls.load_cert_chain(str(cert_path), str(key_path))
     server.socket = tls.wrap_socket(server.socket, server_side=True)

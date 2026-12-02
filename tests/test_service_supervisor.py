@@ -143,9 +143,10 @@ def test_claimed_task_not_stranded_if_running_event_fails():
 
         def claim_next(self):
             return {"id": "claimed-task", "status": "running", "attempt": 1,
-                    "max_attempts": 1, "metadata": {"actor": "system"}}
+                    "max_attempts": 1, "execution_id": "attempt-1", "metadata": {"actor": "system"}}
 
-        def retry_or_fail(self, ident, message):
+        def retry_or_fail(self, ident, message, *, execution_id=None):
+            assert execution_id == "attempt-1"
             self.retry_calls += 1
             return {"id": ident, "status": "failed", "error": message, "metadata": {}}
 

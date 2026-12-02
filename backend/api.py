@@ -803,27 +803,53 @@ async def generate(request: ModelRequest):
         return await engine.models.generate(request.prompt, request.model, request.provider)
     except AgentRejection as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except TimeoutError as exc:
+        raise HTTPException(status_code=503, detail="The model computer is busy; retry when it is available") from exc
     except RuntimeError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
+
 
 @router.post("/models/stream")
 async def stream(request: ModelRequest):
     from backend.runtime.agent_activity import AgentRejection
+    from starlette.background import BackgroundTask
+
     provider = request.provider or engine.models.default_provider
     if provider != "ollama":
         raise HTTPException(status_code=503, detail="Streaming currently requires the Ollama provider")
-    # Preflight before StreamingResponse sends headers; later stream errors cannot
-    # be converted into a structured HTTP rejection.
+    admission = engine.models.legacy_ollama_admission()
     try:
-        engine.models.require_legacy_local_ollama_headroom()
+        await admission.__aenter__()
     except AgentRejection as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except TimeoutError as exc:
+        raise HTTPException(status_code=503, detail="The model computer is busy; retry when it is available") from exc
+
+    released = False
+
+    async def release_admission():
+        nonlocal released
+        if not released:
+            released = True
+            await admission.__aexit__(None, None, None)
 
     async def events():
-        async for token in engine.models.stream(request.prompt, request.model, provider):
-            yield f"data: {token}\n\n"
+        try:
+            async for token in engine.models._stream_admitted(request.prompt, request.model, provider):
+                yield f"data: {token}\n\n"
+        finally:
+            await release_admission()
 
-    return StreamingResponse(events(), media_type="text/event-stream")
+    try:
+        return StreamingResponse(
+            events(),
+            media_type="text/event-stream",
+            background=BackgroundTask(release_admission),
+        )
+    except BaseException:
+        await release_admission()
+        raise
+
 
 @router.get("/memory")
 def memory_entries(limit: int = Query(default=100, ge=1, le=500)):
@@ -1241,12 +1267,16 @@ def handle_cluster_rpc(request: RPCMessageRequest):
             executed_by = payload.get("executed_by") or sender_id
             if executed_by != sender_id:
                 raise HTTPException(status_code=403, detail="Result identity differs from authenticated sender")
-            fencing_token = payload.get("fencing_token", 1)
+            # Never substitute the first lease sequence for an omitted token.
+            # The durable lease manager enforces exact integer type and equality.
+            fencing_token = payload.get("fencing_token")
             output = payload.get("output")
-            task = engine.tasks.get(task_id)
+            # Read the current durable task version; the cache is only a projection.
+            task = engine.tasks.repo.get(task_id)
             if not task or task["status"].lower() != "leased" or payload.get("lease_id") != task.get("lease_id"):
                 raise HTTPException(status_code=403, detail="Result must refer to the exact active task lease")
-            if not capability_authorizer.is_capability_granted(sender_id, task.get("metadata", {}).get("capability", "compute")):
+            required_capability = task.get("metadata", {}).get("capability", "compute")
+            if not capability_authorizer.is_capability_granted(sender_id, required_capability):
                 raise HTTPException(status_code=403, detail="Worker no longer holds the task capability")
 
             node = node_registry.get_node(executed_by)
@@ -1256,24 +1286,40 @@ def handle_cluster_rpc(request: RPCMessageRequest):
             state_val = node.node_state
             if state_val in [NodeState.REVOKED.value, NodeState.REJECTED.value, NodeState.QUARANTINED.value, NodeState.PENDING_APPROVAL.value]:
                 raise HTTPException(status_code=403, detail=f"Executing node '{executed_by}' is in restricted state: {state_val}.")
+            if task.get("assigned_knight") != executed_by:
+                raise HTTPException(status_code=403, detail="Result sender is not the current task assignee")
 
             try:
+                # Reject stale/expired generations before validating an untrusted result.
+                # This read is only an early filter: accept_leased_result rechecks every
+                # authority input atomically with the durable terminal transition.
                 task_lease_manager.validate_lease_execution(task_id, executed_by, fencing_token)
-            except Exception as exc:
-                raise HTTPException(status_code=403, detail=f"Task lease fencing error: {str(exc)}")
+                if payload.get("status") == "failed":
+                    failed = engine.tasks.accept_leased_result(
+                        task_lease_manager, task_id, executed_by, payload.get("lease_id"),
+                        fencing_token, task["version"],
+                        error="Remote operation failed: " + str(payload.get("error", "No verified outcome"))[:500],
+                    )
+                    engine.events.publish("task.failed", failed)
+                    return {"status": "ok", "failed": failed}
 
-            if payload.get("status") == "failed":
-                failed = engine.tasks.fail(task_id, "Remote operation failed: " + str(payload.get("error", "No verified outcome"))[:500])
-                task_lease_manager.revoke_lease(task_id)
-                engine.events.publish("task.failed", failed)
-                return {"status": "ok", "failed": failed}
-            from backend.runtime.execution import verify_request_result
-            try:
-                verification = verify_request_result(task, output, allow_local_model=False)
-            except Exception as exc:
-                raise HTTPException(status_code=422, detail="Independent result verification failed") from exc
-            completed = engine.tasks.complete(task_id, result={"output": output, "executed_by": sender_id, "verification": verification})
-            task_lease_manager.revoke_lease(task_id)
+                from backend.runtime.execution import verify_request_result
+                try:
+                    verification = verify_request_result(task, output, allow_local_model=False)
+                except Exception as exc:
+                    raise HTTPException(status_code=422, detail="Independent result verification failed") from exc
+                completed = engine.tasks.accept_leased_result(
+                    task_lease_manager, task_id, executed_by, payload.get("lease_id"),
+                    fencing_token, task["version"],
+                    result={"output": output, "executed_by": sender_id, "verification": verification},
+                )
+            except PermissionError as exc:
+                raise HTTPException(
+                    status_code=403,
+                    detail="Task lease, node state, or capability changed before result acceptance",
+                ) from exc
+            except (TypeError, ValueError) as exc:
+                raise HTTPException(status_code=422, detail="Task result could not be durably accepted") from exc
             engine.memory.record_task(completed)
             engine.events.publish("task.completed", {"task_id": task_id, "executed_by": executed_by})
             return {"status": "ok", "completed": completed}

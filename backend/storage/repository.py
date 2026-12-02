@@ -1,5 +1,6 @@
 import json
 import time
+from uuid import uuid4
 from backend.storage.db import db
 
 class TaskRepository:
@@ -101,24 +102,31 @@ class TaskRepository:
     def list_all(self, status=None, limit=100):
         with self.db.get_connection() as conn:
             cursor = conn.cursor()
-            if limit is None:
+            if limit is None and status:
+                cursor.execute("SELECT * FROM tasks WHERE lower(status)=lower(?) ORDER BY created_at ASC", (status,))
+            elif limit is None:
                 cursor.execute("SELECT * FROM tasks ORDER BY created_at ASC")
             elif status:
-                cursor.execute("SELECT * FROM tasks WHERE status = ? ORDER BY updated_at DESC LIMIT ?", (status, limit))
+                cursor.execute("SELECT * FROM tasks WHERE lower(status)=lower(?) ORDER BY updated_at DESC LIMIT ?", (status, limit))
             else:
                 cursor.execute("SELECT * FROM tasks ORDER BY updated_at DESC LIMIT ?", (limit,))
             rows = cursor.fetchall()
             return [self._row_to_dict(r) for r in rows]
 
     def claim(self, task_id, expected_version, *, status="running", assigned_knight=None, lease_id=None, fencing_token=0):
-        """Only one scheduler/RPC caller may claim a queued database version."""
+        """Claim one queued version and issue a fresh execution identity for this attempt."""
+        execution_id = lease_id or str(uuid4())
         with self.db.get_connection() as conn:
-            updated = conn.execute("""UPDATE tasks SET status=?, started_at=?, attempt=attempt+1,
+            conn.execute("BEGIN IMMEDIATE")
+            updated = conn.execute("""UPDATE tasks SET status=?, execution_id=?, started_at=?, completed_at=NULL,
+                result_json=NULL, error=NULL, cancellation_requested=0, attempt=attempt+1,
                 version=version+1, assigned_knight=?, lease_id=?, fencing_token=?, updated_at=?
                 WHERE id=? AND lower(status)='queued' AND version=?
                 AND NOT EXISTS (SELECT 1 FROM runtime_state WHERE key='runtime_emergency_stop')""",
-                (status, str(time.time()), assigned_knight, lease_id, fencing_token, time.time(), task_id, expected_version))
+                (status, execution_id, str(time.time()), assigned_knight, lease_id, fencing_token,
+                 time.time(), task_id, expected_version))
             if updated.rowcount != 1:
+                conn.rollback()
                 return None
             row = conn.execute("SELECT * FROM tasks WHERE id=?", (task_id,)).fetchone()
             conn.commit()

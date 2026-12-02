@@ -4,7 +4,11 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const crypto = require('crypto');
-const {candidate, newer, verifyFile, handoffScript, DesktopUpdates, releaseChannelFromResources, configureUserDataPath} = require('./updates');
+const tls = require('tls');
+const https = require('https');
+const { EventEmitter } = require('events');
+const { Readable } = require('stream');
+const {candidate, newer, verifyFile, handoffScript, DesktopUpdates, releaseChannelFromResources, configureUserDataPath, request} = require('./updates');
 const release = () => ({tag_name:'v1.2.1', assets:[{name:'Kingdom-Setup-1.2.1.exe',size:3,digest:'sha256:'+'a'.repeat(64),browser_download_url:'https://github.com/wests-cmd/kingdom/releases/download/v1.2.1/Kingdom-Setup-1.2.1.exe'}]});
 test('only newer stable releases with fixed URLs, bounded sizes and digests are accepted',()=>{
  assert.equal(candidate(release(),'1.2.0').available,true);
@@ -15,6 +19,75 @@ test('only newer stable releases with fixed URLs, bounded sizes and digests are 
  }
  assert.throws(()=>newer('1.2.1;command','1.2.0'));
 });
+test('stable update requests use bundled TLS roots and explicit verification', async () => {
+ const originalGet = https.get;
+ const previous = {
+  extra: process.env.NODE_EXTRA_CA_CERTS,
+ };
+ let captured;
+ https.get = (target, options, callback) => {
+  captured = {target: String(target), options};
+  const req = new EventEmitter();
+  req.setTimeout = () => {};
+  req.destroy = error => req.emit('error', error);
+  const response = Readable.from([Buffer.from('test response')]);
+  response.statusCode = 200;
+  process.nextTick(() => callback(response));
+  return req;
+ };
+ try {
+  process.env.NODE_EXTRA_CA_CERTS = path.join(os.tmpdir(), 'untrusted-extra-ca.pem');
+    const response = await request('https://api.github.com/repos/wests-cmd/kingdom/releases/latest');
+  const chunks = [];
+  for await (const chunk of response) chunks.push(chunk);
+  assert.equal(Buffer.concat(chunks).toString(), 'test response');
+  assert.ok(captured.options.agent instanceof https.Agent);
+  assert.notEqual(captured.options.agent, https.globalAgent);
+  assert.equal(captured.options.rejectUnauthorized, true);
+  assert.equal(captured.options.minVersion, 'TLSv1.2');
+  assert.deepEqual(captured.options.ca, tls.rootCertificates);
+  assert.equal(Object.isFrozen(captured.options.ca), true);
+  assert.equal(captured.options.agent.options.rejectUnauthorized, true);
+  assert.equal(captured.options.agent.options.minVersion, 'TLSv1.2');
+  assert.deepEqual(captured.options.agent.options.ca, tls.rootCertificates);
+ } finally {
+  https.get = originalGet;
+  if (previous.extra === undefined) delete process.env.NODE_EXTRA_CA_CERTS;
+  else process.env.NODE_EXTRA_CA_CERTS = previous.extra;
+ }
+});
+
+test('update redirects reject malformed targets and non-443 ports before another request', async () => {
+ const originalGet = https.get;
+ try {
+  for (const location of ['https://github.com:444/unsafe', 'https://[::1']) {
+   let calls = 0;
+   https.get = (_target, _options, callback) => {
+    calls += 1;
+    const req = new EventEmitter();
+    req.setTimeout = () => {};
+    req.destroy = error => req.emit('error', error);
+    const response = Readable.from([]);
+    response.statusCode = 302;
+    response.headers = {location};
+    process.nextTick(() => callback(response));
+    return req;
+   };
+   if (location.includes('[::1')) {
+    await assert.rejects(request('https://api.github.com/repos/wests-cmd/kingdom/releases/latest'), /Invalid update redirect/);
+   } else {
+    await assert.rejects(request('https://api.github.com/repos/wests-cmd/kingdom/releases/latest'), /Untrusted update download/);
+   }
+   assert.equal(calls, 1);
+  }
+  await assert.rejects(request('https://api.github.com:444/repos/wests-cmd/kingdom/releases/latest'), /Untrusted update download/);
+  await assert.rejects(request('not a URL'), /Untrusted update download/);
+  await assert.rejects(request('https://evil.example/file'), /Untrusted update download/);
+ } finally {
+  https.get = originalGet;
+ }
+});
+
 test('staged installers are rechecked and tampering is rejected',async()=>{
  const directory=fs.mkdtempSync(path.join(os.tmpdir(),'kingdom-update-test-'));
  try{
@@ -53,7 +126,7 @@ test('Windows helper survives its launcher and rejects a missing installer', {sk
  const receipt=path.join(directory,'result.json');
  try{
   const moduleFile=path.resolve(__dirname,'updates.js');
-  const source="const {handoffScript,launchHandoff}=require(process.argv[1]);const path=require('path');const r=process.argv[2];launchHandoff(handoffScript(process.pid,path.join(path.dirname(r),'missing.exe'),path.join(path.dirname(r),'missing-app.exe'),'a'.repeat(64),'1.2.1',r),r).catch(()=>process.exit(1));";
+  const source="const {handoffScript,launchHandoff}=require(process.argv[1]);const path=require('path');const r=process.argv[2];launchHandoff(handoffScript(process.pid,path.join(path.dirname(r),'missing.exe'),path.join(path.dirname(r),'missing-app.exe'),'a'.repeat(64),'1.2.1',r)).catch(()=>process.exit(1));";
   await new Promise((resolve,reject)=>{
    const child=spawn(process.execPath,['-e',source,moduleFile,receipt],{stdio:'ignore'});
    const timeout=setTimeout(()=>{child.kill();reject(new Error('Launcher did not release helper'))},10000);

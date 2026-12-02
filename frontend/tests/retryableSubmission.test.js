@@ -263,3 +263,27 @@ test('conversation requests reuse the same durable identity after an ambiguous r
   assert.equal(calls[0].body.idempotency_key, calls[1].body.idempotency_key)
   assert.equal(storage.getItem(RETRY_STORAGE_KEY), null)
 })
+
+
+test('submission paths reject external and unrelated URLs before sending', async () => {
+  const storage = memoryStorage()
+  let calls = 0
+  const submit = createRetryableSubmission(dependencies(storage, async () => {
+    calls += 1
+    return { data: { id: 'should-not-send' } }
+  }))
+  for (const path of [
+    '//attacker.example/tasks',
+    'https://attacker.example/tasks',
+    '/\\\\attacker.example/tasks',
+    '/tasks?next=//attacker.example',
+    '/requests#fragment',
+    '/harnesses/%2fattacker/jobs',
+    '/harnesses/Upper/jobs',
+    '/unrelated'
+  ]) {
+    await assert.rejects(submit(path, { prompt: 'must stay local' }), /supported admission path/)
+  }
+  assert.equal(calls, 0)
+  assert.equal(storage.getItem(RETRY_STORAGE_KEY), null)
+})

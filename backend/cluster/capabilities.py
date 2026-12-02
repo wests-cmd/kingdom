@@ -1,3 +1,4 @@
+import json
 from typing import List, Dict, Any, Optional
 from backend.cluster.node_registry import node_registry, NodeState
 from backend.events.event_bus import event_bus
@@ -40,6 +41,23 @@ class CapabilityAuthorizer:
 
         granted = node.granted_capabilities or []
         return capability in granted
+
+    @staticmethod
+    def is_capability_granted_in_transaction(conn, node_id: str, capability: str) -> bool:
+        """Read current node state and grants inside the caller's write transaction."""
+        if not isinstance(capability, str) or not capability:
+            return False
+        row = conn.execute(
+            "SELECT node_state, granted_capabilities_json FROM knights WHERE id=?",
+            (node_id,),
+        ).fetchone()
+        if not row or row["node_state"] not in {NodeState.APPROVED.value, NodeState.CONNECTED.value}:
+            return False
+        try:
+            grants = json.loads(row["granted_capabilities_json"] or "[]")
+        except (TypeError, ValueError):
+            return False
+        return isinstance(grants, list) and capability in grants
 
     @staticmethod
     def revoke_node(node_id: str, reason: str = "Admin revocation") -> Optional[Dict[str, Any]]:
