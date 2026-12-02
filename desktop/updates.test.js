@@ -126,7 +126,7 @@ test('Windows helper survives its launcher and rejects a missing installer', {sk
  const receipt=path.join(directory,'result.json');
  try{
   const moduleFile=path.resolve(__dirname,'updates.js');
-  const source="const {handoffScript,launchHandoff}=require(process.argv[1]);const path=require('path');const r=process.argv[2];launchHandoff(handoffScript(process.pid,path.join(path.dirname(r),'missing.exe'),path.join(path.dirname(r),'missing-app.exe'),'a'.repeat(64),'1.2.1',r),r).catch(()=>process.exit(1));";
+  const source="const {handoffScript,launchHandoff}=require(process.argv[1]);const path=require('path');const r=process.argv[2];launchHandoff(handoffScript(process.pid,path.join(path.dirname(r),'missing.exe'),path.join(path.dirname(r),'missing-app.exe'),'a'.repeat(64),'1.2.1',r)).catch(()=>process.exit(1));";
   await new Promise((resolve,reject)=>{
    const child=spawn(process.execPath,['-e',source,moduleFile,receipt],{stdio:'ignore'});
    const timeout=setTimeout(()=>{child.kill();reject(new Error('Launcher did not release helper'))},10000);
