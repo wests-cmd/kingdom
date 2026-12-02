@@ -436,12 +436,14 @@ async def test_legacy_remote_ollama_generate_does_not_use_controller_memory(monk
 
 
 @pytest.mark.asyncio
-async def test_legacy_ollama_stream_route_rejects_pressure_before_sse_headers(monkeypatch):
+async def test_legacy_ollama_stream_route_rejects_pressure_before_sse_headers(profiles, monkeypatch):
     from types import SimpleNamespace
     from fastapi import HTTPException
     from backend import api as api_module
+    endpoint = 'http://127.0.0.1:11434'
+    save(profiles, 'local', endpoint, hosting='local')
     service = ModelService()
-    service.ollama.base_url = 'http://127.0.0.1:11434'
+    service.ollama.base_url = endpoint
     calls = []
     async def fake_stream(model, prompt):
         calls.append((model, prompt))
@@ -456,18 +458,21 @@ async def test_legacy_ollama_stream_route_rejects_pressure_before_sse_headers(mo
 
 
 @pytest.mark.asyncio
-async def test_legacy_remote_ollama_stream_route_does_not_measure_controller_memory(monkeypatch):
+async def test_legacy_remote_ollama_stream_route_does_not_measure_controller_memory(profiles, monkeypatch):
     import psutil
     from types import SimpleNamespace
     from backend import api as api_module
     service = ModelService()
-    service.ollama.base_url = 'http://192.0.2.10:11434'
+    service.ollama.base_url = 'https://worker.example'
     def must_not_measure():
         raise AssertionError('Controller RAM is not remote Ollama host evidence')
     monkeypatch.setattr(psutil, 'virtual_memory', must_not_measure)
     monkeypatch.setattr(api_module, 'engine', SimpleNamespace(models=service))
     response = await api_module.stream(api_module.ModelRequest(prompt='hello', model='tiny', provider='ollama'))
     assert response.media_type == 'text/event-stream'
+    await response.background()
+    if hasattr(response.body_iterator, 'aclose'):
+        await response.body_iterator.aclose()
 
 
 
