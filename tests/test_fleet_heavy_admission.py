@@ -1,6 +1,7 @@
 """Fleet-wide heavy admission across local, remote and direct model-matrix work."""
 import json
 from concurrent.futures import ThreadPoolExecutor
+import multiprocessing
 from threading import RLock
 import time
 from types import SimpleNamespace
@@ -37,6 +38,16 @@ def make_environment(path):
     tasks = TaskManager(TaskRepository(database))
     leases = TaskLeaseManager(database=database)
     return database, tasks, leases
+
+
+def _claim_in_process(kind, database_path, task_id, version, results):
+    if kind == "local":
+        claimed = TaskRepository(Database(database_path)).claim(task_id, version)
+    else:
+        claimed = TaskLeaseManager(database=Database(database_path)).issue_and_claim(
+            task_id, "worker-process", "process.execute", version,
+        )
+    results.put((kind, claimed is not None))
 
 
 def register_worker(database, node_id):
@@ -131,6 +142,41 @@ def test_local_and_remote_claims_share_one_atomic_slot(tmp_path):
         remote_lease = remote_future.result()
 
     assert (local_claim is not None) != (remote_lease is not None)
+    slot, _events, _active = read_resource_slot(database.db_path)
+    assert slot["state"] == "HELD"
+    assert slot["task_id"] in {local_task["id"], remote_task["id"]}
+
+
+def test_local_and_remote_claims_share_one_atomic_slot_across_processes(tmp_path):
+    database, tasks, _leases = make_environment(tmp_path / "shared-process.db")
+    local_task = tasks.create("local process heavy", heavy_metadata())
+    remote_task = tasks.create("remote process heavy", heavy_metadata())
+    context = multiprocessing.get_context("spawn")
+    results = context.Queue()
+    workers = [
+        context.Process(target=_claim_in_process, args=(
+            "local", str(database.db_path), local_task["id"], local_task["version"], results,
+        )),
+        context.Process(target=_claim_in_process, args=(
+            "remote", str(database.db_path), remote_task["id"], remote_task["version"], results,
+        )),
+    ]
+    try:
+        for worker in workers:
+            worker.start()
+        for worker in workers:
+            worker.join(15)
+        for worker in workers:
+            if worker.is_alive():
+                worker.terminate()
+                worker.join(5)
+        assert [worker.exitcode for worker in workers] == [0, 0]
+        outcomes = [results.get(timeout=3) for _ in workers]
+    finally:
+        results.close()
+        results.join_thread()
+
+    assert sum(1 for _kind, won in outcomes if won) == 1
     slot, _events, _active = read_resource_slot(database.db_path)
     assert slot["state"] == "HELD"
     assert slot["task_id"] in {local_task["id"], remote_task["id"]}
