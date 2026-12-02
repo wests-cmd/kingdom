@@ -253,3 +253,89 @@ def test_capability_removal_holds_task_for_additional_required_capability(tmp_pa
     assert saved_lease["revoked"] == 1
     restarted = TaskManager(TaskRepository(database))
     assert restarted.get(task["id"])["status"] == "RECOVERY_REQUIRED"
+
+
+def test_capability_removal_holds_task_with_malformed_required_capability_metadata(tmp_path, monkeypatch):
+    database = Database(tmp_path / "malformed-required-capability.db")
+    repository = KnightRepository(database)
+    registry = NodeRegistry(repository=repository)
+    worker = KnightIdentity("KN-malformed-required-capability", "Malformed capability fixture")
+    commander = KingdomIdentity(kingdom_id="KG-malformed-required-capability")
+    repository.save({
+        "id": worker.node_id,
+        "role": "knight",
+        "status": "CONNECTED",
+        "node_state": "CONNECTED",
+        "capabilities": ["compute", "process.execute"],
+        "granted_capabilities": ["compute", "process.execute"],
+        "health": "healthy",
+        "last_heartbeat": time.time(),
+        "public_identity": worker.get_public_identity(),
+        "fingerprint": worker.fingerprint,
+        "kingdom_id": commander.node_id,
+        "connection_metadata": {},
+        "hardware_profile": {},
+    })
+    monkeypatch.setattr(capabilities_module, "node_registry", registry)
+    monkeypatch.setattr(event_bus, "publish", lambda *_args, **_kwargs: None)
+
+    tasks = TaskManager(TaskRepository(database))
+    leases = TaskLeaseManager(database=database)
+    task = tasks.create("Malformed task", {
+        "capability": "compute",
+        "required_capabilities": "process.execute",
+    })
+    lease = leases.issue_and_claim(
+        task["id"], worker.node_id, "compute", expected_version=task["version"]
+    )
+    assert lease is not None
+
+    capabilities_module.CapabilityAuthorizer.update_capabilities(worker.node_id, ["compute"])
+    assert tasks.get(task["id"])["status"] == "RECOVERY_REQUIRED"
+
+
+def test_capability_change_fences_active_tasks_when_persisted_grants_are_corrupt(tmp_path, monkeypatch):
+    database = Database(tmp_path / "corrupt-worker-grants.db")
+    repository = KnightRepository(database)
+    registry = NodeRegistry(repository=repository)
+    worker = KnightIdentity("KN-corrupt-grants", "Corrupt grants fixture")
+    commander = KingdomIdentity(kingdom_id="KG-corrupt-grants")
+    repository.save({
+        "id": worker.node_id,
+        "role": "knight",
+        "status": "CONNECTED",
+        "node_state": "CONNECTED",
+        "capabilities": ["compute"],
+        "granted_capabilities": ["compute"],
+        "health": "healthy",
+        "last_heartbeat": time.time(),
+        "public_identity": worker.get_public_identity(),
+        "fingerprint": worker.fingerprint,
+        "kingdom_id": commander.node_id,
+        "connection_metadata": {},
+        "hardware_profile": {},
+    })
+    monkeypatch.setattr(capabilities_module, "node_registry", registry)
+    monkeypatch.setattr(event_bus, "publish", lambda *_args, **_kwargs: None)
+
+    tasks = TaskManager(TaskRepository(database))
+    leases = TaskLeaseManager(database=database)
+    task = tasks.create("Compute task", {"capability": "compute"})
+    lease = leases.issue_and_claim(
+        task["id"], worker.node_id, "compute", expected_version=task["version"]
+    )
+    assert lease is not None
+    with database.get_connection() as conn:
+        conn.execute(
+            "UPDATE knights SET granted_capabilities_json='not-json' WHERE id=?",
+            (worker.node_id,),
+        )
+        conn.commit()
+
+    capabilities_module.CapabilityAuthorizer.update_capabilities(worker.node_id, ["compute"])
+    assert tasks.get(task["id"])["status"] == "RECOVERY_REQUIRED"
+    with database.get_connection() as conn:
+        saved = conn.execute(
+            "SELECT revoked FROM leases WHERE lease_id=?", (lease.lease_id,)
+        ).fetchone()
+    assert saved["revoked"] == 1
