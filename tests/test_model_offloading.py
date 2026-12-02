@@ -339,6 +339,23 @@ async def test_different_ports_on_same_computer_share_capacity():
         assert slots.status(configured)[0]['max_parallel'] == 1
 
 
+
+@pytest.mark.asyncio
+async def test_same_endpoint_shares_capacity_across_different_computer_labels():
+    slots = ModelCapacity()
+    first = {'id': 'a', 'computer_id': 'laptop1', 'endpoint': 'https://model.example:11434', 'max_parallel': 4}
+    second = {'id': 'b', 'computer_id': 'laptop2', 'endpoint': 'https://model.example:11434', 'max_parallel': 1}
+    configured = [first, second]
+
+    async with slots.acquire([first], server_profiles=configured):
+        with pytest.raises(TimeoutError):
+            async with slots.acquire([second], wait_seconds=.05, server_profiles=configured):
+                pass
+        rows = slots.status(configured)
+        assert all(row['active'] == 1 for row in rows)
+        assert all(row['max_parallel'] == 1 for row in rows)
+
+
 @pytest.mark.asyncio
 async def test_tool_calls_survive_authenticated_chat_sse(profiles):
     from backend.runtime.workspace_api import router
@@ -401,7 +418,7 @@ async def test_native_backend_rejects_unauthenticated_clients_and_hides_invalid_
 
 
 @pytest.mark.asyncio
-async def test_legacy_loopback_ollama_generate_uses_shared_headroom_guard(monkeypatch):
+async def test_legacy_loopback_ollama_generate_uses_shared_headroom_guard(profiles, monkeypatch):
     from backend.runtime.agent_activity import AgentRejection
     service = ModelService()
     service.ollama.base_url = 'http://localhost:11434'
@@ -421,10 +438,10 @@ async def test_legacy_loopback_ollama_generate_uses_shared_headroom_guard(monkey
 
 
 @pytest.mark.asyncio
-async def test_legacy_remote_ollama_generate_does_not_use_controller_memory(monkeypatch):
+async def test_legacy_remote_ollama_generate_does_not_use_controller_memory(profiles, monkeypatch):
     import psutil
     service = ModelService()
-    service.ollama.base_url = 'http://192.0.2.10:11434'
+    service.ollama.base_url = 'https://192.0.2.10:11434'
     def must_not_measure():
         raise AssertionError('Controller RAM is not remote Ollama host evidence')
     monkeypatch.setattr(psutil, 'virtual_memory', must_not_measure)
@@ -436,7 +453,7 @@ async def test_legacy_remote_ollama_generate_does_not_use_controller_memory(monk
 
 
 @pytest.mark.asyncio
-async def test_legacy_ollama_stream_route_rejects_pressure_before_sse_headers(monkeypatch):
+async def test_legacy_ollama_stream_route_rejects_pressure_before_sse_headers(profiles, monkeypatch):
     from types import SimpleNamespace
     from fastapi import HTTPException
     from backend import api as api_module
@@ -456,7 +473,7 @@ async def test_legacy_ollama_stream_route_rejects_pressure_before_sse_headers(mo
 
 
 @pytest.mark.asyncio
-async def test_legacy_remote_ollama_stream_route_does_not_measure_controller_memory(monkeypatch):
+async def test_legacy_remote_ollama_stream_route_does_not_measure_controller_memory(profiles, monkeypatch):
     import psutil
     from types import SimpleNamespace
     from backend import api as api_module
@@ -468,6 +485,164 @@ async def test_legacy_remote_ollama_stream_route_does_not_measure_controller_mem
     monkeypatch.setattr(api_module, 'engine', SimpleNamespace(models=service))
     response = await api_module.stream(api_module.ModelRequest(prompt='hello', model='tiny', provider='ollama'))
     assert response.media_type == 'text/event-stream'
+
+
+
+
+@pytest.mark.asyncio
+async def test_legacy_generate_and_stream_share_endpoint_capacity_across_service_instances(profiles, monkeypatch):
+    endpoint = 'http://127.0.0.1:11434'
+    save(profiles, 'worker-a', endpoint, computer_id='worker-a', max_parallel=1)
+    save(profiles, 'worker-b', endpoint, computer_id='worker-b', max_parallel=1)
+    first_service, second_service = ModelService(), ModelService()
+    first_service.ollama.base_url = endpoint
+    second_service.ollama.base_url = endpoint
+
+    generate_started = asyncio.Event()
+    release_generate = asyncio.Event()
+    stream_started = asyncio.Event()
+    stream_closed = asyncio.Event()
+
+    async def held_generate(model, prompt, stream=False):
+        generate_started.set()
+        await release_generate.wait()
+        return {'response': 'READY', 'prompt_eval_count': 1, 'eval_count': 1}
+
+    async def held_stream(model, prompt):
+        stream_started.set()
+        try:
+            yield 'READY'
+        finally:
+            stream_closed.set()
+
+    monkeypatch.setattr(first_service.ollama, 'generate', held_generate)
+    monkeypatch.setattr(second_service.ollama, 'stream', held_stream)
+    first = asyncio.create_task(first_service.generate('first', model='tiny', provider='ollama'))
+    await generate_started.wait()
+
+    async def consume_second():
+        return [token async for token in second_service.stream('second', model='tiny', provider='ollama')]
+
+    second = asyncio.create_task(consume_second())
+    await asyncio.sleep(.1)
+    assert not stream_started.is_set()
+
+    release_generate.set()
+    assert (await first)['text'] == 'READY'
+    assert await second == ['READY']
+    assert stream_started.is_set() and stream_closed.is_set()
+    assert all(row['active'] == 0 for row in capacity_module.capacity.status(profiles.list()))
+
+
+@pytest.mark.asyncio
+async def test_legacy_generate_shares_capacity_with_configured_profile_generation(profiles, monkeypatch):
+    endpoint = 'http://127.0.0.1:11434'
+    save(profiles, 'configured', endpoint, computer_id='worker-a', max_parallel=1)
+    legacy_service, profile_service = ModelService(), ModelService()
+    legacy_service.ollama.base_url = endpoint
+    legacy_started = asyncio.Event()
+    release_legacy = asyncio.Event()
+    profile_started = asyncio.Event()
+
+    async def held_legacy_generate(model, prompt, stream=False):
+        legacy_started.set()
+        await release_legacy.wait()
+        return {'response': 'READY', 'prompt_eval_count': 1, 'eval_count': 1}
+
+    async def profile_connection(prompt, profile, images):
+        profile_started.set()
+        return {'text': 'READY', 'usage': {}, 'profile': profile['id']}
+
+    monkeypatch.setattr(legacy_service.ollama, 'generate', held_legacy_generate)
+    monkeypatch.setattr(profile_service, '_generate_connection', profile_connection)
+    legacy = asyncio.create_task(legacy_service.generate('legacy', model='tiny', provider='ollama'))
+    await legacy_started.wait()
+    configured = asyncio.create_task(profile_service.generate('profile', profile='configured'))
+    await asyncio.sleep(.1)
+    assert not profile_started.is_set()
+
+    release_legacy.set()
+    assert (await legacy)['text'] == 'READY'
+    assert (await configured)['text'] == 'READY'
+    assert profile_started.is_set()
+    assert all(row['active'] == 0 for row in capacity_module.capacity.status(profiles.list()))
+
+
+@pytest.mark.asyncio
+async def test_legacy_stream_cancellation_closes_provider_and_releases_capacity(profiles, monkeypatch):
+    endpoint = 'http://127.0.0.1:11434'
+    save(profiles, 'configured', endpoint, computer_id='worker-a', max_parallel=1)
+    service = ModelService()
+    service.ollama.base_url = endpoint
+    stream_started = asyncio.Event()
+    stream_closed = asyncio.Event()
+
+    async def held_stream(model, prompt):
+        stream_started.set()
+        try:
+            yield 'READY'
+            await asyncio.Event().wait()
+        finally:
+            stream_closed.set()
+
+    monkeypatch.setattr(service.ollama, 'stream', held_stream)
+    provider_stream = service.stream('hello', model='tiny', provider='ollama')
+    assert await provider_stream.__anext__() == 'READY'
+    assert stream_started.is_set()
+    assert capacity_module.capacity.status(profiles.list())[0]['active'] == 1
+
+    await provider_stream.aclose()
+    assert stream_closed.is_set()
+    assert capacity_module.capacity.status(profiles.list())[0]['active'] == 0
+
+
+@pytest.mark.asyncio
+async def test_direct_model_service_stream_rejects_local_pressure_and_recovers(profiles, monkeypatch):
+    from backend.runtime.agent_activity import AgentRejection
+    service = ModelService()
+    service.ollama.base_url = 'http://127.0.0.1:11434'
+    calls = []
+
+    async def fake_stream(model, prompt):
+        calls.append((model, prompt))
+        yield 'READY'
+
+    monkeypatch.setattr(service.ollama, 'stream', fake_stream)
+    monkeypatch.setattr('backend.models.capacity.visible_cgroup_memory', lambda: None)
+    memory_snapshot(monkeypatch, available=750 * 2**20, swap_used=2**30)
+    with pytest.raises(AgentRejection) as failure:
+        _ = [token async for token in service.stream('hello', model='tiny', provider='ollama')]
+    assert failure.value.code == 'model_resource_pressure'
+    assert calls == []
+
+    memory_snapshot(monkeypatch)
+    received = [token async for token in service.stream('hello', model='tiny', provider='ollama')]
+    assert received == ['READY']
+    assert calls == [('tiny', 'hello')]
+    assert all(row['active'] == 0 for row in capacity_module.capacity.status(profiles.list()))
+
+
+@pytest.mark.asyncio
+async def test_direct_remote_model_service_stream_never_measures_controller_memory(profiles, monkeypatch):
+    import psutil
+    service = ModelService()
+    service.ollama.base_url = 'https://192.0.2.10:11434'
+    calls = []
+
+    def must_not_measure():
+        raise AssertionError('Controller RAM is not remote Ollama host evidence')
+
+    async def fake_stream(model, prompt):
+        calls.append((model, prompt))
+        yield 'READY'
+
+    monkeypatch.setattr(psutil, 'virtual_memory', must_not_measure)
+    monkeypatch.setattr(psutil, 'swap_memory', must_not_measure)
+    monkeypatch.setattr(service.ollama, 'stream', fake_stream)
+    received = [token async for token in service.stream('hello', model='tiny', provider='ollama')]
+    assert received == ['READY']
+    assert calls == [('tiny', 'hello')]
+    assert all(row['active'] == 0 for row in capacity_module.capacity.status(profiles.list()))
 
 
 
