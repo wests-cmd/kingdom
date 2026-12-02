@@ -1117,3 +1117,31 @@ async def test_direct_remote_model_service_stream_never_measures_controller_memo
     assert calls == [("tiny", "hello")]
     candidate = {"id": "legacy-ollama", "endpoint": endpoint, "max_parallel": 1}
     assert capacity.status([candidate])[0]["active"] == 0
+
+
+@pytest.mark.asyncio
+async def test_direct_remote_model_service_stream_rejects_without_saved_cloud_consent(profiles, monkeypatch):
+    import psutil
+    from backend.runtime.agent_activity import AgentRejection
+
+    endpoint = "https://worker.example"
+    save(profiles, "remote-auto", endpoint, hosting="auto")
+    service = ModelService()
+    service.ollama.base_url = endpoint
+    calls = []
+
+    def must_not_measure():
+        raise AssertionError("Remote consent rejection must not inspect controller RAM")
+
+    async def fake_stream(model, prompt):
+        calls.append((model, prompt))
+        yield "SHOULD NOT RUN"
+
+    monkeypatch.setattr(psutil, "virtual_memory", must_not_measure)
+    monkeypatch.setattr(psutil, "swap_memory", must_not_measure)
+    monkeypatch.setattr(service.ollama, "stream", fake_stream)
+
+    with pytest.raises(AgentRejection) as failure:
+        _ = [token async for token in service.stream("hello", model="tiny", provider="ollama")]
+    assert failure.value.code == "model_remote_requires_cloud_consent"
+    assert calls == []
