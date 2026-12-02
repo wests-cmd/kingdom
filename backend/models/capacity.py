@@ -202,4 +202,4 @@ class ModelCapacity:
             } for profile, keys in keyed_profiles]
 
 
-capacity = ModelCapacity()capacity = ModelCapacity()
+capacity = ModelCapacity()
