@@ -27,12 +27,19 @@ def task_requires_heavy(metadata) -> bool:
     """Classify from server-known effect capabilities, never caller-supplied resource labels."""
     if not isinstance(metadata, dict):
         return True  # malformed/unknown task metadata is never admitted as light
+    for field in ("tool", "capability"):
+        value = metadata.get(field)
+        if value is not None and not isinstance(value, str):
+            return True
     required = metadata.get("required_capabilities", [])
+    if (not isinstance(required, (list, tuple, set))
+            or any(not isinstance(capability, str) for capability in required)):
+        return True  # malformed capability declarations fail closed
     return (
         metadata.get("tool") in HEAVY_TOOLS
         or metadata.get("capability") == "process.execute"
-        or (isinstance(required, (list, tuple, set)) and "process.execute" in required)
-        or bool(metadata.get("model_lab_job_id"))
+        or "process.execute" in required
+        or "model_lab_job_id" in metadata
     )
 
 
@@ -212,7 +219,9 @@ def verified_process_stop_evidence(result):
     for outcome, verification in normalized:
         if not isinstance(outcome, dict) or not isinstance(verification, dict):
             return None
-        if verification.get("state") != "VERIFIED" or outcome.get("kind") != "native_tool":
+        method = verification.get("method")
+        if (verification.get("state") != "VERIFIED" or not isinstance(method, str)
+                or not method.strip() or outcome.get("kind") != "native_tool"):
             return None
         tool = outcome.get("tool")
         output = outcome.get("output")
@@ -221,8 +230,12 @@ def verified_process_stop_evidence(result):
         exit_code = output.get("exit_code")
         if type(exit_code) is not int or output.get("timed_out") is True:
             return None
-        if "output_truncated" in output and output.get("output_truncated") is not False:
-            return None
+        # process.run and harness.run always return this field. Missing means
+        # truncation state is unknown, so it cannot release a fleet-wide slot.
+        # build.run has its own lease-bound artifact verifier and bounded log.
+        if tool in {"process.run@1.0.0", "harness.run@1.0.0"}:
+            if output.get("output_truncated") is not False:
+                return None
         outcomes.append({
             "tool": tool,
             "exit_code": exit_code,
