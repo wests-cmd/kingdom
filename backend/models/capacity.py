@@ -113,19 +113,23 @@ class ModelCapacity:
 
     @staticmethod
     def _keys(profile):
-        """Reserve both the endpoint and any owner-defined computer capacity group.
+        """Reserve the normalized endpoint and every owner-defined capacity group.
 
-        Computer labels are scheduling metadata, never peer identity or authority.
-        Endpoint keys ensure aliases with different labels cannot overcommit one
-        provider; computer keys continue to coordinate distinct ports on one host.
+        Capacity labels coordinate slots only. They are never peer identity,
+        attestation, authentication or authority.
         """
         from backend.models.profiles import normalize_model_endpoint
         endpoint = normalize_model_endpoint(profile['endpoint'])
         keys = ['endpoint:' + endpoint]
-        computer_id = profile.get('computer_id')
-        if computer_id:
-            if not isinstance(computer_id, str):
-                raise ValueError('Invalid model computer capacity label')
+        raw_ids = profile.get('_capacity_computer_ids')
+        if raw_ids is None:
+            computer_id = profile.get('computer_id')
+            raw_ids = [computer_id] if computer_id else []
+        if (not isinstance(raw_ids, (list, tuple)) or len(raw_ids) > 64
+                or any(not isinstance(value, str) or not value or len(value) > 64
+                       for value in raw_ids)):
+            raise ValueError('Invalid model computer capacity label')
+        for computer_id in sorted(set(raw_ids)):
             keys.append('computer:' + computer_id)
         return tuple(dict.fromkeys(keys))
 

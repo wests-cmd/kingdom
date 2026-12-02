@@ -165,3 +165,11 @@ fleet-wide leases, and does not prove model-specific peak memory or context
 fit. Laptop 2/DT1 installed measurements, authenticated remote telemetry,
 thermal/latency overhead, real small/medium/large models, and physical recovery
 remain separate acceptance gates.
+
+## Second-stage integration review — 2026-12-02
+
+The initial candidate did not reserve the HTTP streaming slot before the route returned StreamingResponse; only memory was preflighted, so a capacity timeout could otherwise occur after SSE headers. The forward-port adds ModelService.open_stream(), enters the existing process-wide lease in the route, maps capacity timeout and invalid/conflicting inventory to HTTP 503 before headers, and closes the context from both the stream-finally and response-background paths.
+
+The legacy direct endpoint now reserves every matching computer-group label as well as the normalized endpoint. This preserves the existing regression where one endpoint is configured under different labels while ensuring the direct legacy path also shares capacity with other endpoints in every matching group. Conflicting hosting classifications fail closed. The profile-backed and legacy paths still use one ModelCapacity authority; no second scheduler was introduced.
+
+Focused regressions added: cross-service legacy generate/stream serialization; shared legacy/profile admission; localhost/127.0.0.1 aliasing; configuration mutation while waiting; cancellation and provider close; local-pressure recovery; remote no-controller-memory; pre-header HTTP capacity timeout; stream lease held before response and released after body; and cleanup when the body never starts. Exact integrated CI is pending; these tests are not marked passed here.

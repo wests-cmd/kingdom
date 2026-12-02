@@ -53,15 +53,25 @@ class ModelService:
             profile for profile in configured
             if normalize_model_endpoint(profile.get('endpoint')) == endpoint
         ]
-        computer_ids = {
-            profile.get('computer_id') for profile in matching
-            if profile.get('computer_id')
-        }
-        computer_id = next(iter(computer_ids)) if len(computer_ids) == 1 else None
+        computer_ids = set()
+        hosting_modes = set()
+        for profile in matching:
+            computer_id = profile.get('computer_id')
+            if computer_id:
+                if not isinstance(computer_id, str) or len(computer_id) > 64:
+                    raise ValueError('Model server computer capacity metadata is invalid; review saved profiles')
+                computer_ids.add(computer_id)
+            hosting = profile.get('hosting', 'auto')
+            if hosting not in {'auto', 'local', 'cloud'}:
+                raise ValueError('Model server hosting metadata is invalid; review saved profiles')
+            hosting_modes.add(hosting)
+        if len(hosting_modes) > 1:
+            raise ValueError('Model server profiles disagree about hosting classification; review saved profiles')
+        hosting = next(iter(hosting_modes), 'auto')
         relevant = [
             profile for profile in configured
             if normalize_model_endpoint(profile.get('endpoint')) == endpoint
-            or (computer_id and profile.get('computer_id') == computer_id)
+            or (profile.get('computer_id') and profile.get('computer_id') in computer_ids)
         ]
         signature = tuple(sorted(
             (
@@ -70,6 +80,7 @@ class ModelService:
                 normalize_model_endpoint(profile.get('endpoint')),
                 profile.get('computer_id') or '',
                 profile.get('max_parallel', 1),
+                profile.get('hosting', 'auto'),
             )
             for profile in relevant
         ))
@@ -79,14 +90,19 @@ class ModelService:
             'endpoint': endpoint,
             'model': model,
             'max_parallel': 4 if matching else 1,
+            'hosting': hosting,
         }
-        if computer_id:
-            candidate['computer_id'] = computer_id
+        if len(computer_ids) == 1:
+            candidate['computer_id'] = next(iter(computer_ids))
+        elif computer_ids:
+            # A direct legacy endpoint can map to multiple saved labels. Reserve
+            # every matching group as well as the endpoint instead of guessing one.
+            candidate['_capacity_computer_ids'] = sorted(computer_ids)
         return candidate, configured, signature
 
     @asynccontextmanager
     async def _legacy_ollama_capacity(self, model):
-        """Hold the shared process-wide endpoint/computer lease through provider completion."""
+        """Hold the shared process-wide lease through legacy provider completion."""
         from backend.models.capacity import capacity
 
         candidate, server_profiles, signature = self._legacy_ollama_capacity_context(model)
@@ -320,15 +336,22 @@ class ModelService:
             self._record(payload.get('usage') or {})
             return payload
 
-    async def stream(self, prompt, model=None, provider=None):
+    @asynccontextmanager
+    async def open_stream(self, prompt, model=None, provider=None):
+        """Acquire the legacy Ollama slot before an HTTP response sends headers."""
         provider = provider or self.default_provider
         model = model or self.router.route(prompt)
         if provider != "ollama":
             raise RuntimeError("Streaming currently requires the Ollama provider")
         async with self._legacy_ollama_capacity(model):
             async with aclosing(self.ollama.stream(model, prompt)) as provider_stream:
-                async for token in provider_stream:
-                    yield token
+                yield provider_stream
+
+    async def stream(self, prompt, model=None, provider=None):
+        """Stream through the shared lease; cancellation closes the provider and releases slots."""
+        async with self.open_stream(prompt, model, provider) as provider_stream:
+            async for token in provider_stream:
+                yield token
 
     async def _generate_openai_compatible(self, model, prompt):
         if not self.openai_url or not self.openai_key:
