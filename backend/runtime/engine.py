@@ -363,7 +363,12 @@ class RuntimeEngine:
                 actor_id = task.get("metadata", {}).get("actor", "system")
                 self.dlq.push(task_id=task["id"], actor=actor_id, operation=f"Execute task {task['id']}",
                               failure_reason=str(exc), retry_count=recovered.get("retries", 0), metadata=task.get("metadata", {}))
-            event_type = "task.requeued" if recovered["status"] == "queued" else "task.failed"
+            if str(recovered["status"]).lower() == "queued":
+                event_type = "task.requeued"
+            elif str(recovered["status"]).lower() == "recovery_required":
+                event_type = "task.recovery_required"
+            else:
+                event_type = "task.failed"
             self.events.publish(event_type, recovered)
 
     def authorize_task(self, task, *, execution_node=None, execution_capability=None):
