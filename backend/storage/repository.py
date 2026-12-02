@@ -147,11 +147,33 @@ class TaskRepository:
             rows = cursor.fetchall()
             return [self._row_to_dict(r) for r in rows]
 
-    def claim(self, task_id, expected_version, *, status="running", assigned_knight=None, lease_id=None, fencing_token=0):
-        """Claim one queued version and issue a fresh execution identity for this attempt."""
+    def claim(self, task_id, expected_version, *, status="running", assigned_knight=None,
+              lease_id=None, fencing_token=0, resource_node_id=None):
+        """Atomically claim a task and, when heavy, reserve the controller-wide slot."""
         execution_id = lease_id or str(uuid4())
         with self.db.get_connection() as conn:
             conn.execute("BEGIN IMMEDIATE")
+            current = conn.execute(
+                "SELECT status, version, metadata_json FROM tasks WHERE id=?", (task_id,)
+            ).fetchone()
+            if (current is None or str(current["status"]).lower() != "queued"
+                    or current["version"] != expected_version):
+                conn.rollback()
+                return None
+            try:
+                metadata = json.loads(current["metadata_json"] or "{}")
+            except (TypeError, ValueError):
+                conn.rollback()
+                return None
+            heavy = is_heavy_task(metadata)
+            if heavy and str(status).lower() == "leased":
+                conn.rollback()
+                raise ValueError("Heavy remote claims require the atomic TaskLeaseManager lease path")
+            if heavy:
+                node_id = resource_node_id or assigned_knight or "controller"
+                if reserve_heavy_slot(conn, task_id, execution_id, node_id) is None:
+                    conn.rollback()
+                    return None
             updated = conn.execute("""UPDATE tasks SET status=?, execution_id=?, started_at=?, completed_at=NULL,
                 result_json=NULL, error=NULL, cancellation_requested=0, attempt=attempt+1,
                 version=version+1, assigned_knight=?, lease_id=?, fencing_token=?, updated_at=?
