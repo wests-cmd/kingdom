@@ -135,6 +135,7 @@ def test_signed_task_result_cannot_commit_after_worker_authority_changes(
     # A fresh manager must reconstruct the held state from the same durable database.
     restarted = TaskManager(TaskRepository(database))
     assert restarted.get(task["id"])["status"] == "RECOVERY_REQUIRED"
+    assert restarted.counts()["recovery_required"] == 1
     assert current["cancellation_requested"] is True
     assert any(
         event_type == "task.recovery_required" and event_task_id == task["id"]
@@ -175,8 +176,13 @@ def test_capability_change_only_holds_tasks_that_require_the_removed_capability(
     monkeypatch.setattr(event_bus, "publish", lambda *_args, **_kwargs: None)
 
     tasks = TaskManager(TaskRepository(database))
+    compute_task = tasks.create("Compute fixture", {"capability": "compute"})
+    compute_lease = leases.issue_and_claim(
+        compute_task["id"], worker.node_id, "compute", expected_version=compute_task["version"]
+    )
+    assert compute_lease is not None
+
     task = tasks.create("Storage write fixture", {"capability": "storage_write"})
-    leases = TaskLeaseManager(database=database)
     lease = leases.issue_and_claim(
         task["id"], worker.node_id, "storage_write", expected_version=task["version"]
     )
@@ -186,5 +192,11 @@ def test_capability_change_only_holds_tasks_that_require_the_removed_capability(
 
     current = tasks.get(task["id"])
     assert current["status"] == "RECOVERY_REQUIRED"
+    assert tasks.counts()["recovery_required"] == 1
+    unaffected = tasks.get(compute_task["id"])
+    assert unaffected["status"] == "leased"
+    assert leases.validate_lease_execution(
+        compute_task["id"], worker.node_id, compute_lease.fencing_token
+    )
     with pytest.raises(PermissionError):
         leases.validate_lease_execution(task["id"], worker.node_id, lease.fencing_token)
