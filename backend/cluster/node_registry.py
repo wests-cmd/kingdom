@@ -296,11 +296,29 @@ class NodeRegistry:
 
     def update_granted_capabilities(self, node_id: str, granted_capabilities: List[str]) -> Optional[Dict[str, Any]]:
         valid_granted = [cap for cap in granted_capabilities if isinstance(cap, str)]
-        result = self.repo.update_granted_capabilities(node_id, valid_granted)
-        if isinstance(result, tuple) and len(result) == 2:
-            updated, held_task_ids = result
+        held_task_ids = []
+        if hasattr(self.repo, "update_granted_capabilities"):
+            result = self.repo.update_granted_capabilities(node_id, valid_granted)
+            if isinstance(result, tuple) and len(result) == 2:
+                updated, held_task_ids = result
+            else:
+                updated = result
         else:
-            updated, held_task_ids = result, []
+            # Keep the existing in-memory repository adapter used by isolated
+            # tests and embedders. It has no durable task/lease tables to fence.
+            updated = self.repo.get(node_id)
+            if not updated:
+                return None
+            allowed = {
+                NodeState.APPROVED.value, NodeState.CONNECTED.value,
+                NodeState.DISCONNECTED.value, NodeState.RECONNECTING.value,
+            }
+            if updated.get("node_state") not in allowed:
+                raise ValueError("Capabilities can only be changed for an approved node")
+            updated["granted_capabilities"] = list(valid_granted)
+            updated["updated_at"] = time.time()
+            if self.repo.save(updated) is False:
+                raise ValueError("Node state changed while capabilities were being updated")
         if not updated:
             return None
         for task_id in held_task_ids:
