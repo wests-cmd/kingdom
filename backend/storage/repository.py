@@ -337,11 +337,16 @@ class KnightRepository:
                 raise ValueError("Capabilities can only be changed for an approved node")
             try:
                 previous = json.loads(row["granted_capabilities_json"] or "[]")
+                if not isinstance(previous, list) or any(not isinstance(value, str) for value in previous):
+                    raise ValueError("Malformed persisted worker grants")
             except (TypeError, ValueError):
-                previous = []
-            removed = {value for value in previous if isinstance(value, str)} - {
-                value for value in grants if isinstance(value, str)
-            }
+                previous = None
+            removed = (
+                {value for value in previous if isinstance(value, str)} - {
+                    value for value in grants if isinstance(value, str)
+                }
+                if previous is not None else None
+            )
             now = time.time()
             updated = conn.execute("""UPDATE knights SET granted_capabilities_json=?,updated_at=?
                 WHERE id=? AND node_state IN ('APPROVED','CONNECTED','DISCONNECTED','RECONNECTING')""",
@@ -369,7 +374,7 @@ class KnightRepository:
                     # A task may have one primary lease scope plus additional
                     # conjunctive tool capabilities. Removing any requirement
                     # must fence the task; malformed metadata fails closed.
-                    if required is not None and not (set(required) & removed):
+                    if previous is not None and required is not None and not (set(required) & removed):
                         continue
                     held = conn.execute(
                         """UPDATE tasks SET status='RECOVERY_REQUIRED',cancellation_requested=1,
