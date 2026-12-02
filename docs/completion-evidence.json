@@ -337,12 +337,12 @@
         }
       ],
       "source_checkpoint": {
-        "source_sha": "f6357ba738d17720843004f060a552297b442082",
-        "platform": "GitHub-hosted desktop dependency audit; exact post-change native matrix pending",
-        "command": "npm install --package-lock-only --ignore-scripts --no-audit --no-fund; npm audit fix --package-lock-only --ignore-scripts --no-fund; npm audit --audit-level=moderate; native release Linux/Windows/Intel macOS jobs",
-        "expected": "The generated lock resolves every transitive tar entry to 8.0.4, passes the moderate npm audit, and is consumed by clean npm ci and native packaging on all supported CI platforms.",
-        "actual": "The earlier #200 head d9a4856d3296a0b96a46acc54a753ad7986a95a4 passed run 467879, but its run-scoped lock contained tar 7.5.21. A later #251 exact-head run 46806994151 failed the desktop lock audit with seven high-severity tar findings against versions through 8.0.1. The integrated #200 source now pins tar 8.0.4. No post-change audit or native result is claimed yet; the previous green matrix is stale for the new advisory.",
-        "remaining": "Run exact-head backend/frontend/mobile/docs/native checks; verify every generated tar entry is 8.0.4 and npm audit is clean; refresh and commit desktop/package-lock.json for reproducible local npm ci; then perform physical install, upgrade/rollback and multi-computer acceptance.",
+        "source_sha": "729c0bc5a153441c4c2e2a800bf32073e9a02064",
+        "platform": "GitHub-hosted desktop and mobile dependency-lock audits; exact post-change platform matrix pending",
+        "command": "Desktop and mobile: npm install --package-lock-only --ignore-scripts --no-audit --no-fund; npm audit fix --package-lock-only --ignore-scripts --no-fund; npm audit --audit-level=moderate; then npm ci, tests, Electron native packaging and Android/iOS companion build/smoke.",
+        "expected": "Both generated locks resolve all transitive tar entries to exact 8.0.4, pass npm audit at moderate, and are consumed by clean npm ci and packaging on all CI platforms.",
+        "actual": "The older #200 head d9a4856d3296a0b96a46acc54a753ad7986a95a4 passed run 467879 with a run-scoped tar 7.5.21 lock, but that result predates the newer tar advisories. Exact #251 native run 46806994151 failed the desktop audit with seven high tar findings; exact #200 mobile run 46807611882 failed the mobile refresh with two high tar findings. The integrated #200 source now pins tar 8.0.4 in both desktop and mobile package manifests. No post-change audit or platform pass is claimed.",
+        "remaining": "Run exact-head backend/frontend/mobile/docs/native checks; verify every generated tar entry is 8.0.4 and both npm audits are clean; refresh and commit desktop/package-lock.json and apps/mobile/native/package-lock.json for reproducible local npm ci; verify desktop Electron packaging and Android debug/iOS Simulator; then physical install, upgrade/rollback and multi-computer acceptance.",
         "rollback": "No release, tag, stable asset, updater target, user data or authority changed. Published stable v1.2.11 remains the rollback baseline."
       }
     },
@@ -897,7 +897,7 @@
         "platform": "GitHub-hosted backend and native release CI; full current-base verification pending",
         "command": "python -m pytest; native release full pytest; focused legacy ModelService generate/stream contention, cancellation, profile revision and remote HTTPS tests",
         "expected": "Legacy Ollama generate/stream share existing ModelCapacity, preserve host/profile fences, hold slots for the complete operation, release on completion/cancellation and never sample controller RAM for remote HTTPS hosts.",
-        "actual": "Draft PR #251 adds the existing process-wide capacity admission and stream lifecycle. Its first exact-head run 46783009324 failed one legacy remote fixture because the test used forbidden plaintext HTTP; the fixture was corrected to HTTPS in 3d84a315f3b6c2daef067f70af13f82438d15135. Follow-up run 46806994151 stopped at the independent desktop npm audit failure before native tests; backend CI run 46806994198 was still in progress at this checkpoint. The capacity implementation is not accepted or merged.",
+        "actual": "Draft PR #251 adds the existing process-wide capacity admission and stream lifecycle. Its first exact-head run 46783009324 failed one legacy remote fixture because the test used forbidden plaintext HTTP; the fixture was corrected to HTTPS in 3d84a315f3b6c2daef067f70af13f82438d15135. Follow-up run 46806994151 stopped at the independent desktop npm audit failure before native tests; backend CI run 46806994198 was still in progress at this checkpoint. The capacity implementation is not accepted or merged. The current #200 base has since advanced the desktop and mobile tar overrides to 8.0.4; the #251 follow-up is still not verified until its merge-ref tests run against that updated base.",
         "remaining": "Re-run the full PR #251 merge-ref after the tar 8.0.4 base fix; execute direct generation/stream contention across ModelService instances, capacity release on cancellation and unstarted HTTP streams, stale profile/host identity changes, and remote HTTPS no-controller-measurement tests. Physical multi-host lease/recovery remains separate.",
         "rollback": "PR #251 remains draft; no merge into #200 or stable branch, no model download, no cloud call, no device access and no publication."
       }
