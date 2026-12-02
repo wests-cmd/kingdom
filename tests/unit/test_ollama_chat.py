@@ -173,7 +173,7 @@ def test_tool_arguments_reject_aggregate_bytes_across_calls():
     call_request = request()
     call_request['parallel_tool_calls'] = True
     with pytest.raises(NativeChatProtocolError, match='invalid'):
-        response_payload(PROFILE, payload, call_request())
+        response_payload(PROFILE, payload, call_request)
 
 
 def test_native_tool_call_count_is_bounded():

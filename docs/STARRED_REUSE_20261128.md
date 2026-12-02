@@ -17,10 +17,12 @@ without returning partial calls or echoing provider content. Missing/null calls
 and valid finite JSON keep their previous behavior. Execution, grant validation,
 tool approval and policy ownership remain with the existing runtime.
 
-Q-Man/D-Man independently inspected the adapter/service boundary and existing
-none/parallel/budget/linkage tests. This is source-level verification, not a
-claim that a model is qualified for autonomous coding or that installed hardware
-security is certified. Full test receipts are maintained by the execution lead.
+A separate second-stage review simulated Q-Man (challenge the proof) and
+D-Man (attack failure boundaries) perspectives on the adapter/service boundary
+and existing none/parallel/budget/linkage tests. These are simulated review
+roles, not independent human or agent approvals. This is source-level
+verification, not a claim that a model is qualified for autonomous coding or
+that installed hardware security is certified. Full test receipts are maintained by the execution lead.
 
 OpenVINO remains a separate Intel-hardware experiment requiring a compatible
 model and measured quality/resource results. The starred PrivateLM Flutter
