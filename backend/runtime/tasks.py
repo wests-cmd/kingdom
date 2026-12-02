@@ -314,6 +314,8 @@ class TaskManager:
 
     @synchronized
     def claim_remote_atomically(self, task_id, node_id, capability, leases, expected_version=None):
+        if leases.db.db_path.resolve() != self.repo.db.db_path.resolve():
+            raise ValueError("Remote claims require the single authoritative controller task/lease database")
         task = self.repo.get(task_id)
         if not task:
             return None
@@ -363,6 +365,8 @@ class TaskManager:
     def accept_leased_result(self, lease_manager, task_id: str, node_id: str, lease_id: str,
                              fencing_token: int, expected_version: int, *, result=None, error=None) -> dict[str, Any]:
         """Commit a signed worker outcome through the existing durable lease authority."""
+        if lease_manager.db.db_path.resolve() != self.repo.db.db_path.resolve():
+            raise ValueError("Remote results require the single authoritative controller task/lease database")
         try:
             accepted = lease_manager.accept_result(
                 task_id, node_id, lease_id, fencing_token, expected_version,
