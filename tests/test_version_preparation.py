@@ -183,7 +183,10 @@ def test_workflow_uses_setup_identity_and_retains_failclosed_publish_gates():
     assert jobs['publish']['env']['RELEASE_TAG'] == '${{ needs.identity.outputs.tag }}'
     script = '\n'.join(step.get('run', '') for step in jobs['publish']['steps'])
     assert 'v1.2.2' not in script
-    assert 'ref="refs/tags/$RELEASE_TAG"' in script
+    assert 'gh api "repos/$GH_REPO/git/ref/tags/$RELEASE_TAG"' in script
+    assert 'gh api --method POST' not in script
+    assert 'test "$GITHUB_REF" = "refs/tags/$RELEASE_TAG"' in script
+    assert jobs['publish']['if'] == "${{ (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.publish == true) }}"
     assert 'refusing to replace or delete existing release assets' in script
     assert 'gh release delete' not in script
     assert '--method DELETE' not in script

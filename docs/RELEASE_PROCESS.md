@@ -59,12 +59,17 @@ trusted signing, general autonomous coding or hardware acceptance.
 Run `python scripts/validate_version.py --tag vX.Y.Z` and relevant tests locally.
 Commit the reviewed metadata, notes and actual implementation together through
 the normal PR process. Native CI still builds/tests three platforms, exercises
-installers, audits dependencies and checks artifact hashes. Main publication still
-requires the exact current main SHA and matching tag. It refuses to replace any
-existing draft or published release and never deletes a release or retags an
-existing tag. A version collision requires a separately reviewed new version;
-publication creates a new draft, downloads/verifies its bytes, and only then
-makes it stable. Preparation never pushes, tags, builds or publishes.
+installers, audits dependencies and checks artifact hashes. An ordinary push to main and the default manual workflow dispatch are verification-only;
+they do not publish. Stable publication requires an explicit lightweight vX.Y.Z
+tag push, or a manual dispatch on main with publish=true after that tag already
+exists. In either case the publisher verifies that the tag is the exact current
+main commit and matches the canonical version. The publisher never creates, moves
+or deletes tags. It refuses to replace any existing draft or published release;
+a version collision requires a separately reviewed new version. After all native
+builds pass, it creates a new draft, downloads and verifies the uploaded bytes,
+and only then makes the release stable. If a failed attempt already left a draft,
+stop for owner review rather than deleting or overwriting it. Preparation never
+pushes, tags, builds or publishes.
 
 Version-script and versioned release-note changes trigger native checks. PR
 checks and branch protections remain applicable; docs-only changes are not a

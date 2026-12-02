@@ -4,6 +4,12 @@ on:
   pull_request:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      publish:
+        description: "Publish this exact main commit after all required checks pass"
+        required: true
+        default: false
+        type: boolean
   push:
     branches: [main]
     tags: ['v*']
@@ -163,7 +169,8 @@ jobs:
 
   publish:
     name: Publish verified release
-    if: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/main' }}
+    # Main pushes and default manual dispatches verify only; publish needs an explicit tag push or opt-in dispatch.
+    if: ${{ (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.publish == true) }}
     needs: [identity, native-build]
     env:
       RELEASE_VERSION: ${{ needs.identity.outputs.version }}
@@ -200,11 +207,14 @@ jobs:
             echo "A draft or published $RELEASE_TAG already exists; refusing to replace or delete existing release assets."
             exit 1
           fi
-          if gh api "repos/$GH_REPO/git/ref/tags/$RELEASE_TAG" > existing-tag.json 2>/dev/null; then
-            python -c 'import json,os; t=json.load(open("existing-tag.json"))["object"]; assert t["type"] == "commit" and t["sha"] == os.environ["RELEASE_COMMIT"], "Existing tag targets different source"'
-          else
-            gh api --method POST 'repos/'"$GH_REPO"'/git/refs' -f ref="refs/tags/$RELEASE_TAG" -f sha="$RELEASE_COMMIT"
+          if [ "$GITHUB_EVENT_NAME" = "push" ]; then
+            test "$GITHUB_REF" = "refs/tags/$RELEASE_TAG"
           fi
+          if ! gh api "repos/$GH_REPO/git/ref/tags/$RELEASE_TAG" > existing-tag.json 2>/dev/null; then
+            echo "Stable publication requires an explicitly created and pushed version tag."
+            exit 1
+          fi
+          python -c 'import json,os; t=json.load(open("existing-tag.json"))["object"]; assert t["type"] == "commit" and t["sha"] == os.environ["RELEASE_COMMIT"], "Existing tag targets different source"'
           gh release create "$RELEASE_TAG" release_staging/* --verify-tag --target "$RELEASE_COMMIT" --title "Kingdom v1TAS ($RELEASE_TAG)" --notes-file "$RELEASE_NOTES" --draft
           gh release download "$RELEASE_TAG" --dir release_download
           diff -u release_staging/SHA256SUMS release_download/SHA256SUMS
