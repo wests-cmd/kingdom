@@ -94,7 +94,7 @@ jobs:
           path: apps/mobile/native/platform-output/android/
   ios-simulator:
     name: iOS Simulator app (not for iPhone distribution)
-    runs-on: macos-15
+    runs-on: xcode-27
 
     timeout-minutes: 45
     steps:
@@ -102,17 +102,38 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 24
+      - name: Record Xcode and SwiftPM toolchain
+        run: |
+          xcodebuild -version
+          swift --version
       - run: npm ci && npm test && npm run build && npx cap sync ios
         working-directory: apps/mobile/native
-      - name: Build simulator app
+      - name: Resolve generated Capacitor Swift package dependencies
         working-directory: apps/mobile/native
         run: |
-          xcodebuild -project ios/App/App.xcodeproj -scheme App -configuration Release \
+          test -s ios/App/CapApp-SPM/Package.swift
+          mkdir -p build/swiftpm-cache
+          (cd ios/App/CapApp-SPM && swift package --cache-path ../../../build/swiftpm-cache resolve)
+          (cd ios/App/CapApp-SPM && swift package show-dependencies)
+      - name: Resolve and build simulator app from the Xcode project root
+        working-directory: apps/mobile/native/ios/App
+        run: |
+          mkdir -p ../../build/swiftpm-cache ../../build/swiftpm-checkouts
+          # XCLocalSwiftPackageReference paths in App.xcodeproj are relative to
+          # this project root. Resolve the generated CapApp-SPM graph here, then
+          # build against the same job-local package cache and checkouts.
+          xcodebuild -resolvePackageDependencies -project App.xcodeproj -scheme App \
+            -packageCachePath ../../build/swiftpm-cache \
+            -clonedSourcePackagesDirPath ../../build/swiftpm-checkouts
+          xcodebuild -project App.xcodeproj -scheme App -configuration Release \
             -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' \
-            -derivedDataPath build/ios-simulator CODE_SIGNING_ALLOWED=NO build
-          mkdir -p platform-output/ios-simulator
-          ditto -c -k --sequesterRsrc --keepParent build/ios-simulator/Build/Products/Release-iphonesimulator/App.app platform-output/ios-simulator/kingdom-ios-simulator.zip
-          shasum -a 256 platform-output/ios-simulator/kingdom-ios-simulator.zip > platform-output/ios-simulator/SHA256SUMS
+            -packageCachePath ../../build/swiftpm-cache \
+            -clonedSourcePackagesDirPath ../../build/swiftpm-checkouts \
+            -disableAutomaticPackageResolution \
+            -derivedDataPath ../../build/ios-simulator CODE_SIGNING_ALLOWED=NO build
+          mkdir -p ../../platform-output/ios-simulator
+          ditto -c -k --sequesterRsrc --keepParent ../../build/ios-simulator/Build/Products/Release-iphonesimulator/App.app ../../platform-output/ios-simulator/kingdom-ios-simulator.zip
+          shasum -a 256 ../../platform-output/ios-simulator/kingdom-ios-simulator.zip > ../../platform-output/ios-simulator/SHA256SUMS
       - name: Boot iPhone Simulator and smoke test Kingdom
         working-directory: apps/mobile/native
         run: |
