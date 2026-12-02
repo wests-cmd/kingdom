@@ -26,7 +26,7 @@ ACTIVE_STATES = frozenset({"HELD", "WAITING_APPROVAL", "RECOVERY_REQUIRED"})
 def task_requires_heavy(metadata) -> bool:
     """Classify from server-known effect capabilities, never caller-supplied resource labels."""
     if not isinstance(metadata, dict):
-        return False
+        return True  # malformed/unknown task metadata is never admitted as light
     required = metadata.get("required_capabilities", [])
     return (
         metadata.get("tool") in HEAVY_TOOLS
