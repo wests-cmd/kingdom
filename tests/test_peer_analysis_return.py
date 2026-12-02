@@ -12,7 +12,7 @@ from backend.cluster.identity import KingdomIdentity
 from backend.cluster.node_registry import NodeInfo
 from backend.cluster.task_leasing import TaskLeaseManager
 from backend.storage.db import Database
-from backend.storage.repository import TaskRepository
+from backend.storage.repository import KnightRepository, TaskRepository
 from backend.runtime.tasks import TaskManager
 
 
@@ -256,6 +256,9 @@ def test_signed_rpc_return_is_independently_accepted_without_worker_outbound_rpc
     nodes = {ident.node_id: NodeInfo(ident.node_id, fingerprint=ident.fingerprint,
         public_identity=ident.get_public_identity(), granted_capabilities=['compute'],
         connection_metadata={'native_analysis_return': True}) for ident in (controller_id, worker_id)}
+    # Atomic result acceptance reads current capability grants from the same durable
+    # authority used in production, not the test's in-memory NodeInfo projection.
+    KnightRepository(db).save(nodes['worker'].to_dict())
     registry = SimpleNamespace(get_node=nodes.get)
     monkeypatch.setattr(node_registry, 'get_node', nodes.get)
     # This scenario tests signed RPC / native result recovery, not the SQLite
