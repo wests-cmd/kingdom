@@ -136,8 +136,9 @@ class ModelCapacity:
     @staticmethod
     def _key(profile):
         """Retain the previous primary grouping accessor for internal compatibility."""
+        keys = ModelCapacity._keys(profile)
         computer_id = profile.get('computer_id')
-        return 'computer:' + computer_id if computer_id else ModelCapacity._keys(profile)[0]
+        return 'computer:' + computer_id if computer_id else keys[0]
 
     @asynccontextmanager
     async def acquire(self, profiles, wait_seconds=30, server_profiles=None):

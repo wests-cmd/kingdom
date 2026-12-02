@@ -401,7 +401,7 @@ async def test_native_backend_rejects_unauthenticated_clients_and_hides_invalid_
 
 
 @pytest.mark.asyncio
-async def test_legacy_loopback_ollama_generate_uses_shared_headroom_guard(monkeypatch):
+async def test_legacy_loopback_ollama_generate_uses_shared_headroom_guard(profiles, monkeypatch):
     from backend.runtime.agent_activity import AgentRejection
     service = ModelService()
     service.ollama.base_url = 'http://localhost:11434'
@@ -924,3 +924,31 @@ async def test_legacy_endpoint_with_conflicting_hosting_metadata_fails_closed(pr
     with pytest.raises(ValueError, match='hosting classification'):
         await service.generate('private prompt', model='tiny', provider='ollama')
     assert calls == []
+
+@pytest.mark.asyncio
+async def test_legacy_endpoint_reserves_every_matching_computer_group(profiles, monkeypatch):
+    endpoint = 'http://127.0.0.1:11434'
+    other_endpoint = 'http://127.0.0.1:11435'
+    save(profiles, 'same-a', endpoint, computer_id='worker-a', max_parallel=1)
+    save(profiles, 'same-b', endpoint, computer_id='worker-b', max_parallel=1)
+    save(profiles, 'other-b', other_endpoint, computer_id='worker-b', max_parallel=1)
+    service = ModelService()
+    service.ollama.base_url = endpoint
+    started, release = asyncio.Event(), asyncio.Event()
+
+    async def held_generate(model, prompt, stream=False):
+        started.set()
+        await release.wait()
+        return {'response': 'READY', 'prompt_eval_count': 1, 'eval_count': 1}
+
+    monkeypatch.setattr(service.ollama, 'generate', held_generate)
+    task = asyncio.create_task(service.generate('hello', model='tiny', provider='ollama'))
+    await started.wait()
+    rows = {row['profile']: row for row in capacity_module.capacity.status(profiles.list())}
+    assert rows['same-a']['active'] == 1
+    assert rows['same-b']['active'] == 1
+    assert rows['other-b']['active'] == 1
+    release.set()
+    assert (await task)['text'] == 'READY'
+    assert all(row['active'] == 0 for row in capacity_module.capacity.status(profiles.list()))
+

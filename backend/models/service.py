@@ -62,17 +62,24 @@ class ModelService:
                     raise ValueError('Model server computer capacity metadata is invalid; review saved profiles')
                 computer_ids.add(computer_id)
             hosting = profile.get('hosting', 'auto')
-            if hosting not in {'auto', 'local', 'cloud'}:
+            if not isinstance(hosting, str) or hosting not in {'auto', 'local', 'cloud'}:
                 raise ValueError('Model server hosting metadata is invalid; review saved profiles')
             hosting_modes.add(hosting)
         if len(hosting_modes) > 1:
             raise ValueError('Model server profiles disagree about hosting classification; review saved profiles')
         hosting = next(iter(hosting_modes), 'auto')
-        relevant = [
-            profile for profile in configured
-            if normalize_model_endpoint(profile.get('endpoint')) == endpoint
-            or (profile.get('computer_id') and profile.get('computer_id') in computer_ids)
-        ]
+        relevant = []
+        for profile in configured:
+            profile_endpoint = normalize_model_endpoint(profile.get('endpoint'))
+            computer_id = profile.get('computer_id')
+            if computer_id is not None and (
+                    not isinstance(computer_id, str) or len(computer_id) > 64):
+                raise ValueError('Model server computer capacity metadata is invalid; review saved profiles')
+            profile_hosting = profile.get('hosting', 'auto')
+            if not isinstance(profile_hosting, str) or profile_hosting not in {'auto', 'local', 'cloud'}:
+                raise ValueError('Model server hosting metadata is invalid; review saved profiles')
+            if profile_endpoint == endpoint or (computer_id and computer_id in computer_ids):
+                relevant.append(profile)
         signature = tuple(sorted(
             (
                 str(profile['id']),
