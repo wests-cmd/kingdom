@@ -372,6 +372,9 @@ class ModelService:
             yield token
 
     async def stream(self, prompt, model=None, provider=None):
+        provider = provider or self.default_provider
+        if provider != "ollama":
+            raise RuntimeError("Streaming currently requires the Ollama provider")
         async with self.legacy_ollama_admission():
             async for token in self._stream_admitted(prompt, model, provider):
                 yield token
