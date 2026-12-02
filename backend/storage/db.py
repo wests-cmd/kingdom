@@ -3,6 +3,8 @@ import json
 import time
 from pathlib import Path
 
+from backend.storage.resource_admission import ensure_resource_schema
+
 DEFAULT_DB_PATH = Path("data/kingdom.db")
 
 class ClosingConnection(sqlite3.Connection):
@@ -172,6 +174,7 @@ class Database:
             )
             """)
 
+            ensure_resource_schema(conn)
             conn.commit()
 
 # Global database instance
