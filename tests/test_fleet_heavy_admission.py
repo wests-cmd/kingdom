@@ -1,8 +1,8 @@
 """Fleet-wide heavy admission across local, remote and direct model-matrix work."""
 import json
 from concurrent.futures import ThreadPoolExecutor
-from pathlib import Path
 from threading import RLock
+import time
 from types import SimpleNamespace
 
 import pytest
@@ -10,9 +10,8 @@ import pytest
 from backend.cluster.task_leasing import TaskLeaseManager
 from backend.runtime.tasks import TaskManager
 from backend.storage.db import Database
-from backend.storage.repository import TaskRepository
+from backend.storage.repository import KnightRepository, TaskRepository
 from backend.storage.resource_admission import (
-    mark_external_heavy_job_recovery,
     owner_reconcile_heavy_slot,
     read_resource_slot,
     release_external_heavy_job,
@@ -36,6 +35,19 @@ def make_environment(path):
     tasks = TaskManager(TaskRepository(database))
     leases = TaskLeaseManager(database=database)
     return database, tasks, leases
+
+
+def register_worker(database, node_id):
+    KnightRepository(database).save({
+        "id": node_id,
+        "role": "knight",
+        "status": "CONNECTED",
+        "node_state": "CONNECTED",
+        "capabilities": ["process.execute"],
+        "granted_capabilities": ["process.execute"],
+        "health": "healthy",
+        "last_heartbeat": time.time(),
+    })
 
 
 def verified_local_result(tool="process.run@1.0.0", exit_code=0):
@@ -134,6 +146,7 @@ def test_missing_local_process_stop_evidence_moves_to_recovery_and_blocks_next_j
 def test_remote_verified_process_exit_releases_and_remote_failure_retains(tmp_path):
     database, tasks, leases = make_environment(tmp_path / "remote-release.db")
     task = tasks.create("remote process", heavy_metadata())
+    register_worker(database, "worker-1")
     lease = leases.issue_and_claim(task["id"], "worker-1", "process.execute", task["version"])
     assert lease is not None
     claimed = tasks.repo.get(task["id"])
@@ -146,6 +159,7 @@ def test_remote_verified_process_exit_releases_and_remote_failure_retains(tmp_pa
     assert slot["state"] == "FREE"
 
     failed_task = tasks.create("remote failure", heavy_metadata())
+    register_worker(database, "worker-2")
     failed_lease = leases.issue_and_claim(
         failed_task["id"], "worker-2", "process.execute", failed_task["version"]
     )
@@ -335,3 +349,67 @@ def test_network_paths_and_missing_controller_database_fail_closed(tmp_path):
         reserve_external_heavy_job(tmp_path / "missing.db", "model-matrix:missing")
     with pytest.raises(ValueError, match="Shared-network SQLite"):
         reserve_external_heavy_job("//server/share/kingdom.db", "model-matrix:network")
+
+
+
+def test_legacy_nonatomic_remote_lease_refuses_heavy_task(tmp_path):
+    database, tasks, leases = make_environment(tmp_path / "legacy-lease.db")
+    task = tasks.create("heavy task", heavy_metadata())
+    with pytest.raises(ValueError, match="atomic issue_and_claim"):
+        leases.issue_lease(task["id"], "worker-1", "process.execute")
+
+
+def test_remote_unverified_success_result_is_recovery_not_completion(tmp_path):
+    database, tasks, leases = make_environment(tmp_path / "remote-unverified.db")
+    task = tasks.create("remote process", heavy_metadata())
+    register_worker(database, "worker-1")
+    lease = leases.issue_and_claim(task["id"], "worker-1", "process.execute", task["version"])
+    claimed = tasks.repo.get(task["id"])
+    accepted = leases.accept_result(
+        task["id"], "worker-1", lease.lease_id, lease.fencing_token, claimed["version"],
+        result={
+            "output": {"kind": "native_tool", "tool": "process.run@1.0.0", "output": {}},
+            "verification": {"state": "UNVERIFIED", "method": "none"},
+        },
+    )
+    slot, _events, _active = read_resource_slot(database.db_path)
+    assert accepted["status"] == "RECOVERY_REQUIRED"
+    assert slot["state"] == "RECOVERY_REQUIRED"
+
+
+def test_external_failure_is_retained_until_owner_reconciliation(tmp_path):
+    path = tmp_path / "external-recovery.db"
+    Database(path)
+    job_id = "model-matrix:interrupted"
+    reserve_external_heavy_job(path, job_id)
+    mark_external_heavy_job_recovery(path, job_id, "CLI interrupted during inference")
+    slot, _events, _active = read_resource_slot(path)
+    assert slot["state"] == "RECOVERY_REQUIRED"
+    with pytest.raises(RuntimeError, match="already holds"):
+        reserve_external_heavy_job(path, "model-matrix:retry")
+
+
+def test_owner_reconciliation_rejects_incomplete_active_task_evidence(tmp_path):
+    database, tasks, _leases = make_environment(tmp_path / "owner-incomplete.db")
+    first = tasks.create("first recovery process", heavy_metadata())
+    second = tasks.create("second recovery process", heavy_metadata())
+    first_claim = tasks.claim_next()
+    tasks.retry_or_fail(first["id"], "ambiguous", execution_id=first_claim["execution_id"])
+    # Simulate a second legacy heavy process discovered during recovery.
+    with database.get_connection() as conn:
+        conn.execute(
+            "UPDATE tasks SET status='RECOVERY_REQUIRED',execution_id='legacy-second' WHERE id=?",
+            (second["id"],),
+        )
+        conn.commit()
+    Database(database.db_path)
+    slot, _events, _active = read_resource_slot(database.db_path)
+    evidence_path = tmp_path / "incomplete.json"
+    evidence_path.write_text(json.dumps({"stopped_task_ids": [first["id"]]}), encoding="utf-8")
+    with pytest.raises(ValueError, match="exactly every active heavy task"):
+        owner_reconcile_heavy_slot(
+            database.db_path, slot["task_id"], slot["holder_token"],
+            evidence_path, "incomplete evidence",
+        )
+    retained, _events, _active = read_resource_slot(database.db_path)
+    assert retained["state"] == "RECOVERY_REQUIRED"
