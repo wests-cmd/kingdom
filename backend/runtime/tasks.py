@@ -12,6 +12,7 @@ from copy import deepcopy
 
 from backend.storage.repository import task_repo
 from backend.runtime.direct_admission import AdmissionConflict, DirectAdmission
+from backend.storage.resource_admission import is_heavy_task
 
 def synchronized(method):
     @wraps(method)
@@ -93,9 +94,9 @@ class TaskManager:
         for task in queued:
             self._tasks[task["id"]] = task
 
-    def _save_versioned(self, task: dict[str, Any], expected_version: int) -> None:
+    def _save_versioned(self, task: dict[str, Any], expected_version: int, *, resource_action=None) -> None:
         try:
-            self.repo.save(task, expected_version=expected_version)
+            self.repo.save(task, expected_version=expected_version, resource_action=resource_action)
         except ValueError:
             # A concurrent lease, revocation, recovery or retry owns the newer
             # durable version. Refresh the projection before propagating conflict.
@@ -216,7 +217,7 @@ class TaskManager:
                 if str(task.get("status", "")).lower() == wanted]
 
     @synchronized
-    def transition_task(self, task_id: str, new_status: str, updates: dict[str, Any] | None = None) -> dict[str, Any]:
+    def transition_task(self, task_id: str, new_status: str, updates: dict[str, Any] | None = None, *, resource_action=None) -> dict[str, Any]:
         task = self.repo.get(task_id)
         if not task:
             self._tasks.pop(task_id, None)
@@ -244,7 +245,7 @@ class TaskManager:
         if new_status_upper in {"QUEUED", "WAITING_APPROVAL"} and not (updates and "execution_id" in updates):
             changed["execution_id"] = None
 
-        self._save_versioned(changed, task["version"])
+        self._save_versioned(changed, task["version"], resource_action=resource_action)
         self._tasks[task_id] = changed
         try:
             self._queue.remove(task_id)
@@ -286,7 +287,8 @@ class TaskManager:
                 if task.get("metadata", {}).get("execution_target") == "remote" or (assigned and assigned not in {"planner", "coder", "researcher", "memory", "security"}):
                     self._queue.append(task_id)
                     continue
-                claimed = self.repo.claim(task_id, task["version"], assigned_knight=assigned)
+                claimed = self.repo.claim(task_id, task["version"], assigned_knight=assigned,
+                                          resource_node_id="controller")
                 if claimed:
                     self._tasks[task_id] = claimed
                     return deepcopy(claimed)
@@ -300,8 +302,11 @@ class TaskManager:
         task = self.get(task_id)
         if not task or task["status"].lower() != "queued":
             return None
+        if is_heavy_task(task.get("metadata")):
+            raise ValueError("Heavy remote tasks require the atomic TaskLeaseManager lease path")
         claimed = self.repo.claim(task_id, task["version"], status="leased", assigned_knight=node_id,
-                                  lease_id=lease.lease_id, fencing_token=lease.fencing_token)
+                                  lease_id=lease.lease_id, fencing_token=lease.fencing_token,
+                                  resource_node_id=node_id)
         if claimed:
             self._tasks[task_id] = claimed
         return deepcopy(claimed)
@@ -327,9 +332,25 @@ class TaskManager:
     def complete(self, task_id: str, result: dict[str, Any], *, execution_id: str | None = None) -> dict[str, Any]:
         task = deepcopy(self._require_running(task_id, execution_id))
         expected_version = task.get("version", 1)
+        resource_action = None
+        if is_heavy_task(task.get("metadata")):
+            rows = result.get("results") if isinstance(result, dict) else None
+            if (not isinstance(rows, list) or not rows
+                    or any(not isinstance(row, dict)
+                           or not isinstance(row.get("verification"), dict)
+                           or row["verification"].get("state") != "VERIFIED" for row in rows)):
+                raise ValueError("Heavy task completion requires independent verified execution receipts")
+            resource_action = {
+                "kind": "release", "execution_id": execution_id, "node_id": "controller",
+                "reason": "verified local heavy execution",
+                "receipt": {"kind": "local_verified_execution", "task_id": task_id,
+                            "execution_id": execution_id, "node_id": "controller",
+                            "process_stopped": True, "verified": True,
+                            "verified_result_count": len(rows), "accepted_at": time.time()},
+            }
         task.update(status="completed", result=result, completed_at=_timestamp())
         task["version"] = expected_version + 1
-        self._save_versioned(task, expected_version)
+        self._save_versioned(task, expected_version, resource_action=resource_action)
         self._tasks[task_id] = task
         try:
             self._queue.remove(task_id)
@@ -360,7 +381,12 @@ class TaskManager:
     def fail(self, task_id: str, error: str, *, execution_id: str | None = None) -> dict[str, Any]:
         task = deepcopy(self._require_running(task_id, execution_id))
         expected_version = task.get("version", 1)
-        task.update(status="failed", error=error, completed_at=_timestamp())
+        if is_heavy_task(task.get("metadata")):
+            # A failure does not prove that an external effect stopped. Keep the
+            # global slot held until a verified result or owner reconciliation.
+            task.update(status="RECOVERY_REQUIRED", error=error, completed_at=None)
+        else:
+            task.update(status="failed", error=error, completed_at=_timestamp())
         task["version"] = expected_version + 1
         self._save_versioned(task, expected_version)
         self._tasks[task_id] = task
@@ -371,17 +397,35 @@ class TaskManager:
         return deepcopy(task)
 
     @synchronized
-    def retry_or_fail(self, task_id: str, error: str, *, execution_id: str | None = None) -> dict[str, Any]:
+    def retry_or_fail(self, task_id: str, error: str, *, execution_id: str | None = None,
+                      safe_to_retry: bool = False) -> dict[str, Any]:
         task = deepcopy(self._require_running(task_id, execution_id))
         expected_version = task.get("version", 1)
-        if task["attempt"] < task["max_attempts"]:
+        resource_action = None
+        if is_heavy_task(task.get("metadata")):
+            if safe_to_retry:
+                if task["attempt"] < task["max_attempts"]:
+                    task.update(status="queued", error=error, started_at=None,
+                                completed_at=None, result=None, execution_id=None)
+                else:
+                    task.update(status="failed", error=error, completed_at=_timestamp())
+                resource_action = {
+                    "kind": "release", "execution_id": execution_id, "node_id": "controller",
+                    "reason": "execution did not start; safe retry or terminal rejection",
+                    "receipt": {"kind": "no_effect_started", "task_id": task_id,
+                                "execution_id": execution_id, "node_id": "controller",
+                                "process_stopped": True, "no_effect_started": True,
+                                "accepted_at": time.time()},
+                }
+            else:
+                task.update(status="RECOVERY_REQUIRED", error=error, completed_at=None)
+        elif task["attempt"] < task["max_attempts"]:
             task.update(status="queued", error=error, started_at=None,
                         completed_at=None, result=None, execution_id=None)
-            task["version"] = expected_version + 1
         else:
             task.update(status="failed", error=error, completed_at=_timestamp())
-            task["version"] = expected_version + 1
-        self._save_versioned(task, expected_version)
+        task["version"] = expected_version + 1
+        self._save_versioned(task, expected_version, resource_action=resource_action)
         self._tasks[task_id] = task
         try:
             self._queue.remove(task_id)
