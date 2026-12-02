@@ -1,6 +1,8 @@
 import datetime as dt
 import importlib.util
 import os
+import ssl
+import urllib.request
 import json
 from pathlib import Path
 import tempfile
@@ -265,6 +267,60 @@ class MailboxTests(unittest.TestCase):
                 self.assertNotIn('exit_code',actual)
 
     @unittest.skipUnless(os.name == 'posix', 'private mailbox journal requires POSIX file ownership and locking')
+    def test_github_tls_context_ignores_ambient_tls_environment(self):
+        with tempfile.TemporaryDirectory() as directory:
+            keylog = Path(directory) / 'tls.keys'
+            missing_ca = str(Path(directory) / 'missing-ca.pem')
+            missing_dir = str(Path(directory) / 'missing-ca-dir')
+            with patch.dict(os.environ, {
+                'SSLKEYLOGFILE': str(keylog),
+                'SSL_CERT_FILE': missing_ca,
+                'SSL_CERT_DIR': missing_dir,
+            }):
+                context = m.github_tls_context()
+                api = m.API('https://api.github.com', 'x' * 48)
+            self.assertEqual(context.minimum_version, ssl.TLSVersion.TLSv1_2)
+            self.assertEqual(context.verify_mode, ssl.CERT_REQUIRED)
+            self.assertTrue(context.check_hostname)
+            self.assertIsNone(context.keylog_filename)
+            self.assertGreater(len(context.get_ca_certs()), 0)
+            https = [handler for handler in api.opener.handlers
+                     if isinstance(handler, urllib.request.HTTPSHandler)]
+            self.assertEqual(len(https), 1)
+            self.assertEqual(https[0]._context.verify_mode, ssl.CERT_REQUIRED)
+            self.assertIsNone(https[0]._context.keylog_filename)
+            proxies = [handler for handler in api.opener.handlers
+                       if isinstance(handler, urllib.request.ProxyHandler)]
+            self.assertEqual(len(proxies), 1)
+            self.assertEqual(proxies[0].proxies, {})
+            self.assertTrue(any(isinstance(handler, m.NoRedirect) for handler in api.opener.handlers))
+            self.assertFalse(keylog.exists())
+
+    def test_api_origins_are_limited_to_github_and_numeric_loopback(self):
+        for origin in (
+            'https://api.github.com.evil.example',
+            'https://user:password@api.github.com',
+            'https://api.github.com:444',
+            'https://api.github.com/path',
+            'http://localhost:8000',
+            'http://192.0.2.10:8000',
+            'http://127.0.0.1',
+            'http://127.0.0.1:99999',
+            'http://127.0.0.1:8000/path',
+            'http://127.0.0.1:8000?target=example.com',
+        ):
+            with self.subTest(origin=origin):
+                with self.assertRaises(ValueError):
+                    m.API(origin, 'x' * 48)
+        local = m.API('http://127.0.0.1:8000', 'x' * 48)
+        self.assertFalse(any(isinstance(handler, urllib.request.HTTPSHandler)
+                             for handler in local.opener.handlers))
+        self.assertTrue(any(isinstance(handler, m.NoRedirect) for handler in local.opener.handlers))
+        proxies = [handler for handler in local.opener.handlers
+                   if isinstance(handler, urllib.request.ProxyHandler)]
+        self.assertEqual(len(proxies), 1)
+        self.assertEqual(proxies[0].proxies, {})
+
     def test_wrong_host_cannot_poll(self):
         with tempfile.TemporaryDirectory() as d:
             j=m.Journal(Path(d)/'journal.sqlite')
