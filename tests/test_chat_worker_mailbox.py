@@ -2,6 +2,9 @@ import datetime as dt
 import importlib.util
 import os
 import ssl
+import http.server
+import threading
+import urllib.error
 import urllib.request
 import json
 from pathlib import Path
@@ -289,10 +292,6 @@ class MailboxTests(unittest.TestCase):
             self.assertEqual(len(https), 1)
             self.assertEqual(https[0]._context.verify_mode, ssl.CERT_REQUIRED)
             self.assertIsNone(https[0]._context.keylog_filename)
-            proxies = [handler for handler in api.opener.handlers
-                       if isinstance(handler, urllib.request.ProxyHandler)]
-            self.assertEqual(len(proxies), 1)
-            self.assertEqual(proxies[0].proxies, {})
             self.assertTrue(any(isinstance(handler, m.NoRedirect) for handler in api.opener.handlers))
             self.assertFalse(keylog.exists())
 
@@ -317,14 +316,51 @@ class MailboxTests(unittest.TestCase):
         self.assertFalse(any(isinstance(handler, urllib.request.HTTPSHandler)
                              and not isinstance(handler, m.NoHTTPS) for handler in local.opener.handlers))
         self.assertTrue(any(isinstance(handler, m.NoRedirect) for handler in local.opener.handlers))
-        proxies = [handler for handler in local.opener.handlers
-                   if isinstance(handler, urllib.request.ProxyHandler)]
-        self.assertEqual(len(proxies), 1)
-        self.assertEqual(proxies[0].proxies, {})
+        with self.assertRaises(urllib.error.URLError):
+            local.opener.open('https://api.github.com/', timeout=1)
         for path in ('https://evil.example', '//evil.example/path',
                      '/repos/example/private-queue\\\\@evil', '/status\\r\\nHost: evil'):
             with self.assertRaises(ValueError):
                 local.call('GET', path)
+
+    def test_local_api_ignores_ambient_proxy_and_rejects_redirects(self):
+        class Handler(http.server.BaseHTTPRequestHandler):
+            def do_GET(self):
+                if self.path == '/redirect':
+                    self.send_response(302)
+                    self.send_header('Location', 'https://api.github.com/')
+                    self.end_headers()
+                    return
+                self.send_response(200)
+                self.send_header('Content-Type', 'application/json')
+                self.end_headers()
+                self.wfile.write(b'{"ok":true}')
+
+            def log_message(self, *args):
+                pass
+
+        server = http.server.HTTPServer(('127.0.0.1', 0), Handler)
+        worker = threading.Thread(target=server.serve_forever, daemon=True)
+        worker.start()
+        try:
+            with patch.dict(os.environ, {
+                'HTTP_PROXY': 'http://127.0.0.1:1',
+                'http_proxy': 'http://127.0.0.1:1',
+                'HTTPS_PROXY': 'http://127.0.0.1:1',
+                'https_proxy': 'http://127.0.0.1:1',
+                'ALL_PROXY': 'http://127.0.0.1:1',
+                'all_proxy': 'http://127.0.0.1:1',
+                'NO_PROXY': '',
+                'no_proxy': '',
+            }):
+                api = m.API(f'http://127.0.0.1:{server.server_port}', 'x' * 48)
+                self.assertEqual(api.call('GET', '/status'), {'ok': True})
+                with self.assertRaises(urllib.error.HTTPError):
+                    api.call('GET', '/redirect')
+        finally:
+            server.shutdown()
+            server.server_close()
+            worker.join(timeout=2)
 
     def test_wrong_host_cannot_poll(self):
         with tempfile.TemporaryDirectory() as d:
