@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from typing import Any
+import time
 from threading import RLock
 
 from backend.events.event_bus import EventBus
@@ -31,6 +32,7 @@ from backend.system.compatibility import (
     KINGDOM_PRODUCT_VERSION,
 )
 from backend.swarm.manager import SwarmManager
+from backend.storage.resource_admission import get_heavy_slot_status
 
 
 class RuntimeEngine:
@@ -166,7 +168,7 @@ class RuntimeEngine:
             "scheduler_running": self.scheduler.running,
             "scheduler_health": self.scheduler.health(),
             "tasks": self.tasks.counts(),
-            "resource_admission": __import__("backend.storage.resource_admission", fromlist=["get_heavy_slot_status"]).get_heavy_slot_status(self.tasks.repo.db),
+            "resource_admission": get_heavy_slot_status(self.tasks.repo.db),
             "autonomy_level": self.execution_policy.get()["level"],
         }
 
