@@ -836,7 +836,7 @@ async def stream(request: ModelRequest):
     async def events():
         try:
             async for token in engine.models._stream_admitted(request.prompt, request.model, provider):
-                yield f"data: {token}\\n\\n"
+                yield f"data: {token}\n\n"
         finally:
             await release_admission()
 
