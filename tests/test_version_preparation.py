@@ -260,11 +260,16 @@ def test_tar_compatibility_build_isolated_before_release_installer_staging():
     import yaml
     workflow = yaml.safe_load((REPO / '.github/workflows/release.yml').read_text())
     steps = workflow['jobs']['native-build']['steps']
+    install = next(step for step in steps if step.get('name') == 'Install and audit desktop dependencies from the committed lock')
     compat = next(step for step in steps if step.get('name') == 'Verify electron-builder tar.gz target against the patched tar API')
     package = next(step for step in steps if step.get('name') == 'Package native desktop installers')
     smoke = next(step for step in steps if step.get('name') == 'Exercise actual native installer setup and dashboard')
     stage = next(step for step in steps if step.get('name') == 'Stage required installers, hashes, and evidence')
-    assert steps.index(compat) < steps.index(package) < steps.index(smoke) < steps.index(stage)
+    assert 'npm --prefix desktop ci' in install['run']
+    assert 'npm --prefix desktop audit --audit-level=moderate' in install['run']
+    assert steps.index(install) < steps.index(compat) < steps.index(package) < steps.index(smoke) < steps.index(stage)
+    assert 'npm ci' not in package.get('run', '')
+    assert 'npm --prefix desktop run build -- --x64 --publish never' in package['run']
     assert '--config.directories.output=dist-tar-compat' in compat['run']
     assert 'desktop/dist-tar-compat' in compat['run']
     assert 'rm -rf -- desktop/dist-tar-compat' in compat['run']
