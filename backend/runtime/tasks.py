@@ -190,6 +190,15 @@ class TaskManager:
                     any(original.get(key) != metadata.get(key) for key in bindings)):
                 raise ValueError("Retained task admission conflicts with requested operation")
             task = retained
+        else:
+            # Return the same canonical snapshot that every later reader sees.
+            # The INSERT supplies database defaults (lease_id, idempotency_key,
+            # updated_at, etc.); returning the pre-insert object made create/get
+            # disagree and hid durable fields from the first caller.
+            persisted = self.repo.get(task_id)
+            if persisted is None:
+                raise RuntimeError("Durable task creation could not be read")
+            task = persisted
         return self._remember_admission(task), created
 
     @synchronized
