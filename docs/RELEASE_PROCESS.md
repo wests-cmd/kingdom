@@ -83,8 +83,8 @@ On main and PR #200, the same workflow uses read-only GitHub metadata to compare
 URLs with the actual latest published release. An explicit no-download preview state must
 contain no temporary artifact links and no self-referential source/run pointers. When downloads
 are advertised, the check verifies that PR #200's recorded source is an ancestor of the current
-head with only approved pointer-only changes, the native run built that exact source, and each
-platform artifact still exists and has not expired. A stale preview link or an out-of-date
+head with only approved pointer-only changes, the native run built that exact source, and each platform artifact plus the cross-platform manifest artifact still exists,
+its archive digest matches the README, and it has not expired. A stale preview link or an out-of-date
 stable asset list fails the documentation check.
 
 This metadata check does not download installers or certify their bytes. The

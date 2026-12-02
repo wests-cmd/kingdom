@@ -11,8 +11,9 @@ BASE = "d" * 40
 MERGE = "c" * 40
 CURRENT = "b" * 40
 RUN = 12345
-IDS = {"windows": 101, "macos": 102, "linux": 103}
-EXPIRY = "2026-12-30T12:00:00Z"
+IDS = {"windows": 101, "macos": 102, "linux": 103, "manifest": 104}
+DIGESTS = {"windows": "sha256:" + "1" * 64, "macos": "sha256:" + "2" * 64, "linux": "sha256:" + "3" * 64, "manifest": "sha256:" + "4" * 64}
+EXPIRY = "2027-01-01T13:07:04Z"
 
 
 def fixture_readme():
@@ -38,11 +39,12 @@ Artifact merge-build base: `{BASE}`.
 Manifest merge-build commit: `{MERGE}`.
 Artifact retention ends December 30, 2026 (UTC).
 
-| Computer | Temporary CI artifact |
-| --- | --- |
-| Windows 64-bit x86_64 | [Download ZIP]({REPO}/actions/runs/{RUN}/artifacts/{IDS["windows"]}) |
-| Intel macOS x86_64 | [Download ZIP]({REPO}/actions/runs/{RUN}/artifacts/{IDS["macos"]}) |
-| Linux 64-bit x86_64 | [Download ZIP]({REPO}/actions/runs/{RUN}/artifacts/{IDS["linux"]}) |
+| Computer | Temporary CI artifact | ZIP SHA-256 |
+| --- | --- | --- |
+| Windows 64-bit x86_64 | [Download ZIP]({REPO}/actions/runs/{RUN}/artifacts/{IDS["windows"]}) | `{DIGESTS["windows"]}` |
+| Intel macOS x86_64 | [Download ZIP]({REPO}/actions/runs/{RUN}/artifacts/{IDS["macos"]}) | `{DIGESTS["macos"]}` |
+| Linux 64-bit x86_64 | [Download ZIP]({REPO}/actions/runs/{RUN}/artifacts/{IDS["linux"]}) | `{DIGESTS["linux"]}` |
+| Cross-platform manifest | [Download manifest ZIP]({REPO}/actions/runs/{RUN}/artifacts/{IDS["manifest"]}) | `{DIGESTS["manifest"]}` |
 """
 
 
@@ -89,8 +91,11 @@ def fixture_merge_commit():
 def fixture_artifacts():
     return {"artifacts": [
         {"id": IDS[platform], "name": f"kingdom-verified-{platform}",
-         "expired": False, "expires_at": EXPIRY}
+         "digest": DIGESTS[platform], "expired": False, "expires_at": EXPIRY}
         for platform in ("windows", "macos", "linux")
+    ] + [
+        {"id": IDS["manifest"], "name": "kingdom-build-manifest",
+         "digest": DIGESTS["manifest"], "expired": False, "expires_at": EXPIRY}
     ]}
 
 
@@ -157,6 +162,37 @@ def test_preview_rejects_missing_expired_or_wrong_platform_artifacts():
                            artifacts, now=datetime(2026, 11, 30, tzinfo=timezone.utc))
     assert any("windows preview artifact is expired" in error for error in errors)
     assert any("macos artifact ID resolves to the wrong platform" in error for error in errors)
+
+
+def test_preview_requires_cross_platform_manifest_artifact():
+    readme = fixture_readme().replace("| Cross-platform manifest", "| Manifest omitted")
+    assert any("cross-platform release-manifest artifact" in error
+               for error in validate_structure(readme))
+
+
+def test_preview_manifest_artifact_must_be_live_and_digest_matched():
+    artifacts = fixture_artifacts()
+    manifest = next(item for item in artifacts["artifacts"] if item["id"] == IDS["manifest"])
+    manifest["digest"] = "sha256:" + "f" * 64
+    manifest["expired"] = True
+    errors = validate_live(
+        fixture_readme(), fixture_release(), fixture_pr(), fixture_run(), artifacts,
+        now=datetime(2026, 12, 2, tzinfo=timezone.utc),
+        compare=fixture_compare(), merge_commit=fixture_merge_commit(),
+    )
+    assert any("manifest archive digest differs" in error for error in errors)
+    assert any("manifest artifact is expired" in error for error in errors)
+
+
+def test_platform_archive_digest_must_match_github_metadata():
+    artifacts = fixture_artifacts()
+    artifacts["artifacts"][0]["digest"] = "sha256:" + "f" * 64
+    errors = validate_live(
+        fixture_readme(), fixture_release(), fixture_pr(), fixture_run(), artifacts,
+        now=datetime(2026, 12, 2, tzinfo=timezone.utc),
+        compare=fixture_compare(), merge_commit=fixture_merge_commit(),
+    )
+    assert any("windows artifact archive digest differs" in error for error in errors)
 
 
 def test_preview_run_must_be_completed_successfully():

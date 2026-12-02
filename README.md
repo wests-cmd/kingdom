@@ -19,9 +19,21 @@ Install and launch Kingdom. On its own computer the opening passcode is optional
 
 ## Try the next Kingdom — v1.3.0 development preview
 
-The next runtime is a **development preview**, not the stable release. Draft [PR #200](https://github.com/wests-cmd/kingdom/pull/200) remains under review; the published stable remains **v1.2.11**. Any preview downloads are temporary, opt-in CI artifacts—not a GitHub Release, not a durable preview channel, and not discoverable by the stable updater.
+This is a **temporary, opt-in CI artifact set**—not a GitHub Release, not a durable preview channel, and not discoverable by the stable updater. Published stable remains **v1.2.11**. Use these builds only in an isolated disposable test environment: preview writes a separate `Kingdom-Preview` data directory, but it does not yet have a distinct native install identity. Installing it can replace the stable application. Do not install it over, or alongside, your normal stable copy or on a normal user machine.
 
-No downloadable preview artifacts are currently available. The previous artifact set was built before the latest product-source change and is no longer the current candidate. New downloads will be linked only after the exact candidate's native CI, platform manifests and checksums pass.
+Artifact source PR head: `2d31e83f8db869b7544acef736add277df832005`.
+Artifact merge-build base: `0b4225fcbcd1df9f6c4c77e6d6451c9799e304a3`.
+Manifest merge-build commit: `cb4ed81e80f1f21cb2d2a514ef259c670675f9da`.
+Artifact retention ends January 1, 2027 (UTC).
+
+| Computer | Temporary CI artifact | ZIP SHA-256 |
+| --- | --- | --- |
+| Windows 64-bit x86_64 | [Download ZIP](https://github.com/wests-cmd/kingdom/actions/runs/46885212414/artifacts/15608622394) | `sha256:584419ca2d79e3f42187cc7b4a89b068b71307ad5bb820309abd9f2bedda70b0` |
+| Intel macOS x86_64 | [Download ZIP](https://github.com/wests-cmd/kingdom/actions/runs/46885212414/artifacts/15608063282) | `sha256:c6f275a3458e59f79c33e06a258af82c0b573b7673a414e153337484745b5d0e` |
+| Linux 64-bit x86_64 | [Download ZIP](https://github.com/wests-cmd/kingdom/actions/runs/46885212414/artifacts/15607666105) | `sha256:6d0b5c6c73afed8bb731ae716e690e59b9e63c56daf607487e19bbc63bb8b741` |
+| Cross-platform manifest | [Download manifest ZIP](https://github.com/wests-cmd/kingdom/actions/runs/46885212414/artifacts/15607342463) | `sha256:a2fb4f1c469b37bdada09ea1284667fc0da8d2c2377c4f697e9427270ffb177e` |
+
+The manifest archive contains `release-manifest.json`, including per-file sizes and SHA-256 values. It separates the product identity (`v1TAS`), release SemVer (`1.3.0`), and Centipede API contract/protocol (`1.4.0` / `1.4`). Windows is unsigned; Intel macOS is unsigned and not notarized; no Apple Silicon installer is supplied. These are hosted CI artifacts, not physical install, upgrade/rollback, real-model-tier, or multi-computer acceptance evidence.
 
 ## Watch: Download and use Kingdom (beginner video)
 
