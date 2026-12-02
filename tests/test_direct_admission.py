@@ -1,8 +1,11 @@
 """Exercise authenticated direct submissions against real SQLite and task execution."""
 
 import asyncio
+import json
+import subprocess
 from concurrent.futures import ThreadPoolExecutor
 import sys
+from pathlib import Path
 from threading import Barrier
 
 from fastapi import FastAPI
@@ -161,3 +164,62 @@ def test_competing_different_operations_cannot_share_a_retry_key(tmp_path):
     retained = [result for result in results if result is not None]
     assert len(retained) == 1
     assert managers[0].repo.list_all() == retained
+
+def test_direct_admission_identity_survives_real_process_restart_and_rejects_changed_intent(
+    tmp_path,
+):
+    path = tmp_path / "process-restart.db"
+    Database(path)
+
+    script = """
+import json
+import sys
+from backend.runtime.direct_admission import AdmissionConflict, DirectAdmission
+from backend.runtime.tasks import TaskManager
+from backend.storage.db import Database
+from backend.storage.repository import TaskRepository
+
+database = Database(sys.argv[1])
+manager = TaskManager(TaskRepository(database))
+prompt = sys.argv[2]
+metadata = {"actor": "owner", "actor_id": "owner"}
+admission = DirectAdmission.bind(
+    "owner", "task", "process-restart-key",
+    prompt=prompt, metadata=metadata,
+)
+try:
+    task, created = manager.admit_direct(prompt, metadata, admission)
+    print(json.dumps({"status": "ok", "id": task["id"], "created": created}))
+except AdmissionConflict:
+    print(json.dumps({"status": "conflict"}))
+"""
+
+    def run_process(prompt):
+        completed = subprocess.run(
+            [sys.executable, "-c", script, str(path), prompt],
+            cwd=Path(__file__).resolve().parents[1],
+            capture_output=True,
+            text=True,
+            timeout=20,
+            check=False,
+        )
+        assert completed.returncode == 0, completed.stderr
+        try:
+            return json.loads(completed.stdout)
+        except ValueError as error:
+            raise AssertionError(
+                f"Child process returned invalid admission evidence: {completed.stdout!r}"
+            ) from error
+
+    first = run_process("same approved objective")
+    restarted = run_process("same approved objective")
+    conflicting = run_process("different objective")
+
+    assert first["status"] == "ok" and first["created"] is True
+    assert restarted == {"status": "ok", "id": first["id"], "created": False}
+    assert conflicting == {"status": "conflict"}
+    retained = TaskRepository(Database(path)).list_all()
+    assert len(retained) == 1
+    assert retained[0]["id"] == first["id"]
+    assert retained[0]["idempotency_key"].startswith("direct-v1:")
+
