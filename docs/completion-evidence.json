@@ -637,12 +637,46 @@
       "priority": "P1",
       "status": "CANDIDATE",
       "source": "https://github.com/wests-cmd/kingdom/pull/184",
-      "acceptance": "Exact-head platform CI, staged artifacts, immutable tags and signed-heartbeat revocation regression validated before publication",
+      "acceptance": "Committed desktop/mobile lockfiles match the audited graph and clean-checkout npm ci; tar 8.0.4 compatibility with electron-builder is proven; exact-head platform CI, staged artifacts, immutable tags and signed-heartbeat revocation regression validated before publication.",
       "dependencies": [
         "DB-01",
         "REL-01"
       ],
-      "evidence": []
+      "evidence": [
+        {
+          "source_sha": "85f19eb8128fa2dc30831d7209fcfe177d8f16a4",
+          "evidence_url": "https://github.com/wests-cmd/kingdom/actions/runs/46823862075",
+          "verifier": "GitHub Actions hosted runner; SHA-256 from the Actions artifact API; not a human security review or physical-machine certification",
+          "command": "Verified native release run 46823862075: full platform pytest; frozen-backend build; native backend smoke; Electron packaging; actual installer setup/dashboard smoke; staged platform manifest and SHA256SUMS; cross-platform manifest verification.",
+          "expected": "Exact-source native installer and packaged dashboard smoke pass on each supported x86_64 desktop platform with matching manifest file sizes and SHA-256 values.",
+          "observed_at": "2026-12-02T06:36:47Z",
+          "platform": "Linux x86_64 hosted native installer",
+          "actual": "PASS. Linux native build and installer setup/dashboard smoke completed. Artifact 15577935754 SHA-256 17dc63d8578a0be303552990e837c0685f2eb4b0292d617beebb759bf6974c09; manifest artifact 15577029196 SHA-256 1e730df099c4a19f916e95e816d5a18f7896c6c9142d7c6a34aa1e0bb62d95cd. Temporary unsigned PR artifact, expires 2027-01-01T06:29:17Z. The desktop dependency lock came from a run-scoped audited artifact; committed lock parity remains unverified. No physical install, upgrade/rollback, signing/notarization, Apple Silicon or real-model inference.",
+          "sha256": "17dc63d8578a0be303552990e837c0685f2eb4b0292d617beebb759bf6974c09"
+        },
+        {
+          "source_sha": "85f19eb8128fa2dc30831d7209fcfe177d8f16a4",
+          "evidence_url": "https://github.com/wests-cmd/kingdom/actions/runs/46823862075",
+          "verifier": "GitHub Actions hosted runner; SHA-256 from the Actions artifact API; not a human security review or physical-machine certification",
+          "command": "Verified native release run 46823862075: full platform pytest; frozen-backend build; native backend smoke; Electron packaging; actual installer setup/dashboard smoke; staged platform manifest and SHA256SUMS; cross-platform manifest verification.",
+          "expected": "Exact-source native installer and packaged dashboard smoke pass on each supported x86_64 desktop platform with matching manifest file sizes and SHA-256 values.",
+          "observed_at": "2026-12-02T06:36:47Z",
+          "platform": "Windows x86_64 hosted native installer",
+          "actual": "PASS. Windows native build and installer setup/dashboard smoke completed, including existing-data/update-control checks. Artifact 15578220012 SHA-256 be3f0658de5334eba5a4ad3bfd04575d08ded7a821c5a78ea7f231ddb6f0fbfd; manifest artifact 15577029196 SHA-256 1e730df099c4a19f916e95e816d5a18f7896c6c9142d7c6a34aa1e0bb62d95cd. Temporary unsigned PR artifact, expires 2027-01-01T06:35:46Z. The desktop dependency lock came from a run-scoped audited artifact; committed lock parity remains unverified. No physical install, upgrade/rollback, signing or real-model inference.",
+          "sha256": "be3f0658de5334eba5a4ad3bfd04575d08ded7a821c5a78ea7f231ddb6f0fbfd"
+        },
+        {
+          "source_sha": "85f19eb8128fa2dc30831d7209fcfe177d8f16a4",
+          "evidence_url": "https://github.com/wests-cmd/kingdom/actions/runs/46823862075",
+          "verifier": "GitHub Actions hosted runner; SHA-256 from the Actions artifact API; not a human security review or physical-machine certification",
+          "command": "Verified native release run 46823862075: full platform pytest; frozen-backend build; native backend smoke; Electron packaging; actual installer setup/dashboard smoke; staged platform manifest and SHA256SUMS; cross-platform manifest verification.",
+          "expected": "Exact-source native installer and packaged dashboard smoke pass on each supported x86_64 desktop platform with matching manifest file sizes and SHA-256 values.",
+          "observed_at": "2026-12-02T06:36:47Z",
+          "platform": "Intel macOS x86_64 hosted native installer",
+          "actual": "PASS. Intel macOS native build and installer setup/dashboard smoke completed. Artifact 15577044117 SHA-256 99f3a6d420c3dac581b736a25b4cb550787bdb20c089941abf41eeaf931efe89; manifest artifact 15577029196 SHA-256 1e730df099c4a19f916e95e816d5a18f7896c6c9142d7c6a34aa1e0bb62d95cd. Temporary unsigned and not notarized, expires 2027-01-01T06:36:09Z. The desktop dependency lock came from a run-scoped audited artifact; committed lock parity remains unverified. No physical install, upgrade/rollback, Apple Silicon or real-model inference.",
+          "sha256": "99f3a6d420c3dac581b736a25b4cb550787bdb20c089941abf41eeaf931efe89"
+        }
+      ]
     },
     {
       "id": "COHERENCE-01",
@@ -884,7 +918,7 @@
       "priority": "P1",
       "status": "IN_PROGRESS",
       "source": "https://github.com/wests-cmd/kingdom/pull/200",
-      "acceptance": "Bounded shared CPU/RAM/disk/network budget, one-heavy-job default, reconnect/resync, durable checkpoints and actual multi-host fault recovery.",
+      "acceptance": "Bounded shared CPU/RAM/disk/network budget; one durable global heavy-job admission across local and remote execution through the single authoritative controller database (not per-node or process-local slots; confirm every worker including DT1 uses it); reconnect/resync, durable checkpoints and actual multi-host fault recovery. See issue #240.",
       "dependencies": [
         "COHERENCE-01",
         "COHERENCE-02",
