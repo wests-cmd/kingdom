@@ -73,20 +73,22 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 24
-      - name: Resolve package lock without lifecycle scripts
+      - name: Reject known compromised packages before desktop install
+        run: python3 scripts/audit_known_compromises.py
+      - name: Install exactly the committed desktop lock without lifecycle scripts
         working-directory: desktop
-        run: npm install --package-lock-only --ignore-scripts --no-audit --no-fund
-      - name: Apply only compatible fixes and require a clean audit
+        run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Require patched tar in the committed desktop lock
+        working-directory: desktop
+        run: node -e "const v = require('./package-lock.json').packages['node_modules/tar']?.version; if (v !== '8.0.4') { console.error('Expected committed tar 8.0.4, resolved ' + v); process.exit(1); }"
+      - name: Audit the committed desktop lock without modifying it
         working-directory: desktop
         shell: bash
         run: |
-          set +e
-          npm audit fix --package-lock-only --ignore-scripts --no-fund
-          fix_status=$?
-          set -e
-          npm audit --audit-level=moderate --json > desktop-audit.json
-          printf 'npm_audit_fix_exit=%s\\n' "$fix_status" > desktop-lock-refresh.txt
+          npm audit --package-lock-only --audit-level=moderate --json > desktop-audit.json
+          printf 'committed_lock_sha256=' > desktop-lock-refresh.txt
           sha256sum package-lock.json >> desktop-lock-refresh.txt
+          node -e "const p=require('./package-lock.json').packages; for (const n of ['tar','minimatch','glob','uuid']) console.log(n, p['node_modules/'+n]?.version || 'absent')" > desktop-dependency-tree.txt
       - uses: actions/upload-artifact@v4
         with:
           name: kingdom-desktop-lock-refresh

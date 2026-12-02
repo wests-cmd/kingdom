@@ -200,21 +200,22 @@ def test_workflow_uses_setup_identity_and_retains_failclosed_publish_gates():
     assert native_lock['with']['path'] == 'desktop'
 
 
-def test_ci_desktop_packaging_consumes_the_audited_lock_refresh():
+
+def test_ci_desktop_packaging_consumes_the_committed_audited_lock():
     import yaml
     workflow = yaml.safe_load((REPO / '.github/workflows/ci.yml').read_text())
     jobs = workflow['jobs']
     assert 'refresh-desktop-lockfile' in jobs['build-desktop-release']['needs']
-    refresh_steps = jobs['refresh-desktop-lockfile']['steps']
-    assert any(
-        'npm audit --audit-level=moderate --json' in step.get('run', '')
-        for step in refresh_steps
-    )
-    upload = next(
-        step for step in refresh_steps
-        if step.get('uses') == 'actions/upload-artifact@v4'
-    )
-    assert 'kingdom-desktop-lock-refresh' == upload['with']['name']
+    verify_steps = jobs['refresh-desktop-lockfile']['steps']
+    commands = '\\n'.join(step.get('run', '') for step in verify_steps)
+    assert 'npm ci --ignore-scripts --no-audit --no-fund' in commands
+    assert "packages['node_modules/tar']" in commands
+    assert '8.0.4' in commands
+    assert 'npm audit --package-lock-only --audit-level=moderate --json' in commands
+    assert 'npm install --package-lock-only' not in commands
+    assert 'npm audit fix' not in commands
+    upload = next(step for step in verify_steps if step.get('uses') == 'actions/upload-artifact@v4')
+    assert upload['with']['name'] == 'kingdom-desktop-lock-refresh'
     build_steps = jobs['build-desktop-release']['steps']
     download = next(
         step for step in build_steps
@@ -225,3 +226,32 @@ def test_ci_desktop_packaging_consumes_the_audited_lock_refresh():
     package = next(step for step in build_steps if 'cd desktop' in step.get('run', ''))
     assert 'npm ci' in package['run']
     assert 'npm audit --audit-level=moderate' in package['run']
+
+
+def test_mobile_packaging_consumes_the_committed_audited_lock():
+    import yaml
+    workflow = yaml.safe_load((REPO / '.github/workflows/mobile.yml').read_text())
+    jobs = workflow['jobs']
+    verify_steps = jobs['refresh-mobile-lockfile']['steps']
+    commands = '\\n'.join(step.get('run', '') for step in verify_steps)
+    assert 'npm ci --ignore-scripts --no-audit --no-fund' in commands
+    assert "packages['node_modules/tar']" in commands
+    assert '8.0.4' in commands
+    assert 'npm audit --package-lock-only --audit-level=moderate --json' in commands
+    assert 'npm install --package-lock-only' not in commands
+    assert 'npm audit fix' not in commands
+    upload = next(step for step in verify_steps if step.get('uses') == 'actions/upload-artifact@v4')
+    assert upload['with']['name'] == 'kingdom-mobile-lock-refresh'
+
+    for job_name in ('android-release', 'ios-simulator', 'ios-device', 'android-debug'):
+        job = jobs[job_name]
+        needs = job.get('needs', [])
+        if isinstance(needs, str):
+            needs = [needs]
+        assert 'refresh-mobile-lockfile' in needs
+        download = next(
+            step for step in job['steps']
+            if step.get('uses') == 'actions/download-artifact@v4'
+            and step.get('with', {}).get('name') == 'kingdom-mobile-lock-refresh'
+        )
+        assert download['with']['path'] == 'apps/mobile/native'
