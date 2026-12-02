@@ -199,22 +199,21 @@ def test_workflow_uses_setup_identity_and_retains_failclosed_publish_gates():
     )
     assert native_lock['with']['path'] == 'desktop'
 
-
-def test_ci_desktop_packaging_consumes_the_audited_lock_refresh():
+def test_ci_desktop_packaging_consumes_the_committed_audited_lock():
     import yaml
     workflow = yaml.safe_load((REPO / '.github/workflows/ci.yml').read_text())
     jobs = workflow['jobs']
     assert 'refresh-desktop-lockfile' in jobs['build-desktop-release']['needs']
-    refresh_steps = jobs['refresh-desktop-lockfile']['steps']
-    assert any(
-        'npm audit --audit-level=moderate --json' in step.get('run', '')
-        for step in refresh_steps
-    )
-    upload = next(
-        step for step in refresh_steps
-        if step.get('uses') == 'actions/upload-artifact@v4'
-    )
-    assert 'kingdom-desktop-lock-refresh' == upload['with']['name']
+    verify_steps = jobs['refresh-desktop-lockfile']['steps']
+    commands = '\\n'.join(step.get('run', '') for step in verify_steps)
+    assert 'npm ci --ignore-scripts --no-audit --no-fund' in commands
+    assert "packages['node_modules/tar']" in commands
+    assert '8.0.4' in commands
+    assert 'npm audit --package-lock-only --audit-level=moderate --json' in commands
+    assert 'npm install --package-lock-only' not in commands
+    assert 'npm audit fix' not in commands
+    upload = next(step for step in verify_steps if step.get('uses') == 'actions/upload-artifact@v4')
+    assert upload['with']['name'] == 'kingdom-desktop-lock-refresh'
     build_steps = jobs['build-desktop-release']['steps']
     download = next(
         step for step in build_steps
@@ -225,3 +224,51 @@ def test_ci_desktop_packaging_consumes_the_audited_lock_refresh():
     package = next(step for step in build_steps if 'cd desktop' in step.get('run', ''))
     assert 'npm ci' in package['run']
     assert 'npm audit --audit-level=moderate' in package['run']
+
+
+def test_mobile_packaging_consumes_the_committed_audited_lock():
+    import yaml
+    workflow = yaml.safe_load((REPO / '.github/workflows/mobile.yml').read_text())
+    jobs = workflow['jobs']
+    verify_steps = jobs['refresh-mobile-lockfile']['steps']
+    commands = '\\n'.join(step.get('run', '') for step in verify_steps)
+    assert 'npm ci --ignore-scripts --no-audit --no-fund' in commands
+    assert "packages['node_modules/tar']" in commands
+    assert '8.0.4' in commands
+    assert 'npm audit --package-lock-only --audit-level=moderate --json' in commands
+    assert 'npm install --package-lock-only' not in commands
+    assert 'npm audit fix' not in commands
+    upload = next(step for step in verify_steps if step.get('uses') == 'actions/upload-artifact@v4')
+    assert upload['with']['name'] == 'kingdom-mobile-lock-refresh'
+
+    for job_name in ('android-release', 'ios-simulator', 'ios-device', 'android-debug'):
+        job = jobs[job_name]
+        needs = job.get('needs', [])
+        if isinstance(needs, str):
+            needs = [needs]
+        assert 'refresh-mobile-lockfile' in needs
+        download = next(
+            step for step in job['steps']
+            if step.get('uses') == 'actions/download-artifact@v4'
+            and step.get('with', {}).get('name') == 'kingdom-mobile-lock-refresh'
+        )
+        assert download['with']['path'] == 'apps/mobile/native'
+
+def test_tar_compatibility_build_isolated_before_release_installer_staging():
+    import yaml
+    workflow = yaml.safe_load((REPO / '.github/workflows/release.yml').read_text())
+    steps = workflow['jobs']['native-build']['steps']
+    install = next(step for step in steps if step.get('name') == 'Install and audit desktop dependencies from the committed lock')
+    compat = next(step for step in steps if step.get('name') == 'Verify electron-builder tar.gz target against the patched tar API')
+    package = next(step for step in steps if step.get('name') == 'Package native desktop installers')
+    smoke = next(step for step in steps if step.get('name') == 'Exercise actual native installer setup and dashboard')
+    stage = next(step for step in steps if step.get('name') == 'Stage required installers, hashes, and evidence')
+    assert 'npm --prefix desktop ci' in install['run']
+    assert 'npm --prefix desktop audit --audit-level=moderate' in install['run']
+    assert steps.index(install) < steps.index(compat) < steps.index(package) < steps.index(smoke) < steps.index(stage)
+    assert 'npm ci' not in package.get('run', '')
+    assert 'npm --prefix desktop run build -- --x64 --publish never' in package['run']
+    assert '--config.directories.output=dist-tar-compat' in compat['run']
+    assert 'desktop/dist-tar-compat' in compat['run']
+    assert 'rm -rf -- desktop/dist-tar-compat' in compat['run']
+    assert 'find desktop/dist -maxdepth 1 -type f -name' not in compat['run']
