@@ -60,9 +60,11 @@ Run `python scripts/validate_version.py --tag vX.Y.Z` and relevant tests locally
 Commit the reviewed metadata, notes and actual implementation together through
 the normal PR process. Native CI still builds/tests three platforms, exercises
 installers, audits dependencies and checks artifact hashes. Main publication still
-requires the exact current main SHA and matching tag, refuses to replace an
-already published release, creates a draft, downloads/verifies its bytes, and
-only then makes it stable. Preparation never pushes, tags, builds or publishes.
+requires the exact current main SHA and matching tag. It refuses to replace any
+existing draft or published release and never deletes a release or retags an
+existing tag. A version collision requires a separately reviewed new version;
+publication creates a new draft, downloads/verifies its bytes, and only then
+makes it stable. Preparation never pushes, tags, builds or publishes.
 
 Version-script and versioned release-note changes trigger native checks. PR
 checks and branch protections remain applicable; docs-only changes are not a
