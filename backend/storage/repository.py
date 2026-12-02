@@ -2,13 +2,17 @@ import json
 import time
 from uuid import uuid4
 from backend.storage.db import db
+from backend.storage.resource_admission import (
+    is_heavy_task, reserve_heavy_slot, mark_heavy_slot_state,
+    release_heavy_slot,
+)
 
 class TaskRepository:
 
     def __init__(self, database=None):
         self.db = database or db
 
-    def save(self, task, expected_version=None, *, create_only=False):
+    def save(self, task, expected_version=None, *, create_only=False, resource_action=None):
         """Insert new tasks without overwriting retained execution state.
 
         Legacy updates retain their version check; admission uses the atomic
@@ -88,6 +92,36 @@ class TaskRepository:
             cursor.execute(insert_sql + update_sql, (*values, expected_version, expected_version))
             if cursor.rowcount != 1:
                 raise ValueError("Task state changed concurrently; stale write rejected")
+
+            metadata = task.get("metadata", {})
+            if is_heavy_task(metadata):
+                if resource_action:
+                    kind = resource_action.get("kind")
+                    if kind == "release":
+                        release_heavy_slot(
+                            conn, task_id, resource_action.get("execution_id"),
+                            node_id=resource_action.get("node_id"),
+                            reason=resource_action.get("reason", "verified terminal transition"),
+                            receipt=resource_action.get("receipt"),
+                        )
+                    elif kind == "recovery_required":
+                        mark_heavy_slot_state(
+                            conn, task_id, resource_action.get("execution_id"),
+                            "RECOVERY_REQUIRED",
+                            reason=resource_action.get("reason", "owner recovery required"),
+                        )
+                    else:
+                        raise ValueError("Unsupported heavy resource action")
+                else:
+                    status = str(task.get("status", "")).upper()
+                    if status == "VERIFYING":
+                        mark_heavy_slot_state(conn, task_id, task.get("execution_id"),
+                                              "VERIFYING", reason="task entered verification")
+                    elif status in {"RECOVERY_REQUIRED", "QUEUED", "WAITING_APPROVAL",
+                                    "COMPLETED", "FAILED", "CANCELLED", "SUCCEEDED"}:
+                        mark_heavy_slot_state(conn, task_id, task.get("execution_id"),
+                                              "RECOVERY_REQUIRED",
+                                              reason="terminal or non-running state lacked a release receipt")
             conn.commit()
 
     def get(self, task_id):
