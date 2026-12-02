@@ -11,12 +11,14 @@ import os
 from pathlib import Path
 import re
 import socket
+import ssl
 import sqlite3
 import stat
 import subprocess
 import time
 import urllib.error
 import urllib.request
+from urllib.parse import urlsplit
 
 PREFIX = '[KINGDOM-JOB/v1]'
 MAX_BODY = 8192
@@ -182,12 +184,51 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
         return None
 
 
+def github_tls_context():
+    """Use compiled OS CA paths only; ignore ambient CA and key-log environment."""
+    paths = ssl.get_default_verify_paths()
+    cafile = paths.openssl_cafile if paths.openssl_cafile and os.path.isfile(paths.openssl_cafile) else None
+    capath = paths.openssl_capath if paths.openssl_capath and os.path.isdir(paths.openssl_capath) else None
+    if not cafile and not capath:
+        raise RuntimeError('system TLS trust bundle unavailable')
+    context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+    context.minimum_version = ssl.TLSVersion.TLSv1_2
+    context.verify_mode = ssl.CERT_REQUIRED
+    context.check_hostname = True
+    context.keylog_filename = None
+    try:
+        context.load_verify_locations(cafile=cafile, capath=capath)
+    except OSError:
+        raise RuntimeError('system TLS trust bundle unavailable') from None
+    return context
+
+
 class API:
     def __init__(self, origin, token):
-        self.origin, self.token = origin, token
-        self.opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), NoRedirect())
+        if not isinstance(origin, str) or not origin or any(c.isspace() for c in origin) or '\\' in origin:
+            raise ValueError('API origin not in connector contract')
+        try:
+            parsed = urlsplit(origin)
+            port = parsed.port
+        except (TypeError, ValueError):
+            raise ValueError('API origin not in connector contract') from None
+        if (parsed.username or parsed.password or parsed.query or parsed.fragment
+                or parsed.path not in {'', '/'}):
+            raise ValueError('API origin not in connector contract')
+        handlers = [urllib.request.ProxyHandler({}), NoRedirect()]
+        if parsed.scheme == 'https' and parsed.hostname == 'api.github.com' and port in {None, 443}:
+            handlers.append(urllib.request.HTTPSHandler(context=github_tls_context()))
+        elif parsed.scheme == 'http' and parsed.hostname == '127.0.0.1' and port is not None:
+            pass
+        else:
+            raise ValueError('API origin not in connector contract')
+        self.origin, self.token = origin.rstrip('/'), token
+        self.opener = urllib.request.build_opener(*handlers)
+
     def call(self, method, path, data=None):
-        if not path.startswith('/') or path.startswith('//') or '\r' in path or '\n' in path:
+        if (not isinstance(method, str) or method not in {'GET', 'POST'}
+                or not isinstance(path, str) or not path.startswith('/') or path.startswith('//')
+                or any(c in path for c in '\\r\\n\\\\') or '#' in path):
             raise ValueError('invalid API path')
         body = None if data is None else json.dumps(data).encode()
         req = urllib.request.Request(self.origin+path, data=body, method=method,
