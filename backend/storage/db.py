@@ -218,8 +218,12 @@ class Database:
             ).fetchall()
             active_heavy = []
             for active in active_rows:
-                metadata = json.loads(active["metadata_json"] or "{}")
-                if task_requires_heavy(metadata):
+                try:
+                    metadata = json.loads(active["metadata_json"] or "{}")
+                    heavy = task_requires_heavy(metadata)
+                except (TypeError, ValueError, json.JSONDecodeError):
+                    heavy = True
+                if heavy:
                     active_heavy.append(active)
             slot = cursor.execute(
                 "SELECT * FROM resource_admissions WHERE resource_class='heavy'"
