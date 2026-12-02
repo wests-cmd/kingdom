@@ -331,20 +331,20 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 24
-      - name: Generate candidate mobile lock without lifecycle scripts
+      - name: Reject known compromised packages before mobile install
+        run: python3 scripts/audit_known_compromises.py
+      - name: Install exactly the committed mobile lock without lifecycle scripts
         working-directory: apps/mobile/native
-        run: npm install --package-lock-only --ignore-scripts --no-audit --no-fund
-      - name: Apply compatible mobile audit fixes and require patched tar
+        run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Require patched tar in the committed mobile lock
+        working-directory: apps/mobile/native
+        run: node -e "const v = require('./package-lock.json').packages['node_modules/tar']?.version; if (v !== '8.0.4') { console.error('Expected committed tar 8.0.4, resolved ' + v); process.exit(1); }"
+      - name: Audit the committed mobile lock without modifying it
         working-directory: apps/mobile/native
         shell: bash
         run: |
-          set +e
-          npm audit fix --package-lock-only --ignore-scripts --no-fund
-          fix_status=$?
-          set -e
-          node -e "const p=require('./package-lock.json').packages; const v=p['node_modules/tar']?.version; if (v !== '8.0.4') { console.error('Expected tar 8.0.4, resolved ' + v); process.exit(1); }"
-          npm audit --audit-level=moderate --json > mobile-audit.json
-          printf 'npm_audit_fix_exit=%s\\n' "$fix_status" > mobile-lock-refresh.txt
+          npm audit --package-lock-only --audit-level=moderate --json > mobile-audit.json
+          printf 'committed_lock_sha256=' > mobile-lock-refresh.txt
           sha256sum package-lock.json >> mobile-lock-refresh.txt
           node -e "const p=require('./package-lock.json').packages; for (const n of ['glob','minimatch','tar','uuid']) console.log(n, p['node_modules/'+n]?.version || 'absent')" > mobile-dependency-tree.txt
       - uses: actions/upload-artifact@v4
