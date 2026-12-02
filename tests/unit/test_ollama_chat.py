@@ -157,7 +157,7 @@ def test_tool_arguments_reject_single_value_over_byte_limit():
 def test_tool_arguments_reject_json_escape_expansion_over_byte_limit():
     payload = response()
     payload['message']['tool_calls'][0]['function']['arguments'] = {
-        'payload': '\\x00' * 50_000}
+        'payload': chr(0) * 50_000}
     with pytest.raises(NativeChatProtocolError, match='invalid'):
         response_payload(PROFILE, payload, request())
 
@@ -212,7 +212,7 @@ def test_native_tool_response_rejects_malformed_prior_call_ids():
 
 def test_native_tool_response_rejects_unpaired_unicode_in_arguments():
     payload = response()
-    payload['message']['tool_calls'][0]['function']['arguments'] = {'value': '\\ud800'}
+    payload['message']['tool_calls'][0]['function']['arguments'] = {'value': chr(0xD800)}
     with pytest.raises(NativeChatProtocolError, match='invalid'):
         response_payload(PROFILE, payload, request())
 
