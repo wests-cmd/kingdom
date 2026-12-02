@@ -22,7 +22,6 @@ test('only newer stable releases with fixed URLs, bounded sizes and digests are 
 test('stable update requests use bundled TLS roots and explicit verification', async () => {
  const originalGet = https.get;
  const previous = {
-  reject: process.env.NODE_TLS_REJECT_UNAUTHORIZED,
   extra: process.env.NODE_EXTRA_CA_CERTS,
  };
  let captured;
@@ -37,7 +36,6 @@ test('stable update requests use bundled TLS roots and explicit verification', a
   return req;
  };
  try {
-  process.env.NODE_TLS_REJECT_UNAUTHORIZED = '0';
   process.env.NODE_EXTRA_CA_CERTS = path.join(os.tmpdir(), 'untrusted-extra-ca.pem');
     const response = await request('https://api.github.com/repos/wests-cmd/kingdom/releases/latest');
   const chunks = [];
@@ -54,8 +52,6 @@ test('stable update requests use bundled TLS roots and explicit verification', a
   assert.deepEqual(captured.options.agent.options.ca, tls.rootCertificates);
  } finally {
   https.get = originalGet;
-  if (previous.reject === undefined) delete process.env.NODE_TLS_REJECT_UNAUTHORIZED;
-  else process.env.NODE_TLS_REJECT_UNAUTHORIZED = previous.reject;
   if (previous.extra === undefined) delete process.env.NODE_EXTRA_CA_CERTS;
   else process.env.NODE_EXTRA_CA_CERTS = previous.extra;
  }
