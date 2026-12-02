@@ -37,7 +37,7 @@ The links below are temporary, opt-in CI artifacts—not a GitHub Release, not a
 Artifact source PR head: `{HEAD}`.
 Artifact merge-build base: `{BASE}`.
 Manifest merge-build commit: `{MERGE}`.
-Artifact retention ends December 30, 2026 (UTC).
+Artifact retention ends January 1, 2027 (UTC).
 
 | Computer | Temporary CI artifact | ZIP SHA-256 |
 | --- | --- | --- |
@@ -193,6 +193,19 @@ def test_platform_archive_digest_must_match_github_metadata():
         compare=fixture_compare(), merge_commit=fixture_merge_commit(),
     )
     assert any("windows artifact archive digest differs" in error for error in errors)
+
+
+def test_preview_retention_date_must_match_live_artifact_expiry():
+    readme = fixture_readme().replace(
+        "Artifact retention ends January 1, 2027 (UTC).",
+        "Artifact retention ends December 30, 2026 (UTC).",
+    )
+    errors = validate_live(
+        readme, fixture_release(), fixture_pr(), fixture_run(), fixture_artifacts(),
+        now=datetime(2026, 12, 2, tzinfo=timezone.utc),
+        compare=fixture_compare(), merge_commit=fixture_merge_commit(),
+    )
+    assert sum("retention date differs" in error for error in errors) == 4
 
 
 def test_preview_run_must_be_completed_successfully():
