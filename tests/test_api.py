@@ -25,7 +25,7 @@ class TestKingdomAPI(unittest.TestCase):
         self.assertIn("process.execute", data["capabilities"])
         self.assertEqual(
             set(data["tasks"]),
-            {"queued", "running", "completed", "failed", "cancelled"},
+            {"queued", "running", "waiting_resource", "completed", "failed", "cancelled"},
         )
 
     def test_start_endpoint(self):

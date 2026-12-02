@@ -11,6 +11,7 @@ from functools import wraps
 from copy import deepcopy
 
 from backend.storage.repository import task_repo
+from backend.runtime.resource_admission import FleetResourceAdmission, TERMINAL_RESOURCE_STATUSES
 
 def synchronized(method):
     @wraps(method)
@@ -29,7 +30,8 @@ VALID_TASK_TRANSITIONS = {
     "AUTHORIZED": ["QUEUED", "LEASED", "RUNNING", "CANCELLED"],
     "QUEUED": ["WAITING_APPROVAL", "LEASED", "RUNNING", "CANCELLED", "EXPIRED"],
     "LEASED": ["RUNNING", "CANCELLED", "EXPIRED", "RECOVERY_REQUIRED"],
-    "RUNNING": ["WAITING_APPROVAL", "VERIFYING", "SUCCEEDED", "COMPLETED", "FAILED", "QUEUED", "RECOVERY_REQUIRED", "CANCELLED"],
+    "RUNNING": ["WAITING_APPROVAL", "WAITING_RESOURCE", "VERIFYING", "SUCCEEDED", "COMPLETED", "FAILED", "QUEUED", "RECOVERY_REQUIRED", "CANCELLED"],
+    "WAITING_RESOURCE": ["QUEUED", "FAILED", "RECOVERY_REQUIRED", "CANCELLED"],
     "VERIFYING": ["SUCCEEDED", "COMPLETED", "FAILED", "RECOVERY_REQUIRED"],
     "SUCCEEDED": [],
     "COMPLETED": [],
@@ -50,6 +52,7 @@ def _timestamp() -> str:
 class TaskManager:
     def __init__(self, repository=None) -> None:
         self.repo = repository or task_repo
+        self.resource_admission = FleetResourceAdmission(getattr(self.repo, "db", None))
         self._lock = RLock()
         self._tasks: dict[str, dict[str, Any]] = {}
         self._queue: deque[str] = deque()
@@ -145,7 +148,7 @@ class TaskManager:
                 raise ValueError(f"Invalid task state transition from '{cur_status_upper}' to '{new_status_upper}'.")
 
         changed = deepcopy(task)
-        changed["status"] = new_status.lower() if new_status.lower() in ["queued", "leased", "running", "completed", "failed", "cancelled"] else new_status
+        changed["status"] = new_status.lower() if new_status.lower() in ["queued", "leased", "running", "completed", "failed", "cancelled", "waiting_resource"] else new_status
         changed["version"] = task.get("version", 1) + 1
         if updates:
             changed.update(updates)
@@ -157,9 +160,25 @@ class TaskManager:
 
         self.repo.save(changed, expected_version=task["version"])
         self._tasks[task_id] = changed
+        if cur_status_upper == "RECOVERY_REQUIRED" and new_status_upper == "QUEUED":
+            self.resource_admission.prepare_recovery_retry(task_id)
+        if changed["status"].lower() in TERMINAL_RESOURCE_STATUSES:
+            self.resource_admission.release_terminal(task_id)
         if changed["status"].lower() == "queued" and task_id not in self._queue:
             self._queue.append(task_id)
         return deepcopy(changed)
+
+    @synchronized
+    def wake_resource_waiters(self):
+        """Wake only the oldest heavy waiter after the durable fleet slot clears."""
+        if self.resource_admission.holder() is not None:
+            return None
+        waiting = [task for task in self._tasks.values()
+                   if task.get("status", "").lower() == "waiting_resource"]
+        if not waiting:
+            return None
+        waiting.sort(key=lambda task: str(task.get("created_at") or ""))
+        return self.transition_task(waiting[0]["id"], "queued", {"error": None})
 
     @synchronized
     def assign_queued_group_task(self, task_id, expected_version, group_id, target):
@@ -235,6 +254,7 @@ class TaskManager:
         task["version"] = task.get("version", 1) + 1
         self.repo.save(task, expected_version=task["version"] - 1)
         self._tasks[task_id] = task
+        self.resource_admission.release_terminal(task_id)
         if task["status"] == "queued" and task_id not in self._queue:
             self._queue.append(task_id)
         return deepcopy(task)
@@ -246,6 +266,7 @@ class TaskManager:
         task["version"] = task.get("version", 1) + 1
         self.repo.save(task, expected_version=task["version"] - 1)
         self._tasks[task_id] = task
+        self.resource_admission.release_terminal(task_id)
         if task["status"] == "queued" and task_id not in self._queue:
             self._queue.append(task_id)
         return deepcopy(task)
@@ -261,6 +282,8 @@ class TaskManager:
             task["version"] = task.get("version", 1) + 1
         self.repo.save(task, expected_version=task["version"] - 1)
         self._tasks[task_id] = task
+        if task["status"].lower() in TERMINAL_RESOURCE_STATUSES:
+            self.resource_admission.release_terminal(task_id)
         if task["status"] == "queued" and task_id not in self._queue:
             self._queue.append(task_id)
         return deepcopy(task)
@@ -270,20 +293,21 @@ class TaskManager:
         task = self._tasks.get(task_id)
         if task is None:
             raise KeyError(task_id)
-        if task["status"] not in ["queued", "QUEUED", "WAITING_APPROVAL"]:
-            raise ValueError("Only queued tasks or tasks waiting for approval can be cancelled")
+        if task["status"] not in ["queued", "QUEUED", "WAITING_APPROVAL", "waiting_approval", "WAITING_RESOURCE", "waiting_resource"]:
+            raise ValueError("Only queued, approval-waiting or resource-waiting tasks can be cancelled")
         task = deepcopy(task)
         task.update(status="cancelled", cancellation_requested=True, completed_at=_timestamp())
         task["version"] = task.get("version", 1) + 1
         self.repo.save(task, expected_version=task["version"] - 1)
         self._tasks[task_id] = task
+        self.resource_admission.release_terminal(task_id)
         if task["status"] == "queued" and task_id not in self._queue:
             self._queue.append(task_id)
         return deepcopy(task)
 
     @synchronized
     def counts(self) -> dict[str, int]:
-        return {status: sum(task["status"] == status for task in self._tasks.values()) for status in ("queued", "running", "completed", "failed", "cancelled")}
+        return {status: sum(task["status"] == status for task in self._tasks.values()) for status in ("queued", "running", "waiting_resource", "completed", "failed", "cancelled")}
 
     def _require_running(self, task_id: str) -> dict[str, Any]:
         task = self._tasks.get(task_id)

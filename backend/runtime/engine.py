@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from typing import Any
 from threading import RLock
 
@@ -165,6 +166,7 @@ class RuntimeEngine:
             "scheduler_running": self.scheduler.running,
             "scheduler_health": self.scheduler.health(),
             "tasks": self.tasks.counts(),
+            "resource_admission": self.tasks.resource_admission.status(),
             "autonomy_level": self.execution_policy.get()["level"],
         }
 
@@ -302,6 +304,7 @@ class RuntimeEngine:
             return
         self.recover_remote_tasks()
         self.missions.advance_all()
+        await asyncio.to_thread(self.tasks.wake_resource_waiters)
         task = self.tasks.claim_next()
         if task is None:
             return
@@ -313,25 +316,71 @@ class RuntimeEngine:
             # Zero-trust policy check before executing task
             auth_res = self.authorize_task(task)
             if not auth_res["authorized"] and auth_res.get("approval_id"):
-                waiting = self.tasks.transition_task(task["id"], "WAITING_APPROVAL",
-                    {"metadata": {**task["metadata"], "approval_id": auth_res["approval_id"]}})
+                waiting = await asyncio.to_thread(
+                    self.tasks.transition_task,
+                    task["id"],
+                    "WAITING_APPROVAL",
+                    {"metadata": {**task["metadata"], "approval_id": auth_res["approval_id"]}},
+                )
                 self.events.publish("task.waiting_approval", waiting)
                 return
             if not auth_res["authorized"]:
                 raise PermissionError(f"Security policy denied task execution: {auth_res['reason']}")
 
+            admission = await asyncio.to_thread(
+                self.tasks.resource_admission.acquire, task["id"], "local"
+            )
+            if not admission["acquired"]:
+                if admission.get("reason") in {"slot_busy", "slot_record_invalid", "holder_mismatch"}:
+                    try:
+                        await asyncio.to_thread(
+                            self.tasks.transition_task,
+                            task["id"],
+                            "WAITING_RESOURCE",
+                            {"error": "Fleet heavy-job slot is occupied; no process was started."},
+                        )
+                    except (KeyError, ValueError):
+                        pass  # A concurrent stop/recovery transition remains authoritative.
+                    self.events.publish("task.waiting_resource", {
+                        "task_id": task["id"],
+                        "holder_task_id": admission.get("holder_task_id"),
+                        "reason": admission.get("reason"),
+                    })
+                elif admission.get("reason") == "task_metadata_invalid":
+                    try:
+                        failed = await asyncio.to_thread(
+                            self.tasks.transition_task,
+                            task["id"],
+                            "FAILED",
+                            {"error": "Task metadata was invalid; execution was denied before process start."},
+                        )
+                        self.events.publish("task.failed", {"task_id": task["id"], "reason": "task_metadata_invalid"})
+                    except (KeyError, ValueError):
+                        self.events.publish("task.resource_admission_blocked", {
+                            "task_id": task["id"], "reason": "task_metadata_invalid"
+                        })
+                else:
+                    self.events.publish("task.resource_admission_blocked", {
+                        "task_id": task["id"], "reason": admission.get("reason", "unknown")
+                    })
+                return
+            if admission.get("required") and admission.get("created"):
+                self.events.publish("task.resource_slot_acquired", {
+                    "task_id": task["id"], "holder_id": "local"
+                })
+
             result = await self.swarm.execute(task)
             if not result.get("results") or any(r.get("verification", {}).get("state") != "VERIFIED" for r in result["results"]):
                 raise RuntimeError("Independent execution evidence is required for completion")
-            completed = self.tasks.complete(task["id"], result)
+            completed = await asyncio.to_thread(self.tasks.complete, task["id"], result)
             self.memory.record_task(completed)
             self.events.publish("task.completed", completed)
         except Exception as exc:
-            current = self.tasks.repo.get(task['id'])
+            current = await asyncio.to_thread(self.tasks.repo.get, task['id'])
             if current and current.get('cancellation_requested') and current['status'] == 'RECOVERY_REQUIRED':
                 self.events.publish('task.recovery_required', current)
                 return  # Never requeue stopped work after its old execution returns.
-            recovered = self.tasks.retry_or_fail(task["id"], str(exc))
+            recovered = await asyncio.to_thread(self.tasks.retry_or_fail, task["id"], str(exc))
             if recovered["status"] == "failed":
                 self.memory.record_task(recovered)
                 actor_id = task.get("metadata", {}).get("actor", "system")
@@ -401,7 +450,28 @@ class RuntimeEngine:
                         {"metadata": {**task["metadata"], "approval_id": auth["approval_id"]}})
                     self.events.publish("task.waiting_approval", waiting)
                 return None
-            return self.tasks.claim_remote_atomically(task_id, node_id, capability, leases, expected_version=task['version'])
+            admission = self.tasks.resource_admission.acquire(
+                task_id, holder_id=node_id, allow_queued=True
+            )
+            if not admission["acquired"]:
+                if admission.get("required"):
+                    self.events.publish("task.waiting_resource", {
+                        "task_id": task_id, "node_id": node_id,
+                        "holder_task_id": admission.get("holder_task_id"),
+                        "reason": admission.get("reason"),
+                    })
+                return None
+            try:
+                claimed = self.tasks.claim_remote_atomically(
+                    task_id, node_id, capability, leases, expected_version=task['version']
+                )
+                if claimed is None and admission.get("created"):
+                    self.tasks.resource_admission.release_unstarted(task_id, node_id)
+                return claimed
+            except Exception:
+                if admission.get("created"):
+                    self.tasks.resource_admission.release_unstarted(task_id, node_id)
+                raise
 
     def recover_remote_tasks(self):
         from backend.cluster.task_leasing import task_lease_manager
