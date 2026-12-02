@@ -5,7 +5,9 @@ from backend.cluster.identity import KingdomIdentity, KnightIdentity
 from backend.cluster.mobile_pairing import mobile_pairing_manager, MobileDeviceState
 from backend.memory.ingestion import knowledge_ingestor
 from backend.memory.knowledge_domains import knowledge_domain_manager
-from backend.skills.learning_engine import skill_learning_engine
+from backend.skills.learning_engine import SkillLearningEngine
+from backend.skills.lifecycle import SkillLifecycleManager
+from backend.skills.models import SkillLifecycleState, SkillTrustLevel
 from backend.integrations.financial import financial_engine
 from backend.security.approval_engine import approval_engine
 
@@ -65,20 +67,37 @@ def test_universal_knowledge_ingestion_and_source_of_truth_conflict():
     assert len(res2["conflicts"]) > 0
 
 def test_skill_learning_and_promotion_pipeline():
-    # Learn skill from demonstration
-    res_learn = skill_learning_engine.learn_skill_from_examples(
+    # Learning creates a draft descriptor, not executable code or trusted authority.
+    manager = SkillLifecycleManager()
+    learner = SkillLearningEngine(manager)
+    res_learn = learner.learn_skill_from_examples(
         skill_name="Auto Repair Invoice",
         description="Extracts automotive repair line items and calculates tax",
         example_texts=["Customer John: Alternator replacement $180, Labor 3 hours at $85/hr."]
     )
     assert res_learn["success"] is True
     assert res_learn["status"] == "DRAFT"
-    skill_id = res_learn["skill"]["id"]
+    skill = res_learn["skill"]
+    skill_id = skill["id"]
+    assert skill["trust_level"] == SkillTrustLevel.UNTRUSTED.value
+    assert skill["state"] == SkillLifecycleState.SAVED.value
+    assert skill["security_status"] == "UNVERIFIED"
+    assert skill["metadata"]["execution_enabled"] is False
+    assert skill["metadata"]["example_count"] == 1
+    assert "Customer John" not in str(skill["metadata"])
 
-    # Promote skill to ACTIVE
-    res_promo = skill_learning_engine.test_and_promote_skill(skill_id, governance_approved=True)
-    assert res_promo["success"] is True
-    assert res_promo["status"] == "ACTIVE"
+    readiness = manager.skill_map.check_readiness(
+        skill=manager.skills[skill_id], available_tools=[], available_capabilities=[],
+        available_models=[], granted_permissions=[]
+    )
+    assert readiness["status"] == "NOT READY"
+    assert any("executable adapter" in blocker for blocker in readiness["blockers"])
+
+    # Approval alone cannot turn a descriptor into a tested executable skill.
+    res_promo = learner.test_and_promote_skill(skill_id, governance_approved=True)
+    assert res_promo["success"] is False
+    assert res_promo["status"] == "DRAFT"
+    assert manager.skills[skill_id].state == SkillLifecycleState.SAVED
 
 def test_financial_feature_never_fabricates_accounts_market_data_or_trades():
     research = financial_engine.research_market_and_dividends("SCHD dividends")
