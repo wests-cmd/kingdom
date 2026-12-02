@@ -2,7 +2,7 @@
 
 ## Current preparation checkpoint
 
-Published stable: [v1.2.11](https://github.com/wests-cmd/kingdom/releases/tag/v1.2.11). The v1.3.0 candidate is on [PR #200](https://github.com/wests-cmd/kingdom/pull/200). Exact-head preview build `6c1144ff38870e7b0182f95e3b7bcadbd910e652` passed backend/frontend, docs, mobile and native workflows (runs 46947805878, 46947805844, 46947805989 and 46947805697); temporary native artifacts expire January 1, 2027 UTC and mobile simulator/debug artifacts expire March 2, 2027 UTC. The native public-release job was skipped. Native CI artifacts are opt-in test downloads, not stable releases.
+Published stable: [v1.2.11](https://github.com/wests-cmd/kingdom/releases/tag/v1.2.11). The v1.3.0 candidate is on [PR #200](https://github.com/wests-cmd/kingdom/pull/200). Exact-source preview build `6c1144ff38870e7b0182f95e3b7bcadbd910e652` passed backend/frontend, mobile and native workflows (runs 46947805878, 46947805989 and 46947805697); documentation/live-inventory run 46955915247 passed on pointer-only head `0a1387c9849424b09ad051946322370529699f2c`. Temporary native artifacts expire January 1, 2027 UTC and mobile simulator/debug artifacts expire March 2, 2027 UTC. The native public-release job was skipped. The first post-pointer backend/native preflight stopped on a missing DOC-01 evidence SHA-256; the manifest digest has been added and those workflows must rerun. Native CI artifacts are opt-in test downloads, not stable releases.
 
 ## Three distinct delivery channels
 
