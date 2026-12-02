@@ -18,6 +18,7 @@ from backend.storage.resource_admission import (
     release_external_heavy_job,
     reserve_external_heavy_job,
     task_requires_heavy,
+    verified_process_stop_evidence,
 )
 
 
@@ -84,6 +85,33 @@ def test_heavy_classification_covers_process_build_harness_and_model_lab():
     assert task_requires_heavy({"required_capabilities": ["process.execute"]})
     assert not task_requires_heavy({"tool": "text.analyze@1.0.0", "capability": "compute"})
     assert not task_requires_heavy({"tool": "queue.status@1.0.0"})
+
+
+def test_heavy_classification_fails_closed_on_malformed_capabilities():
+    assert task_requires_heavy({"required_capabilities": "process.execute"})
+    assert task_requires_heavy({"required_capabilities": ["compute", None]})
+    assert task_requires_heavy({"tool": 7})
+    assert task_requires_heavy({"capability": ["process.execute"]})
+
+
+def test_process_stop_requires_complete_receipt_and_verifier_method():
+    missing_truncation = verified_local_result()
+    del missing_truncation["results"][0]["outcome"]["output"]["output_truncated"]
+    assert verified_process_stop_evidence(missing_truncation) is None
+
+    truncated = verified_local_result()
+    truncated["results"][0]["outcome"]["output"]["output_truncated"] = True
+    assert verified_process_stop_evidence(truncated) is None
+
+    missing_method = verified_local_result()
+    del missing_method["results"][0]["verification"]["method"]
+    assert verified_process_stop_evidence(missing_method) is None
+
+    # build.run uses a different verifier: its signed lease-bound artifact
+    # receipt is complete even though it has no output_truncated field.
+    build = verified_remote_result(tool="build.run@1.0.0")
+    build["output"]["output"].pop("output_truncated")
+    assert verified_process_stop_evidence(build) is not None
 
 
 def test_local_and_remote_claims_share_one_atomic_slot(tmp_path):
