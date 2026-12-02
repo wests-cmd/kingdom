@@ -931,3 +931,42 @@ async def test_model_generate_route_maps_capacity_timeout_to_503(monkeypatch):
     with pytest.raises(HTTPException) as failure:
         await api.generate(api.ModelRequest(prompt="hello", model="tiny", provider="ollama"))
     assert failure.value.status_code == 503
+
+
+@pytest.mark.asyncio
+async def test_legacy_disabled_sibling_contributes_capacity_without_disabling_other_endpoint(profiles):
+    endpoint = "http://127.0.0.1:11434"
+    save(profiles, "local", endpoint, hosting="local", computer_id="laptop2", max_parallel=2)
+    save(profiles, "disabled-sibling", "http://127.0.0.1:11435",
+         hosting="local", computer_id="laptop2", max_parallel=1, disabled=True)
+    calls = []
+
+    async def provider(model, prompt):
+        calls.append((model, prompt))
+        return {"response": "READY", "prompt_eval_count": 1, "eval_count": 1}
+
+    service = ModelService()
+    service.ollama = _legacy_fake_ollama(endpoint, generate=provider)
+    result = await service.generate("hello", model="tiny", provider="ollama")
+    assert result["text"] == "READY"
+    assert calls == [("tiny", "hello")]
+
+
+@pytest.mark.asyncio
+async def test_legacy_endpoint_does_not_bypass_its_own_disabled_profile(profiles):
+    from backend.runtime.agent_activity import AgentRejection
+
+    endpoint = "http://127.0.0.1:11434"
+    save(profiles, "local", endpoint, hosting="local", disabled=True)
+    calls = []
+
+    async def provider(model, prompt):
+        calls.append((model, prompt))
+        return {"response": "SHOULD NOT RUN"}
+
+    service = ModelService()
+    service.ollama = _legacy_fake_ollama(endpoint, generate=provider)
+    with pytest.raises(AgentRejection) as failure:
+        await service.generate("hello", model="tiny", provider="ollama")
+    assert failure.value.code == "model_capacity_configuration_conflict"
+    assert calls == []
