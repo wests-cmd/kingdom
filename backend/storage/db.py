@@ -172,6 +172,41 @@ class Database:
             )
             """)
 
+            # One durable controller-wide heavy slot shared by local and remote claims.
+            cursor.execute("""
+            CREATE TABLE IF NOT EXISTS resource_admissions (
+                resource_class TEXT PRIMARY KEY,
+                task_id TEXT,
+                node_id TEXT,
+                holder_token TEXT,
+                fencing_token INTEGER NOT NULL DEFAULT 0,
+                state TEXT NOT NULL DEFAULT 'FREE',
+                acquired_at REAL,
+                updated_at REAL NOT NULL,
+                release_evidence_sha256 TEXT,
+                release_reason TEXT
+            )
+            """)
+            cursor.execute("""
+            CREATE TABLE IF NOT EXISTS resource_admission_events (
+                event_id TEXT PRIMARY KEY,
+                resource_class TEXT NOT NULL,
+                task_id TEXT NOT NULL,
+                node_id TEXT,
+                holder_token TEXT,
+                fencing_token INTEGER NOT NULL,
+                event_type TEXT NOT NULL,
+                reason TEXT,
+                evidence_sha256 TEXT,
+                created_at REAL NOT NULL
+            )
+            """)
+            cursor.execute(
+                "INSERT OR IGNORE INTO resource_admissions "
+                "(resource_class, state, fencing_token, updated_at) VALUES ('heavy', 'FREE', 0, ?)",
+                (time.time(),),
+            )
+
             conn.commit()
 
 # Global database instance
