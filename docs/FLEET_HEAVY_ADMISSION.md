@@ -4,7 +4,9 @@
 
 Kingdom has one control-plane database on Laptop 2 and authenticated workers, including DT1. The controller database is the single authority for the **one heavy job fleet-wide** rule. Workers do not open or write the controller database; they receive the existing bounded, signed task lease.
 
-The additive `resource_admissions` table contains one `heavy` row. Local task claims, remote task claims, and the direct Model Matrix CLI all reserve that same row. `resource_admission_events` is an append-only operational record of acquisition, approval wait, recovery, conflict, release, and owner reconciliation.
+The additive `resource_admissions` table contains one `heavy` row. Local task claims, remote task claims, and the direct Model Matrix CLI are intended to reserve that same row. `resource_admission_events` is append-only through the current application write path, but it is an ordinary local SQLite table: it is not tamper-proof against a local database administrator and is not an independent security audit log.
+
+Remote lease creation now rechecks the worker's live APPROVED/CONNECTED state and every declared task capability inside the same `BEGIN IMMEDIATE` transaction that reserves the slot, writes the lease and claims the task. The lease scope must match the task's primary capability. Signed result acceptance repeats the full capability check in its own durable acceptance transaction. This closes the preliminary-check/lease-creation race at the controller database boundary; it does not prove that a remote OS process has stopped after a network partition.
 
 No time-to-live or lease expiry releases the heavy slot. A lost response, worker disconnect, controller restart, timeout, or emergency stop cannot prove that a process stopped.
 
@@ -22,7 +24,7 @@ Read-only probes, status reads, queue inspection, and ordinary control-plane wor
 
 Model Lab already submits `harness.run` through the normal task engine; it therefore shares the same claim gate. Model Matrix is different: `scripts/model_matrix.py` calls local Ollama directly and does not create a Kingdom task. Its live `run` command now requires `--admission-db` pointing to the existing local Laptop 2 controller SQLite database. It fails closed if the file or admission schema is absent, if the emergency stop is latched, or if another heavy job holds the slot.
 
-The Model Matrix command must run on the controller host with that local database file. Do not use a shared-network SQLite file, mount the database from another computer, or send owner credentials over plaintext HTTP. If the model lab runs on another computer, it must wait for a future authenticated local-IPC/controller reservation path; it must not bypass this gate.
+The Model Matrix command is intended to run on the controller host with that local database file. The current `--admission-db` argument validates that the supplied path is an existing local, non-symlink file, but it does **not** prove that the file is the live database opened by the running Laptop 2 controller. A stale or alternate local database can therefore create an independent slot. Treat direct-CLI fleet admission as conditional until the path is bound to the active controller instance or replaced with an authenticated controller reservation API. Do not use a shared-network SQLite file, mount the database from another computer, or send owner credentials over plaintext HTTP. If the model lab runs on another computer, it must wait for a future authenticated controller reservation path; it must not bypass this gate.
 
 ## Atomic claim and release rules
 
