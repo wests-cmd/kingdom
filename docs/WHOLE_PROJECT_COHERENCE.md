@@ -100,3 +100,10 @@ The issue's owner prerequisite remains unresolved: confirm one authoritative con
 ### Main-branch forward-port check — 2026-12-02
 
 Main PR #247 merged as `0b4225fcbcd1df9f6c4c77e6d6451c9799e304a3`; its only changed path is `tests/test_runtime_core.py`. The #200 branch already has the identical blob `3d63be2cc403e11c8f9e4d50f5d1c4657e2a72b8`, so the runtime event-order regression is already present and no duplicate cherry-pick is needed. PR #211 and its #206/#209 forward-ports are in the main base ancestry; stable v1.2.11 remains unchanged.
+
+
+### Explicit task-result fencing token — 2026-12-02
+
+Source review found that the signed `task_result` handler read a missing `fencing_token` as integer `1`. The first lease for a task is also assigned token `1`, so a signed result that omitted the required fencing field could pass the existing durable lease validator. The active lease ID and sender checks still applied, but the API did not enforce the documented exact-token contract.
+
+The handler now passes the supplied value unchanged to the existing `TaskLeaseManager.validate_lease_execution`; it no longer supplies a default. The durable validator remains the single authority and rejects a missing value, null, boolean, float, zero or stale token. A focused signed-RPC integration test uses real Ed25519 message signing, a temporary SQLite task/lease database and the actual route handler. It asserts rejected results leave the task leased and the lease active, while an exact-token control still follows the existing failure-receipt path. This is a source-level authority correction, not installed or physical multi-computer security verification; `SEC-04`, `COHERENCE-02` and the release classification remain non-verified until their broader independent gates pass.
