@@ -87,6 +87,12 @@ class TaskManager:
             self._queue.append(task_id)
         return current
 
+    def _refresh_queued(self) -> None:
+        queued = self.repo.list_all(status="queued", limit=None)
+        self._queue = deque(task["id"] for task in queued)
+        for task in queued:
+            self._tasks[task["id"]] = task
+
     def _save_versioned(self, task: dict[str, Any], expected_version: int) -> None:
         try:
             self.repo.save(task, expected_version=expected_version)
@@ -261,6 +267,8 @@ class TaskManager:
 
     @synchronized
     def claim_next(self) -> dict[str, Any] | None:
+        # Another controller process may have durably admitted or requeued work.
+        self._refresh_queued()
         for _ in range(len(self._queue)):
             task_id = self._queue.popleft()
             task = self._tasks.get(task_id)
