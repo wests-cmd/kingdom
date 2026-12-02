@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "as_of": "2026-12-01",
+  "as_of": "2026-12-02",
   "release_classification": "source-candidate",
   "description": "Open source-level workstreams and independent installed security gates. No row is certified solely by source tests.",
   "items": [
@@ -334,6 +334,39 @@
           "actual": "2,349 passed, 5 skipped, 1 warning; frozen backend and native installer setup/dashboard smoke passed. Artifact 15473326170 archive SHA-256 74b2fcc73383ce2150369092b3fe26138c9db5b7d2090bf437a7cc348ddf31ff; manifest installer SHA-256 Kingdom-1.3.0.AppImage 7a7be50864ff21d9c9c7991bef03e7112c3ddd18e416788cfdc45aa99b89c425; DEB 954cbdc0cf3614445a7ddfc54aa5f0515355c56a3b0875f76cb9635bb8deec91. The downloaded archive digest matched GitHub metadata and all 11 manifest-listed files matched size and SHA-256. Manifest build commit 18f73cfe9a5dab97243a69f6086b2112761e0721; expires 2026-12-31. PR artifact only; no physical user-machine install, upgrade/rollback or multi-computer acceptance.",
           "observed_at": "2026-12-01T09:58:58Z",
           "sha256": "74b2fcc73383ce2150369092b3fe26138c9db5b7d2090bf437a7cc348ddf31ff"
+        },
+        {
+          "source_sha": "29aec4cd996394b821b84a95978eb4d1d6d3eab2",
+          "evidence_url": "https://github.com/wests-cmd/kingdom/actions/runs/46923671698",
+          "verifier": "GitHub Actions hosted runner; native installer smoke and cross-platform manifest verification; archive digest from GitHub Actions metadata. This is not a human security review or physical-machine certification.",
+          "platform": "Linux x86_64 hosted native package",
+          "command": "Verified native release run 46923671698: python3 -m pytest --maxfail=1; frozen backend startup; python scripts/smoke_native_backend.py; python scripts/smoke_native_installer.py <platform>; python scripts/release_artifacts.py stage --platform <platform> --version 1.3.0 --commit a6eaf20b816ed0e97f7d4f09228f3b104a21fd78 --channel preview; cross-platform release_artifacts.py verify and sha256sum -c SHA256SUMS.",
+          "expected": "The exact PR #200 source builds the v1.3.0 preview installer, passes the platform test suite, completes packaged setup/dashboard smoke, and matches the cross-platform release manifest.",
+          "actual": "PR #200 source 29aec4cd996394b821b84a95978eb4d1d6d3eab2 was built through merge commit a6eaf20b816ed0e97f7d4f09228f3b104a21fd78 (base 5e5061ccbb2c0ef940a904fb401597754fb1953f). 2,583 passed, 5 skipped, 1 warning; frozen backend and native installer setup/dashboard smoke passed. Cross-platform manifest verification and SHA256SUMS passed. Artifact 15628579309, archive SHA-256 011928766e7d30b545d7ff2d1d7dbfa179991b1852e98bc347e6509f65f243e4; expires 2027-01-01T16:24:48Z. The public-release job was skipped. This is hosted CI only; no physical user-machine installation, stable upgrade/rollback, real model inference, or multi-computer acceptance is established.",
+          "observed_at": "2026-12-02T16:25:01Z",
+          "sha256": "011928766e7d30b545d7ff2d1d7dbfa179991b1852e98bc347e6509f65f243e4"
+        },
+        {
+          "source_sha": "29aec4cd996394b821b84a95978eb4d1d6d3eab2",
+          "evidence_url": "https://github.com/wests-cmd/kingdom/actions/runs/46923671698",
+          "verifier": "GitHub Actions hosted runner; native installer smoke and cross-platform manifest verification; archive digest from GitHub Actions metadata. This is not a human security review or physical-machine certification.",
+          "platform": "Intel macOS x86_64 hosted native package",
+          "command": "Verified native release run 46923671698: python3 -m pytest --maxfail=1; frozen backend startup; python scripts/smoke_native_backend.py; python scripts/smoke_native_installer.py <platform>; python scripts/release_artifacts.py stage --platform <platform> --version 1.3.0 --commit a6eaf20b816ed0e97f7d4f09228f3b104a21fd78 --channel preview; cross-platform release_artifacts.py verify and sha256sum -c SHA256SUMS.",
+          "expected": "The exact PR #200 source builds the v1.3.0 preview installer, passes the platform test suite, completes packaged setup/dashboard smoke, and matches the cross-platform release manifest.",
+          "actual": "PR #200 source 29aec4cd996394b821b84a95978eb4d1d6d3eab2 was built through merge commit a6eaf20b816ed0e97f7d4f09228f3b104a21fd78 (base 5e5061ccbb2c0ef940a904fb401597754fb1953f). 2,583 passed, 5 skipped, 1 warning; frozen backend and native installer setup/dashboard smoke passed. Cross-platform manifest verification and SHA256SUMS passed. Artifact 15631751573, archive SHA-256 5d39222abb5ff29bc9485665992417f2be6f9ecbaa1a8822da647ca2d890c182; expires 2027-01-01T16:36:14Z. The public-release job was skipped. Unsigned and not notarized; Intel only. This is hosted CI only; no physical user-machine installation, stable upgrade/rollback, real model inference, or multi-computer acceptance is established.",
+          "observed_at": "2026-12-02T16:36:43Z",
+          "sha256": "5d39222abb5ff29bc9485665992417f2be6f9ecbaa1a8822da647ca2d890c182"
+        },
+        {
+          "source_sha": "29aec4cd996394b821b84a95978eb4d1d6d3eab2",
+          "evidence_url": "https://github.com/wests-cmd/kingdom/actions/runs/46923671698",
+          "verifier": "GitHub Actions hosted runner; native installer smoke and cross-platform manifest verification; archive digest from GitHub Actions metadata. This is not a human security review or physical-machine certification.",
+          "platform": "Windows x86_64 hosted native package",
+          "command": "Verified native release run 46923671698: python3 -m pytest --maxfail=1; frozen backend startup; python scripts/smoke_native_backend.py; python scripts/smoke_native_installer.py <platform>; python scripts/release_artifacts.py stage --platform <platform> --version 1.3.0 --commit a6eaf20b816ed0e97f7d4f09228f3b104a21fd78 --channel preview; cross-platform release_artifacts.py verify and sha256sum -c SHA256SUMS.",
+          "expected": "The exact PR #200 source builds the v1.3.0 preview installer, passes the platform test suite, completes packaged setup/dashboard smoke, and matches the cross-platform release manifest.",
+          "actual": "PR #200 source 29aec4cd996394b821b84a95978eb4d1d6d3eab2 was built through merge commit a6eaf20b816ed0e97f7d4f09228f3b104a21fd78 (base 5e5061ccbb2c0ef940a904fb401597754fb1953f). 2,550 passed, 24 skipped, 1 warning; frozen backend and native installer setup/dashboard smoke passed. Cross-platform manifest verification and SHA256SUMS passed. Artifact 15632315161, archive SHA-256 6d53c0136523650cac0dae9b25d1dec83b98ceb35c77846e3ac292437ae5e687; expires 2027-01-01T16:31:27Z. The public-release job was skipped. Unsigned installer. This is hosted CI only; no physical user-machine installation, stable upgrade/rollback, real model inference, or multi-computer acceptance is established.",
+          "observed_at": "2026-12-02T16:31:35Z",
+          "sha256": "6d53c0136523650cac0dae9b25d1dec83b98ceb35c77846e3ac292437ae5e687"
         }
       ],
       "source_checkpoint": {
@@ -1002,6 +1035,28 @@
           "actual": "iOS Simulator app built and smoke-tested successfully. Signed iOS device IPA and signed Android release APK jobs were skipped; no physical phone, store distribution, authenticated pairing or cross-device task was tested. Artifact 15523579295, SHA-256 6087245c668d98d36ab7aeba9a2541be2df09b5a4df83c434c0e2368be8f48ab; expires 2027-03-01T18:18:17Z.",
           "observed_at": "2026-12-01T18:18:17Z",
           "sha256": "6087245c668d98d36ab7aeba9a2541be2df09b5a4df83c434c0e2368be8f48ab"
+        },
+        {
+          "source_sha": "29aec4cd996394b821b84a95978eb4d1d6d3eab2",
+          "evidence_url": "https://github.com/wests-cmd/kingdom/actions/runs/46923671525",
+          "verifier": "GitHub Actions hosted Android emulator or iOS Simulator; archive digest from GitHub Actions metadata. Not a physical-device or distribution-signing test.",
+          "platform": "Android debug APK on hosted emulator (not release distribution)",
+          "command": "Mobile companion workflow 46923671525: npm ci && npm audit --audit-level=moderate && npm test && npm run build && npx cap sync android; build debug APK and launch on hosted Android emulator.",
+          "expected": "The existing companion builds and launches in the corresponding hosted emulator/simulator without publisher secrets.",
+          "actual": "PR #200 source 29aec4cd996394b821b84a95978eb4d1d6d3eab2: Android debug APK built and launched on the hosted emulator. Artifact 15629747509, archive SHA-256 8a46f67f6ccf5915c7662bfc981cf6cc6d0007fae8f2c0c28f9a9cbd57c24a89; expires 2027-03-02T16:14:23Z. This is not a signed distribution APK or physical-phone/pairing/task acceptance.",
+          "observed_at": "2026-12-02T16:17:40Z",
+          "sha256": "8a46f67f6ccf5915c7662bfc981cf6cc6d0007fae8f2c0c28f9a9cbd57c24a89"
+        },
+        {
+          "source_sha": "29aec4cd996394b821b84a95978eb4d1d6d3eab2",
+          "evidence_url": "https://github.com/wests-cmd/kingdom/actions/runs/46923671525",
+          "verifier": "GitHub Actions hosted Android emulator or iOS Simulator; archive digest from GitHub Actions metadata. Not a physical-device or distribution-signing test.",
+          "platform": "iOS Simulator app on hosted runner (not iPhone distribution)",
+          "command": "Mobile companion workflow 46923671525: npm ci && npm audit --audit-level=moderate && npm test && npm run build && npx cap sync ios; Xcode iOS Simulator build and smoke.",
+          "expected": "The existing companion builds and launches in the corresponding hosted emulator/simulator without publisher secrets.",
+          "actual": "PR #200 source 29aec4cd996394b821b84a95978eb4d1d6d3eab2: iOS Simulator app built and smoke-tested on the hosted runner. Artifact 15631059521, archive SHA-256 90c236d16d6f63d73906f7d2ed39883924ef05b1e89acb89f5aa008fa9e9c7d0; expires 2027-03-02T16:14:23Z. Signed iOS device IPA job was skipped; no physical-phone or cross-device task acceptance.",
+          "observed_at": "2026-12-02T16:27:42Z",
+          "sha256": "90c236d16d6f63d73906f7d2ed39883924ef05b1e89acb89f5aa008fa9e9c7d0"
         }
       ]
     },
@@ -1099,6 +1154,50 @@
           "actual": "FAIL: Linux native build stopped at desktop npm audit because tar@7.5.23 was in the high-severity advisory range. The frontend npm audit reported 0 vulnerabilities. Windows and Intel macOS jobs were still in progress at observation; no complete native matrix result or installer artifact was accepted.",
           "observed_at": "2026-12-01T21:38:20Z",
           "sha256": "6b8f45d6523575386eef52f384fef70e560b0f02c9da8647c9b3ff50a7a9f66d"
+        },
+        {
+          "source_sha": "29aec4cd996394b821b84a95978eb4d1d6d3eab2",
+          "evidence_url": "https://github.com/wests-cmd/kingdom/actions/runs/46923671698",
+          "verifier": "GitHub Actions hosted runner; native installer smoke and cross-platform manifest verification; archive digest from GitHub Actions metadata. This is not a human security review or physical-machine certification.",
+          "platform": "Linux x86_64 hosted native package",
+          "command": "Verified native release run 46923671698: python3 -m pytest --maxfail=1; frozen backend startup; python scripts/smoke_native_backend.py; python scripts/smoke_native_installer.py <platform>; python scripts/release_artifacts.py stage --platform <platform> --version 1.3.0 --commit a6eaf20b816ed0e97f7d4f09228f3b104a21fd78 --channel preview; cross-platform release_artifacts.py verify and sha256sum -c SHA256SUMS.",
+          "expected": "The exact PR #200 source builds the v1.3.0 preview installer, passes the platform test suite, completes packaged setup/dashboard smoke, and matches the cross-platform release manifest.",
+          "actual": "PR #200 source 29aec4cd996394b821b84a95978eb4d1d6d3eab2 was built through merge commit a6eaf20b816ed0e97f7d4f09228f3b104a21fd78 (base 5e5061ccbb2c0ef940a904fb401597754fb1953f). 2,583 passed, 5 skipped, 1 warning; frozen backend and native installer setup/dashboard smoke passed. Cross-platform manifest verification and SHA256SUMS passed. Artifact 15628579309, archive SHA-256 011928766e7d30b545d7ff2d1d7dbfa179991b1852e98bc347e6509f65f243e4; expires 2027-01-01T16:24:48Z. The public-release job was skipped. This is hosted CI only; no physical user-machine installation, stable upgrade/rollback, real model inference, or multi-computer acceptance is established.",
+          "observed_at": "2026-12-02T16:25:01Z",
+          "sha256": "011928766e7d30b545d7ff2d1d7dbfa179991b1852e98bc347e6509f65f243e4"
+        },
+        {
+          "source_sha": "29aec4cd996394b821b84a95978eb4d1d6d3eab2",
+          "evidence_url": "https://github.com/wests-cmd/kingdom/actions/runs/46923671698",
+          "verifier": "GitHub Actions hosted runner; native installer smoke and cross-platform manifest verification; archive digest from GitHub Actions metadata. This is not a human security review or physical-machine certification.",
+          "platform": "Intel macOS x86_64 hosted native package",
+          "command": "Verified native release run 46923671698: python3 -m pytest --maxfail=1; frozen backend startup; python scripts/smoke_native_backend.py; python scripts/smoke_native_installer.py <platform>; python scripts/release_artifacts.py stage --platform <platform> --version 1.3.0 --commit a6eaf20b816ed0e97f7d4f09228f3b104a21fd78 --channel preview; cross-platform release_artifacts.py verify and sha256sum -c SHA256SUMS.",
+          "expected": "The exact PR #200 source builds the v1.3.0 preview installer, passes the platform test suite, completes packaged setup/dashboard smoke, and matches the cross-platform release manifest.",
+          "actual": "PR #200 source 29aec4cd996394b821b84a95978eb4d1d6d3eab2 was built through merge commit a6eaf20b816ed0e97f7d4f09228f3b104a21fd78 (base 5e5061ccbb2c0ef940a904fb401597754fb1953f). 2,583 passed, 5 skipped, 1 warning; frozen backend and native installer setup/dashboard smoke passed. Cross-platform manifest verification and SHA256SUMS passed. Artifact 15631751573, archive SHA-256 5d39222abb5ff29bc9485665992417f2be6f9ecbaa1a8822da647ca2d890c182; expires 2027-01-01T16:36:14Z. The public-release job was skipped. Unsigned and not notarized; Intel only. This is hosted CI only; no physical user-machine installation, stable upgrade/rollback, real model inference, or multi-computer acceptance is established.",
+          "observed_at": "2026-12-02T16:36:43Z",
+          "sha256": "5d39222abb5ff29bc9485665992417f2be6f9ecbaa1a8822da647ca2d890c182"
+        },
+        {
+          "source_sha": "29aec4cd996394b821b84a95978eb4d1d6d3eab2",
+          "evidence_url": "https://github.com/wests-cmd/kingdom/actions/runs/46923671698",
+          "verifier": "GitHub Actions hosted runner; native installer smoke and cross-platform manifest verification; archive digest from GitHub Actions metadata. This is not a human security review or physical-machine certification.",
+          "platform": "Windows x86_64 hosted native package",
+          "command": "Verified native release run 46923671698: python3 -m pytest --maxfail=1; frozen backend startup; python scripts/smoke_native_backend.py; python scripts/smoke_native_installer.py <platform>; python scripts/release_artifacts.py stage --platform <platform> --version 1.3.0 --commit a6eaf20b816ed0e97f7d4f09228f3b104a21fd78 --channel preview; cross-platform release_artifacts.py verify and sha256sum -c SHA256SUMS.",
+          "expected": "The exact PR #200 source builds the v1.3.0 preview installer, passes the platform test suite, completes packaged setup/dashboard smoke, and matches the cross-platform release manifest.",
+          "actual": "PR #200 source 29aec4cd996394b821b84a95978eb4d1d6d3eab2 was built through merge commit a6eaf20b816ed0e97f7d4f09228f3b104a21fd78 (base 5e5061ccbb2c0ef940a904fb401597754fb1953f). 2,550 passed, 24 skipped, 1 warning; frozen backend and native installer setup/dashboard smoke passed. Cross-platform manifest verification and SHA256SUMS passed. Artifact 15632315161, archive SHA-256 6d53c0136523650cac0dae9b25d1dec83b98ceb35c77846e3ac292437ae5e687; expires 2027-01-01T16:31:27Z. The public-release job was skipped. Unsigned installer. This is hosted CI only; no physical user-machine installation, stable upgrade/rollback, real model inference, or multi-computer acceptance is established.",
+          "observed_at": "2026-12-02T16:31:35Z",
+          "sha256": "6d53c0136523650cac0dae9b25d1dec83b98ceb35c77846e3ac292437ae5e687"
+        },
+        {
+          "source_sha": "29aec4cd996394b821b84a95978eb4d1d6d3eab2",
+          "evidence_url": "https://github.com/wests-cmd/kingdom/actions/runs/46923671698",
+          "verifier": "GitHub Actions cross-platform manifest job; artifact ZIP downloaded, digest checked, per-platform release_artifacts.py verify and sha256sum -c SHA256SUMS passed.",
+          "platform": "Cross-platform preview manifest ZIP",
+          "command": "Verified native release run 46923671698: download the Linux/macOS/Windows artifacts; verify archive digests; run release_artifacts.py verify --version 1.3.0 --commit a6eaf20b816ed0e97f7d4f09228f3b104a21fd78 --channel preview; run sha256sum -c SHA256SUMS.",
+          "expected": "A single preview manifest binds all three x86_64 platform inventories, per-file sizes and hashes, exact source merge commit and preview channel.",
+          "actual": "Manifest artifact 15632076597, archive SHA-256 c252b5dd837cd387ac43e437f3bd9571c617f2076113f121d5dacb04f55e35ed; expires 2027-01-01T16:37:08Z. The downloaded manifest records release_version 1.3.0, release_channel preview, commit a6eaf20b816ed0e97f7d4f09228f3b104a21fd78 and 29 file entries across Linux, Intel macOS and Windows. Native verification downloaded all three platform archives, matched their archive digests, and reported linux-manifest.json, macos-manifest.json, release-manifest.json, windows-manifest.json and SHA256SUMS all OK. The public-release job was skipped; this is not a published release or physical install.",
+          "observed_at": "2026-12-02T16:37:08Z",
+          "sha256": "c252b5dd837cd387ac43e437f3bd9571c617f2076113f121d5dacb04f55e35ed"
         }
       ],
       "source_checkpoint": {

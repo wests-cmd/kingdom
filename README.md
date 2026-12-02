@@ -19,9 +19,28 @@ Install and launch Kingdom. On its own computer the opening passcode is optional
 
 ## Try the next Kingdom — v1.3.0 development preview
 
-Any future downloads are temporary, opt-in CI artifacts—not a GitHub Release, not a durable preview channel, and not discoverable by the stable updater. Published stable remains **v1.2.11**.
+These downloads are **temporary, opt-in CI artifacts**—not a GitHub Release, not a durable preview channel, and not discoverable by the stable updater. Published stable remains **v1.2.11**.
 
-**No downloadable preview artifacts are currently available.** The previous temporary artifacts were built from an earlier source revision and are intentionally unlinked until the current PR #200 head passes the exact backend, documentation, mobile and native checks. Use the published stable release for normal use.
+**Current preview build:** [Verified native workflow run #46923671698](https://github.com/wests-cmd/kingdom/actions/runs/46923671698). The native build is bound to PR #200 source head `29aec4cd996394b821b84a95978eb4d1d6d3eab2`, merge-build base `5e5061ccbb2c0ef940a904fb401597754fb1953f`, and manifest merge-build commit `a6eaf20b816ed0e97f7d4f09228f3b104a21fd78`. The cross-platform manifest records release version 1.3.0, channel `preview`, and per-file SHA-256 values. The native workflow verified the three platform archive digests and `SHA256SUMS`; its public-release job was skipped.
+
+| Platform | CI artifact ZIP | Archive SHA-256 |
+| --- | --- | --- |
+| Windows x86_64 | [Download ZIP](https://github.com/wests-cmd/kingdom/actions/runs/46923671698/artifacts/15632315161) | `sha256:6d53c0136523650cac0dae9b25d1dec83b98ceb35c77846e3ac292437ae5e687` |
+| Intel macOS x86_64 | [Download ZIP](https://github.com/wests-cmd/kingdom/actions/runs/46923671698/artifacts/15631751573) | `sha256:5d39222abb5ff29bc9485665992417f2be6f9ecbaa1a8822da647ca2d890c182` |
+| Linux x86_64 | [Download ZIP](https://github.com/wests-cmd/kingdom/actions/runs/46923671698/artifacts/15628579309) | `sha256:011928766e7d30b545d7ff2d1d7dbfa179991b1852e98bc347e6509f65f243e4` |
+| Cross-platform manifest | [Download manifest ZIP](https://github.com/wests-cmd/kingdom/actions/runs/46923671698/artifacts/15632076597) | `sha256:c252b5dd837cd387ac43e437f3bd9571c617f2076113f121d5dacb04f55e35ed` |
+
+
+
+Artifact source PR head: `29aec4cd996394b821b84a95978eb4d1d6d3eab2`
+
+Artifact merge-build base: `5e5061ccbb2c0ef940a904fb401597754fb1953f`
+
+Manifest merge-build commit: `a6eaf20b816ed0e97f7d4f09228f3b104a21fd78`
+
+Artifact retention ends January 1, 2027 (UTC). The archive SHA-256 values identify the ZIPs; the included manifest records installer filenames, sizes and per-file SHA-256 values. Extract the selected ZIP and verify its files against the manifest before testing.
+
+**Preview safety and limits:** preview builds use a separate `Kingdom-Preview` data directory and the stable in-app updater is disabled. The preview app/install identity is not yet certified for side-by-side installation, so use only a disposable test environment; do not install over or alongside the stable copy. Windows installers are unsigned; Intel macOS is unsigned and not notarized; no Apple Silicon installer is supplied. Mobile CI produced an Android debug/emulator build and an iOS Simulator build only—not signed distribution packages. No real model-tier, physical installation, upgrade/rollback, or multi-computer acceptance is claimed. Use the published stable release for normal use.
 ## Watch: Download and use Kingdom (beginner video)
 
 [![Kingdom getting started: from GitHub to your first task](https://raw.githubusercontent.com/wests-cmd/kingdom/main/docs/media/kingdom-getting-started-preview.gif)](https://github.com/wests-cmd/kingdom/blob/main/docs/media/kingdom-getting-started.mp4)
