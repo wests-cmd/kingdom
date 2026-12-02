@@ -494,8 +494,11 @@ class JulesAdapterTests(unittest.TestCase):
             },
         }
 
-        self.engine.tasks.transition_task(task_id, "RUNNING")
-        self.engine.tasks.complete(task_id, task_result)
+        claimed = self.engine.tasks.claim_next()
+        self.assertEqual(claimed["id"], task_id)
+        self.engine.tasks.complete(
+            task_id, task_result, execution_id=claimed["execution_id"]
+        )
 
         saved_task = self.engine.tasks.get(task_id)
         report_res = report(saved_task)
