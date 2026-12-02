@@ -107,3 +107,17 @@ Main PR #247 merged as `0b4225fcbcd1df9f6c4c77e6d6451c9799e304a3`; its only chan
 Source review found that the signed `task_result` handler read a missing `fencing_token` as integer `1`. The first lease for a task is also assigned token `1`, so a signed result that omitted the required fencing field could pass the existing durable lease validator. The active lease ID and sender checks still applied, but the API did not enforce the documented exact-token contract.
 
 The handler now passes the supplied value unchanged to the existing `TaskLeaseManager.validate_lease_execution`; it no longer supplies a default. The durable validator remains the single authority and rejects a missing value, null, boolean, float, zero or stale token. A focused signed-RPC integration test uses real Ed25519 message signing, a temporary SQLite task/lease database and the actual route handler. It asserts rejected results leave the task leased and the lease active, while an exact-token control still follows the existing failure-receipt path. This is a source-level authority correction, not installed or physical multi-computer security verification; `SEC-04`, `COHERENCE-02` and the release classification remain non-verified until their broader independent gates pass.
+
+## 2026-12-02 — in-flight worker authority fencing
+
+Source review found a time-of-check/time-of-use gap in signed `task_result` acceptance: the RPC handler checked node state and capability, then validated the lease, then committed the task through a separate write. An owner revocation or capability removal between those operations did not revoke the worker's active lease or advance the task version, so a result already past the checks could still be accepted. The task manager also did not refresh its in-memory projection after a durable version conflict.
+
+The focused repair reuses the existing SQLite authority and task lifecycle:
+
+- Node revocation, rejection, quarantine, and removal of a task's required capability now fence affected active leases and atomically move in-flight tasks to `RECOVERY_REQUIRED`, incrementing their durable version.
+- The same transaction clears the worker's stale `current_task` when authority is restricted.
+- The existing node registry emits durable `task.recovery_required` receipts for affected tasks.
+- TaskManager reads refresh from the durable repository; version-conflict writes refresh the projection and fail rather than publishing stale completion.
+- The signed RPC result route maps this expected authority race to HTTP 409 and does not emit a success/failure receipt or memory record.
+
+Regression coverage exercises both successful and failed signed result paths when revocation or capability removal occurs immediately after lease validation, plus capability-scoped task holding. This is a source candidate only until the exact PR head's backend/native CI and the new tests pass. It does not prove real multi-computer races, physical worker disconnect/restart, snapshot restore, or peer-sync revocation; SEC-05 remains `IN_PROGRESS`.
