@@ -222,7 +222,7 @@ class DesktopUpdates {
     try {
     await verifyFile(this.ready.file, this.ready.update);
     const script = handoffScript(process.pid, this.ready.file, this.app.getPath('exe'), this.ready.update.sha256, this.ready.update.latest, path.join(this.directory, 'result.json'));
-    await launchHandoff(script, path.join(this.directory, 'result.json')); this.app.quit(); return { restarting: true };
+    await launchHandoff(script); this.app.quit(); return { restarting: true };
     } catch (error) { this.installing = false; throw error; }
   }
 }
