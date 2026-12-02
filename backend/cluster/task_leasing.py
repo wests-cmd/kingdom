@@ -8,6 +8,10 @@ from threading import RLock
 from typing import Optional
 from pydantic import BaseModel, Field
 from backend.storage.db import db
+from backend.storage.resource_admission import (
+    is_heavy_task, reserve_heavy_slot, release_heavy_slot,
+    hold_heavy_slot_for_recovery,
+)
 
 class TaskLease(BaseModel):
     lease_id: str = Field(default_factory=lambda: f"lease_{secrets.token_hex(12)}")
@@ -88,15 +92,34 @@ class TaskLeaseManager:
         with self._lock, self.db.get_connection() as conn:
             conn.execute("BEGIN IMMEDIATE")
             if self.stopped(conn):
+                conn.rollback()
                 return None
             if self._node_busy(conn, assigned_node_id, task_id):
+                conn.rollback()
+                return None
+            current = conn.execute(
+                "SELECT status, version, metadata_json FROM tasks WHERE id=?", (task_id,)
+            ).fetchone()
+            if (current is None or str(current["status"]).lower() != "queued"
+                    or current["version"] != expected_version):
+                conn.rollback()
+                return None
+            try:
+                metadata = json.loads(current["metadata_json"] or "{}")
+            except (TypeError, ValueError):
+                conn.rollback()
                 return None
             seq = conn.execute("SELECT coalesce(max(fencing_token),0)+1 FROM leases WHERE task_id=?", (task_id,)).fetchone()[0]
             lease = TaskLease(task_id=task_id, assigned_node_id=assigned_node_id, fencing_token=seq,
                               capability_scope=capability_scope, expires_at=time.time()+self.default_ttl)
+            heavy = is_heavy_task(metadata)
+            if heavy and reserve_heavy_slot(conn, task_id, lease.lease_id, assigned_node_id) is None:
+                conn.rollback()
+                return None
             updated = conn.execute("UPDATE tasks SET status='leased',execution_id=?,assigned_knight=?,lease_id=?,fencing_token=?,attempt=attempt+1,version=version+1,started_at=?,completed_at=NULL,result_json=NULL,error=NULL,cancellation_requested=0,updated_at=? WHERE id=? AND lower(status)='queued' AND version=?",
                                    (lease.lease_id, assigned_node_id, lease.lease_id, seq, str(time.time()), time.time(), task_id, expected_version))
             if updated.rowcount != 1:
+                conn.rollback()
                 return None
             conn.execute("UPDATE leases SET revoked=1 WHERE task_id=?", (task_id,))
             conn.execute("INSERT INTO leases(lease_id,task_id,node_id,fencing_token,capability_scope,issued_at,expires_at,revoked) VALUES(?,?,?,?,?,?,?,0)",
@@ -175,6 +198,11 @@ class TaskLeaseManager:
                     or task.get("fencing_token") != fencing_token):
                 raise PermissionError("Task state or lease changed before result acceptance")
 
+            heavy = is_heavy_task(task.get("metadata"))
+            if heavy and result is not None:
+                verification = result.get("verification") if isinstance(result, dict) else None
+                if not isinstance(verification, dict) or verification.get("state") != "VERIFIED":
+                    raise PermissionError("Heavy worker completion requires independent verified evidence")
             capability = task.get("metadata", {}).get("capability", "compute")
             if not isinstance(capability, str) or not capability:
                 raise PermissionError("Task capability is invalid")
@@ -216,6 +244,16 @@ class TaskLeaseManager:
             )
             if revoked.rowcount != 1:
                 raise PermissionError("Lease changed during result acceptance")
+            if heavy:
+                release_heavy_slot(
+                    conn, task_id, lease_id, node_id=node_id,
+                    reason="signed worker result accepted",
+                    receipt={"kind": "signed_worker_result", "task_id": task_id,
+                             "execution_id": lease_id, "node_id": node_id,
+                             "process_stopped": True, "signed_worker_result": True,
+                             "verified": result is not None, "lease_fencing_token": fencing_token,
+                             "accepted_at": now},
+                )
             accepted_row = conn.execute("SELECT * FROM tasks WHERE id=?", (task_id,)).fetchone()
             accepted = repository._row_to_dict(accepted_row)
             conn.commit()
@@ -255,6 +293,11 @@ class TaskLeaseManager:
             held = conn.execute("UPDATE tasks SET status='RECOVERY_REQUIRED',cancellation_requested=1,"
                 "error='Owner emergency stop; independent recovery review required',version=version+1,updated_at=? "
                 "WHERE lower(status) IN ('leased','running','verifying')", (record['stopped_at'],)).rowcount
+            hold_heavy_slot_for_recovery(
+                conn, reason="owner emergency stop",
+                receipt={"kind": "owner_emergency_stop", "stop_id": record["stop_id"],
+                         "operator": operator, "process_stopped": False},
+            )
             conn.commit()
         for lease in self.leases.values(): lease.revoked = True
         return {**record, 'revoked_leases': revoked, 'held_tasks': held}
