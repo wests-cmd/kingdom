@@ -68,18 +68,18 @@ class TaskLeaseManager:
             conn.execute("BEGIN IMMEDIATE")
             if self.stopped(conn):
                 raise PermissionError('Owner emergency stop is latched')
-            from backend.cluster.capabilities import CapabilityAuthorizer
-            if not CapabilityAuthorizer.is_capability_granted_in_transaction(
-                conn, assigned_node_id, capability_scope
-            ):
-                raise PermissionError("Worker no longer holds the requested capability")
+            from backend.cluster.capabilities import CapabilityAuthorizer, task_required_capabilities
             task_row = conn.execute("SELECT metadata_json FROM tasks WHERE id=?", (task_id,)).fetchone()
             if task_row is None:
                 raise ValueError("Task no longer exists")
             metadata = json.loads(task_row["metadata_json"] or "{}")
             required_capability = metadata.get("capability", "compute") if isinstance(metadata, dict) else None
-            if not isinstance(required_capability, str) or required_capability != capability_scope:
-                raise PermissionError("Lease scope does not match the task capability")
+            required_capabilities = task_required_capabilities(metadata)
+            if (required_capabilities is None or required_capability != capability_scope
+                    or not all(CapabilityAuthorizer.is_capability_granted_in_transaction(
+                        conn, assigned_node_id, required
+                    ) for required in required_capabilities)):
+                raise PermissionError("Worker no longer holds every required task capability")
             if task_requires_heavy(metadata):
                 raise ValueError("Heavy tasks must use atomic issue_and_claim admission")
             if self._node_busy(conn, assigned_node_id, task_id):
@@ -112,14 +112,9 @@ class TaskLeaseManager:
                 conn.rollback()
                 return None
             # Authorization and capability removal share this controller DB.
-            # Recheck the live grant inside the same BEGIN IMMEDIATE transaction
+            # Recheck every live grant inside the same BEGIN IMMEDIATE transaction
             # that reserves capacity, creates the lease and claims the task.
-            from backend.cluster.capabilities import CapabilityAuthorizer
-            if not CapabilityAuthorizer.is_capability_granted_in_transaction(
-                conn, assigned_node_id, capability_scope
-            ):
-                conn.rollback()
-                return None
+            from backend.cluster.capabilities import CapabilityAuthorizer, task_required_capabilities
             if self._node_busy(conn, assigned_node_id, task_id):
                 conn.rollback()
                 return None
@@ -133,7 +128,11 @@ class TaskLeaseManager:
                 return None
             metadata = json.loads(task_row["metadata_json"] or "{}")
             required_capability = metadata.get("capability", "compute") if isinstance(metadata, dict) else None
-            if not isinstance(required_capability, str) or required_capability != capability_scope:
+            required_capabilities = task_required_capabilities(metadata)
+            if (required_capabilities is None or required_capability != capability_scope
+                    or not all(CapabilityAuthorizer.is_capability_granted_in_transaction(
+                        conn, assigned_node_id, required
+                    ) for required in required_capabilities)):
                 conn.rollback()
                 return None
             seq = conn.execute("SELECT coalesce(max(fencing_token),0)+1 FROM leases WHERE task_id=?", (task_id,)).fetchone()[0]
@@ -227,8 +226,10 @@ class TaskLeaseManager:
                 raise PermissionError("Task state or lease changed before result acceptance")
 
             capability = task.get("metadata", {}).get("capability", "compute")
-            if not isinstance(capability, str) or not capability:
-                raise PermissionError("Task capability is invalid")
+            from backend.cluster.capabilities import task_required_capabilities
+            required_capabilities = task_required_capabilities(task.get("metadata", {}))
+            if (required_capabilities is None or capability not in required_capabilities):
+                raise PermissionError("Task capability requirements are invalid")
             lease_row = conn.execute(
                 "SELECT * FROM leases WHERE task_id=? ORDER BY fencing_token DESC LIMIT 1",
                 (task_id,),
@@ -244,8 +245,10 @@ class TaskLeaseManager:
                     or lease_row["fencing_token"] != fencing_token
                     or lease_row["capability_scope"] != capability):
                 raise PermissionError("Task result does not match the current lease scope")
-            if not CapabilityAuthorizer.is_capability_granted_in_transaction(conn, node_id, capability):
-                raise PermissionError("Worker no longer holds the task capability")
+            if not all(CapabilityAuthorizer.is_capability_granted_in_transaction(
+                conn, node_id, required
+            ) for required in required_capabilities):
+                raise PermissionError("Worker no longer holds every required task capability")
 
             now = time.time()
             heavy = task_requires_heavy(task.get("metadata", {}))
