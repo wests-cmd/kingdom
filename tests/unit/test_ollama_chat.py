@@ -1,7 +1,7 @@
 import json
 import pytest
 from backend.models.ollama_chat import (request_body, response_payload, NativeChatProtocolError,
-    MAX_TOOL_ARGUMENT_BYTES, MAX_TOOL_ARGUMENT_TOTAL_BYTES, MAX_TOOL_CALLS)
+    MAX_TOOL_ARGUMENT_BYTES, MAX_TOOL_ARGUMENT_TOTAL_BYTES, MAX_TOOL_ARGUMENT_DEPTH, MAX_TOOL_CALLS)
 
 
 PROFILE = {'model': 'configured', 'num_ctx': 4096, 'ollama_think': False}
@@ -203,3 +203,69 @@ def test_native_tool_names_and_ids_have_bounded_lengths(field, value):
     with pytest.raises(NativeChatProtocolError, match='invalid'):
         response_payload(PROFILE, payload, request())
 
+@pytest.mark.parametrize('value', ['', 0, False, {}])
+def test_request_history_rejects_falsey_non_list_tool_calls(value):
+    body = request()
+    body['messages'] = [{'role': 'assistant', 'content': '', 'tool_calls': value}]
+    with pytest.raises(ValueError, match='list'):
+        request_body(PROFILE, body, 64)
+
+
+def test_request_history_bounds_tool_call_count_across_messages():
+    body = request()
+    body['messages'] = [{'role': 'assistant', 'content': '', 'tool_calls': [
+        {'id': f'call-{index}', 'function': {'name': 'read_file', 'arguments': {}}}
+        for index in range(MAX_TOOL_CALLS + 1)
+    ]}]
+    with pytest.raises(ValueError, match='count limits'):
+        request_body(PROFILE, body, 64)
+
+
+def test_request_history_bounds_aggregate_argument_bytes():
+    body = request()
+    body['messages'] = [{'role': 'assistant', 'content': '', 'tool_calls': [
+        {'id': f'call-{index}', 'function': {
+            'name': 'read_file', 'arguments': {'payload': 'x' * 220_000}}}
+        for index in range(5)
+    ]}]
+    with pytest.raises(ValueError, match='aggregate byte limits'):
+        request_body(PROFILE, body, 64)
+
+
+@pytest.mark.parametrize('arguments', [
+    {'nested': float('nan')},
+    {'nested': float('inf')},
+    {'nested': {'value': 'x' * (MAX_TOOL_ARGUMENT_BYTES + 1)}},
+])
+def test_request_history_rejects_nonfinite_or_oversized_arguments(arguments):
+    body = request()
+    body['messages'] = [{'role': 'assistant', 'content': '', 'tool_calls': [
+        {'id': 'call-1', 'function': {'name': 'read_file', 'arguments': arguments}}
+    ]}]
+    with pytest.raises(ValueError):
+        request_body(PROFILE, body, 64)
+
+
+def test_request_history_rejects_deep_arguments_and_oversized_identifiers():
+    nested = {}
+    current = nested
+    for _ in range(MAX_TOOL_ARGUMENT_DEPTH + 1):
+        child = {}
+        current['next'] = child
+        current = child
+    body = request()
+    body['messages'] = [{'role': 'assistant', 'content': '', 'tool_calls': [
+        {'id': 'call-1', 'function': {'name': 'read_file', 'arguments': nested}}
+    ]}]
+    with pytest.raises(ValueError, match='structural limits'):
+        request_body(PROFILE, body, 64)
+
+    for field, value in [('name', 'n' * 257), ('id', 'i' * 257)]:
+        call = {'id': 'call-1', 'function': {'name': 'read_file', 'arguments': {}}}
+        if field == 'name':
+            call['function']['name'] = value
+        else:
+            call['id'] = value
+        body['messages'] = [{'role': 'assistant', 'content': '', 'tool_calls': [call]}]
+        with pytest.raises(ValueError):
+            request_body(PROFILE, body, 64)
