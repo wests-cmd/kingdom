@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+from contextlib import asynccontextmanager
 from dataclasses import dataclass
 
 import httpx
@@ -36,10 +37,119 @@ class ModelService:
         ollama = await self.ollama.health()
         return {"default_provider": self.default_provider, "ollama": ollama, "openai_compatible": {"configured": bool(self.openai_url and self.openai_key)}, "usage": self.usage}
 
-    def require_legacy_local_ollama_headroom(self):
-        """Reuse profile admission for legacy Ollama routes without measuring remote hosts."""
+    def _legacy_ollama_capacity_inventory(self):
+        """Project the legacy endpoint into the existing saved-profile capacity pool."""
+        from backend.models.capacity import ModelCapacity
+        from backend.models.planner_routing import hosting
+        from backend.models.profiles import ModelProfiles, normalize_model_endpoint
+        from backend.runtime.agent_activity import AgentRejection
+        from backend.storage.db import db
+
+        try:
+            endpoint = normalize_model_endpoint(self.ollama.base_url)
+            configured = ModelProfiles(db).list()
+        except (KeyError, TypeError, ValueError):
+            raise AgentRejection('model_capacity_configuration_conflict') from None
+
+        matching = []
+        for profile in configured:
+            try:
+                if normalize_model_endpoint(profile.get('endpoint')) == endpoint:
+                    matching.append(profile)
+            except (TypeError, ValueError):
+                continue
+
+        candidate = {
+            'id': 'legacy-ollama',
+            'provider': 'ollama',
+            'endpoint': endpoint,
+            'max_parallel': 1,
+            'hosting': 'auto',
+        }
+        if matching:
+            computer_ids = []
+            hosting_modes = set()
+            limits = []
+            try:
+                for profile in matching:
+                    computer_id = profile.get('computer_id') or None
+                    if computer_id is not None and not isinstance(computer_id, str):
+                        raise ValueError('invalid computer identity')
+                    computer_ids.append(computer_id)
+                    hosting_modes.add(hosting(profile))
+                    limit = profile.get('max_parallel', 1)
+                    if type(limit) is not int or not 1 <= limit <= 4:
+                        raise ValueError('invalid concurrency limit')
+                    limits.append(limit)
+            except (KeyError, TypeError, ValueError):
+                raise AgentRejection('model_capacity_configuration_conflict') from None
+
+            if len(set(computer_ids)) != 1 or len(hosting_modes) != 1:
+                raise AgentRejection('model_capacity_configuration_conflict')
+            computer_id = computer_ids[0]
+            if computer_id:
+                candidate['computer_id'] = computer_id
+            candidate['hosting'] = next(iter(hosting_modes))
+            candidate['max_parallel'] = min(limits)
+
+        try:
+            key = ModelCapacity._key(candidate)
+            relevant = [profile for profile in configured if ModelCapacity._key(profile) == key]
+        except (AttributeError, KeyError, TypeError, ValueError):
+            raise AgentRejection('model_capacity_configuration_conflict') from None
+        return candidate, configured, relevant, matching
+
+    def require_legacy_local_ollama_headroom(self, profile=None):
+        """Apply the saved owner hosting classification before legacy local inference."""
         from backend.models.capacity import require_local_headroom
-        require_local_headroom({'endpoint': self.ollama.base_url, 'provider': 'ollama'})
+        if profile is None:
+            profile, _, _, _ = self._legacy_ollama_capacity_inventory()
+        require_local_headroom(profile)
+
+    @asynccontextmanager
+    async def legacy_ollama_admission(self):
+        """Hold the existing per-server slot and fence its saved capacity inventory."""
+        from backend.models.capacity import ModelCapacity, capacity
+        from backend.models.profile_fence import require_current_profile
+        from backend.runtime.agent_activity import AgentRejection
+
+        candidate, configured, selected_profiles, selected_endpoint_profiles = self._legacy_ollama_capacity_inventory()
+        admission = capacity.acquire([candidate], server_profiles=configured)
+        try:
+            await admission.__aenter__()
+        except (AttributeError, KeyError, TypeError, ValueError):
+            raise AgentRejection('model_capacity_configuration_conflict') from None
+        try:
+            current_candidate, _, current_profiles, current_endpoint_profiles = self._legacy_ollama_capacity_inventory()
+            if (ModelCapacity._key(current_candidate) != ModelCapacity._key(candidate)
+                    or {profile.get('id') for profile in current_profiles}
+                    != {profile.get('id') for profile in selected_profiles}
+                    or {profile.get('id') for profile in current_endpoint_profiles}
+                    != {profile.get('id') for profile in selected_endpoint_profiles}):
+                raise AgentRejection('model_capacity_configuration_conflict')
+            current_by_id = {profile.get('id'): profile for profile in current_profiles}
+            endpoint_profile_ids = {profile.get('id') for profile in selected_endpoint_profiles}
+            for selected in selected_endpoint_profiles:
+                current = current_by_id.get(selected.get('id'))
+                if current is None:
+                    raise AgentRejection('model_capacity_configuration_conflict')
+                try:
+                    require_current_profile(selected, current)
+                except ValueError:
+                    raise AgentRejection('model_capacity_configuration_conflict') from None
+            for selected in selected_profiles:
+                if selected.get('id') in endpoint_profile_ids:
+                    continue
+                current = current_by_id.get(selected.get('id'))
+                if current is None or any(
+                    current.get(field) != selected.get(field)
+                    for field in ('endpoint', 'computer_id', 'max_parallel')
+                ):
+                    raise AgentRejection('model_capacity_configuration_conflict')
+            self.require_legacy_local_ollama_headroom(current_candidate)
+            yield current_candidate
+        finally:
+            await admission.__aexit__(None, None, None)
 
     async def generate(self, prompt, model=None, provider=None, profile=None, images=None):
         if not profile and not model and not provider:
@@ -54,8 +164,8 @@ class ModelService:
         provider = provider or self.default_provider
         model = model or self.router.route(prompt)
         if provider == "ollama":
-            self.require_legacy_local_ollama_headroom()
-            payload = await self.ollama.generate(model, prompt)
+            async with self.legacy_ollama_admission():
+                payload = await self.ollama.generate(model, prompt)
             result = ModelResult("ollama", model, payload.get("response", ""), {"prompt_tokens": payload.get("prompt_eval_count", 0), "completion_tokens": payload.get("eval_count", 0)})
         elif provider == "openai_compatible":
             result = await self._generate_openai_compatible(model, prompt)
@@ -264,14 +374,22 @@ class ModelService:
             self._record(payload.get('usage') or {})
             return payload
 
-    async def stream(self, prompt, model=None, provider=None):
+    async def _stream_admitted(self, prompt, model=None, provider=None):
+        """Stream only after the caller has acquired legacy_ollama_admission."""
         provider = provider or self.default_provider
         model = model or self.router.route(prompt)
         if provider != "ollama":
             raise RuntimeError("Streaming currently requires the Ollama provider")
-        self.require_legacy_local_ollama_headroom()
         async for token in self.ollama.stream(model, prompt):
             yield token
+
+    async def stream(self, prompt, model=None, provider=None):
+        provider = provider or self.default_provider
+        if provider != "ollama":
+            raise RuntimeError("Streaming currently requires the Ollama provider")
+        async with self.legacy_ollama_admission():
+            async for token in self._stream_admitted(prompt, model, provider):
+                yield token
 
     async def _generate_openai_compatible(self, model, prompt):
         if not self.openai_url or not self.openai_key:
