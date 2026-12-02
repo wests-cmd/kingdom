@@ -136,16 +136,18 @@ def test_claimed_task_not_stranded_if_running_event_fails():
         def __init__(self):
             self.retry_calls = 0
             self.repo = SimpleNamespace(get=lambda ident: {"status": "running",
+                                                        "execution_id": "execution-1",
                                                         "cancellation_requested": False})
 
         def counts(self):
             return {"queued": 1}
 
         def claim_next(self):
-            return {"id": "claimed-task", "status": "running", "attempt": 1,
-                    "max_attempts": 1, "metadata": {"actor": "system"}}
+            return {"id": "claimed-task", "status": "running", "execution_id": "execution-1",
+                    "attempt": 1, "max_attempts": 1, "metadata": {"actor": "system"}}
 
-        def retry_or_fail(self, ident, message):
+        def retry_or_fail(self, ident, message, *, execution_id=None):
+            assert execution_id == "execution-1"
             self.retry_calls += 1
             return {"id": ident, "status": "failed", "error": message, "metadata": {}}
 
