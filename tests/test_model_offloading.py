@@ -970,3 +970,26 @@ async def test_legacy_endpoint_does_not_bypass_its_own_disabled_profile(profiles
         await service.generate("hello", model="tiny", provider="ollama")
     assert failure.value.code == "model_capacity_configuration_conflict"
     assert calls == []
+
+@pytest.mark.asyncio
+async def test_legacy_remote_plain_http_is_rejected_before_provider_or_controller_probe(monkeypatch):
+    import psutil
+    from backend.runtime.agent_activity import AgentRejection
+
+    service = ModelService()
+    service.ollama.base_url = 'http://192.0.2.10:11434'
+    calls = []
+
+    async def forbidden_provider(*args, **kwargs):
+        calls.append((args, kwargs))
+        raise AssertionError('Remote plaintext HTTP must be rejected before provider use')
+
+    def forbidden_controller_probe():
+        raise AssertionError('Remote plaintext HTTP must be rejected before controller RAM is measured')
+
+    monkeypatch.setattr(service.ollama, 'generate', forbidden_provider)
+    monkeypatch.setattr(psutil, 'virtual_memory', forbidden_controller_probe)
+    with pytest.raises(AgentRejection) as failure:
+        await service.generate('hello', model='tiny', provider='ollama')
+    assert failure.value.code == 'model_capacity_configuration_conflict'
+    assert calls == []
