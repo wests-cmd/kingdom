@@ -1267,7 +1267,9 @@ def handle_cluster_rpc(request: RPCMessageRequest):
             executed_by = payload.get("executed_by") or sender_id
             if executed_by != sender_id:
                 raise HTTPException(status_code=403, detail="Result identity differs from authenticated sender")
-            fencing_token = payload.get("fencing_token", 1)
+            # Never substitute the first lease sequence for an omitted token.
+            # The durable lease manager enforces exact integer type and equality.
+            fencing_token = payload.get("fencing_token")
             output = payload.get("output")
             task = engine.tasks.get(task_id)
             if not task or task["status"].lower() != "leased" or payload.get("lease_id") != task.get("lease_id"):
