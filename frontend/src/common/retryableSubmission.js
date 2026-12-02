@@ -6,6 +6,7 @@ export const RETRY_STORAGE_KEY = 'kingdom:pending-direct-submissions:v1'
 const MAX_PENDING_SUBMISSIONS = 64
 const INTENT_HASH = /^[a-f0-9]{64}$/
 const ADMISSION_KEY = /^[A-Za-z0-9_.:-]{1,100}$/
+const SUPPORTED_SUBMISSION_PATH = /^\/(?:requests|tasks|harnesses\/[a-z][a-z0-9_-]{0,63}\/jobs)$/
 const inFlightByStorage = new WeakMap()
 
 function canonicalJson(value) {
@@ -83,9 +84,12 @@ export function createRetryableSubmission({
         typeof storage.setItem !== 'function' || typeof storage.removeItem !== 'function') {
       throw new Error('This browser cannot persist retry identity. No task was sent; inspect Tasks before retrying.')
     }
-    if (typeof path !== 'string' || !path.startsWith('/') ||
+    // Axios treats protocol-relative URLs as absolute. Keep this helper
+    // constrained to the exact same-origin admission routes used by the
+    // conversation, task, desktop-action and harness forms.
+    if (typeof path !== 'string' || !SUPPORTED_SUBMISSION_PATH.test(path) ||
         !body || typeof body !== 'object' || Array.isArray(body)) {
-      throw new TypeError('A direct task path and JSON body are required')
+      throw new TypeError('A supported admission path and JSON body are required')
     }
 
     let serialized
