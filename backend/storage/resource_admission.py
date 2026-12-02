@@ -248,7 +248,10 @@ def _open_existing_controller_db(database_path, *, readonly=False):
     path = Path(database_path).expanduser()
     if path.is_symlink():
         raise ValueError("Controller database path cannot be a symbolic link")
-    path = path.resolve(strict=True)
+    try:
+        path = path.resolve(strict=True)
+    except FileNotFoundError as exc:
+        raise ValueError("Controller database must be an existing local file") from exc
     if not path.is_file():
         raise ValueError("Controller database must be an existing local file")
     uri = path.as_uri() + ("?mode=ro" if readonly else "?mode=rw")
@@ -319,7 +322,11 @@ def read_resource_slot(database_path):
         ).fetchall()
         active = []
         for item in active_rows:
-            if task_requires_heavy(json.loads(item["metadata_json"] or "{}")):
+            try:
+                heavy = task_requires_heavy(json.loads(item["metadata_json"] or "{}"))
+            except (TypeError, ValueError, json.JSONDecodeError):
+                heavy = True  # malformed active metadata is quarantined, never treated as light
+            if heavy:
                 active.append({
                     "task_id": item["id"], "status": item["status"],
                     "node_id": item["assigned_knight"], "execution_id": item["execution_id"],
@@ -354,10 +361,14 @@ def owner_reconcile_heavy_slot(database_path, task_id: str, holder_token: str, e
             """SELECT id,status,assigned_knight,execution_id,metadata_json
                FROM tasks WHERE lower(status) IN ('running','leased','verifying','recovery_required')"""
         ).fetchall()
-        active = [
-            row for row in active_rows
-            if task_requires_heavy(json.loads(row["metadata_json"] or "{}"))
-        ]
+        active = []
+        for row in active_rows:
+            try:
+                heavy = task_requires_heavy(json.loads(row["metadata_json"] or "{}"))
+            except (TypeError, ValueError, json.JSONDecodeError):
+                heavy = True
+            if heavy:
+                active.append(row)
         expected_ids = sorted(row["id"] for row in active)
         if sorted(stopped_ids) != expected_ids:
             conn.rollback()
