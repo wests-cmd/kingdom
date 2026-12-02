@@ -69,6 +69,7 @@ def install_rpc_task(tmp_path, monkeypatch, metadata=None):
         dispatch_lock=RLock(),
         tasks=tasks,
         events=SimpleNamespace(publish=lambda *_args, **_kwargs: None),
+        memory=SimpleNamespace(record_task=lambda *_args, **_kwargs: None),
     )
     monkeypatch.setattr(api, "engine", engine)
     monkeypatch.setattr(api, "task_lease_manager", leases)
