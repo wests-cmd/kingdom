@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+from contextlib import aclosing, asynccontextmanager
 from dataclasses import dataclass
 
 import httpx
@@ -36,10 +37,90 @@ class ModelService:
         ollama = await self.ollama.health()
         return {"default_provider": self.default_provider, "ollama": ollama, "openai_compatible": {"configured": bool(self.openai_url and self.openai_key)}, "usage": self.usage}
 
-    def require_legacy_local_ollama_headroom(self):
-        """Reuse profile admission for legacy Ollama routes without measuring remote hosts."""
+    def require_legacy_local_ollama_headroom(self, profile=None):
+        """Reject gross local pressure without treating controller RAM as remote evidence."""
         from backend.models.capacity import require_local_headroom
-        require_local_headroom({'endpoint': self.ollama.base_url, 'provider': 'ollama'})
+        require_local_headroom(profile or {'endpoint': self.ollama.base_url, 'provider': 'ollama'})
+
+    def _legacy_ollama_capacity_context(self, model):
+        """Build a transient admission profile from the existing saved endpoint inventory."""
+        from backend.models.profiles import ModelProfiles, normalize_model_endpoint
+        from backend.models.capacity import capacity
+        from backend.storage.db import db
+
+        endpoint = normalize_model_endpoint(self.ollama.base_url)
+        endpoint_key = capacity._endpoint_key({'endpoint': endpoint})
+        configured = ModelProfiles(db).list()
+        matching = [
+            profile for profile in configured
+            if capacity._endpoint_key(profile) == endpoint_key
+        ]
+        computer_ids = set()
+        hosting_modes = set()
+        for profile in matching:
+            computer_id = profile.get('computer_id')
+            if computer_id:
+                if not isinstance(computer_id, str) or len(computer_id) > 64:
+                    raise ValueError('Model server computer capacity metadata is invalid; review saved profiles')
+                computer_ids.add(computer_id)
+            hosting = profile.get('hosting', 'auto')
+            if not isinstance(hosting, str) or hosting not in {'auto', 'local', 'cloud'}:
+                raise ValueError('Model server hosting metadata is invalid; review saved profiles')
+            hosting_modes.add(hosting)
+        if len(hosting_modes) > 1:
+            raise ValueError('Model server profiles disagree about hosting classification; review saved profiles')
+        hosting = next(iter(hosting_modes), 'auto')
+        relevant = []
+        for profile in configured:
+            profile_endpoint_key = capacity._endpoint_key(profile)
+            computer_id = profile.get('computer_id')
+            if computer_id is not None and (
+                    not isinstance(computer_id, str) or len(computer_id) > 64):
+                raise ValueError('Model server computer capacity metadata is invalid; review saved profiles')
+            profile_hosting = profile.get('hosting', 'auto')
+            if not isinstance(profile_hosting, str) or profile_hosting not in {'auto', 'local', 'cloud'}:
+                raise ValueError('Model server hosting metadata is invalid; review saved profiles')
+            if profile_endpoint_key == endpoint_key or (computer_id and computer_id in computer_ids):
+                relevant.append(profile)
+        signature = tuple(sorted(
+            (
+                str(profile['id']),
+                str(profile.get('updated_at', '')),
+                normalize_model_endpoint(profile.get('endpoint')),
+                profile.get('computer_id') or '',
+                profile.get('max_parallel', 1),
+                profile.get('hosting', 'auto'),
+            )
+            for profile in relevant
+        ))
+        candidate = {
+            'id': 'legacy-ollama',
+            'provider': 'ollama',
+            'endpoint': endpoint,
+            'model': model,
+            'max_parallel': 4 if matching else 1,
+            'hosting': hosting,
+        }
+        if len(computer_ids) == 1:
+            candidate['computer_id'] = next(iter(computer_ids))
+        elif computer_ids:
+            # A direct legacy endpoint can map to multiple saved labels. Reserve
+            # every matching group as well as the endpoint instead of guessing one.
+            candidate['_capacity_computer_ids'] = sorted(computer_ids)
+        return candidate, configured, signature
+
+    @asynccontextmanager
+    async def _legacy_ollama_capacity(self, model):
+        """Hold the shared process-wide lease through legacy provider completion."""
+        from backend.models.capacity import capacity
+
+        candidate, server_profiles, signature = self._legacy_ollama_capacity_context(model)
+        async with capacity.acquire([candidate], server_profiles=server_profiles):
+            current, _, current_signature = self._legacy_ollama_capacity_context(model)
+            if current != candidate or current_signature != signature:
+                raise ValueError('Model server capacity configuration changed while waiting; retry the request')
+            self.require_legacy_local_ollama_headroom(current)
+            yield
 
     async def generate(self, prompt, model=None, provider=None, profile=None, images=None):
         if not profile and not model and not provider:
@@ -54,8 +135,8 @@ class ModelService:
         provider = provider or self.default_provider
         model = model or self.router.route(prompt)
         if provider == "ollama":
-            self.require_legacy_local_ollama_headroom()
-            payload = await self.ollama.generate(model, prompt)
+            async with self._legacy_ollama_capacity(model):
+                payload = await self.ollama.generate(model, prompt)
             result = ModelResult("ollama", model, payload.get("response", ""), {"prompt_tokens": payload.get("prompt_eval_count", 0), "completion_tokens": payload.get("eval_count", 0)})
         elif provider == "openai_compatible":
             result = await self._generate_openai_compatible(model, prompt)
@@ -264,14 +345,22 @@ class ModelService:
             self._record(payload.get('usage') or {})
             return payload
 
-    async def stream(self, prompt, model=None, provider=None):
+    @asynccontextmanager
+    async def open_stream(self, prompt, model=None, provider=None):
+        """Acquire the legacy Ollama slot before an HTTP response sends headers."""
         provider = provider or self.default_provider
         model = model or self.router.route(prompt)
         if provider != "ollama":
             raise RuntimeError("Streaming currently requires the Ollama provider")
-        self.require_legacy_local_ollama_headroom()
-        async for token in self.ollama.stream(model, prompt):
-            yield token
+        async with self._legacy_ollama_capacity(model):
+            async with aclosing(self.ollama.stream(model, prompt)) as provider_stream:
+                yield provider_stream
+
+    async def stream(self, prompt, model=None, provider=None):
+        """Stream through the shared lease; cancellation closes the provider and releases slots."""
+        async with self.open_stream(prompt, model, provider) as provider_stream:
+            async for token in provider_stream:
+                yield token
 
     async def _generate_openai_compatible(self, model, prompt):
         if not self.openai_url or not self.openai_key:

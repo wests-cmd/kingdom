@@ -1,8 +1,10 @@
 """Process-wide inference slots, shared by requests and ModelService instances."""
 import asyncio
 from contextlib import asynccontextmanager
+from ipaddress import ip_address
 from pathlib import Path
 from threading import Lock
+from urllib.parse import urlsplit, urlunsplit
 from time import monotonic
 
 
@@ -112,39 +114,102 @@ class ModelCapacity:
         self._turn = 0
 
     @staticmethod
+    def _endpoint_key(profile):
+        """Canonicalize syntactic URL aliases for one configured model endpoint.
+
+        Host case, IDNA spelling, trailing DNS dots, literal IP compression and
+        default ports do not create extra capacity buckets. Paths and non-default
+        ports remain distinct. This is not DNS resolution or remote-host identity.
+        """
+        from backend.models.profiles import normalize_model_endpoint
+        endpoint = normalize_model_endpoint(profile['endpoint'])
+        parts = urlsplit(endpoint)
+        hostname = parts.hostname
+        if not isinstance(hostname, str) or not hostname:
+            raise ValueError('Invalid model endpoint hostname')
+        try:
+            address = ip_address(hostname)
+            hostname = address.compressed
+            if address.version == 6:
+                hostname = f'[{hostname}]'
+        except ValueError:
+            if ':' in hostname:
+                hostname = f'[{hostname.casefold()}]'
+            else:
+                try:
+                    hostname = hostname.rstrip('.').encode('idna').decode('ascii').casefold()
+                except UnicodeError:
+                    raise ValueError('Invalid model endpoint hostname') from None
+        scheme = parts.scheme.casefold()
+        port = parts.port
+        default_port = 443 if scheme == 'https' else 80
+        authority = hostname if port in (None, default_port) else f'{hostname}:{port}'
+        canonical = urlunsplit((scheme, authority, parts.path.rstrip('/'), '', ''))
+        return 'endpoint:' + canonical
+
+    @staticmethod
+    def _keys(profile):
+        """Reserve the canonical endpoint and every owner-defined capacity group.
+
+        Capacity labels coordinate slots only. They are never peer identity,
+        attestation, authentication or authority.
+        """
+        endpoint_key = ModelCapacity._endpoint_key(profile)
+        keys = [endpoint_key]
+        raw_ids = profile.get('_capacity_computer_ids')
+        if raw_ids is None:
+            computer_id = profile.get('computer_id')
+            raw_ids = [computer_id] if computer_id else []
+        if (not isinstance(raw_ids, (list, tuple)) or len(raw_ids) > 64
+                or any(not isinstance(value, str) or not value or len(value) > 64
+                       for value in raw_ids)):
+            raise ValueError('Invalid model computer capacity label')
+        for computer_id in sorted(set(raw_ids)):
+            keys.append('computer:' + computer_id)
+        return tuple(dict.fromkeys(keys))
+
+    @staticmethod
     def _key(profile):
-        return 'computer:' + profile['computer_id'] if profile.get('computer_id') else 'endpoint:' + profile['endpoint'].rstrip('/')
+        """Retain the previous primary grouping accessor for internal compatibility."""
+        keys = ModelCapacity._keys(profile)
+        computer_id = profile.get('computer_id')
+        return 'computer:' + computer_id if computer_id else keys[0]
 
     @asynccontextmanager
     async def acquire(self, profiles, wait_seconds=30, server_profiles=None):
+        profiles = list(profiles)
         if not profiles:
             raise ValueError('No eligible model connections in this pool')
+        server_profiles = list(server_profiles or [])
+        candidate_keys = [self._keys(profile) for profile in profiles]
+        limit_profiles = list(zip(profiles, candidate_keys))
+        limit_profiles.extend((profile, self._keys(profile)) for profile in server_profiles)
+        limits = {}
+        for profile, keys in limit_profiles:
+            limit = profile.get('max_parallel', 1)
+            if type(limit) is not int or not 1 <= limit <= 4:
+                raise ValueError('Invalid model server concurrency limit')
+            for key in keys:
+                limits[key] = min(limits.get(key, 4), limit)
+
         deadline = monotonic() + wait_seconds
         selected = None
+        selected_keys = ()
         while selected is None:
             with self._lock:
-                # Profiles sharing a server also share its most conservative limit.
-                limits = {}
-                # Include candidates even if the inventory snapshot is incomplete.
-                # A missing inventory entry must not crash routing or increase a
-                # candidate's declared concurrency allowance.
-                for profile in [*profiles, *(server_profiles or [])]:
-                    key = self._key(profile)
-                    limit = profile.get('max_parallel', 1)
-                    if type(limit) is not int or not 1 <= limit <= 4:
-                        raise ValueError('Invalid model server concurrency limit')
-                    limits[key] = min(limits.get(key, 4), limit)
                 choices = []
                 for offset in range(len(profiles)):
-                    profile = profiles[(self._turn + offset) % len(profiles)]
-                    key = self._key(profile)
-                    active = self._active.get(key, 0)
-                    if active < limits[key]:
-                        choices.append((active / limits[key], offset, profile))
+                    index = (self._turn + offset) % len(profiles)
+                    profile = profiles[index]
+                    keys = candidate_keys[index]
+                    active = [self._active.get(key, 0) for key in keys]
+                    if all(count < limits[key] for key, count in zip(keys, active)):
+                        pressure = max(count / limits[key] for key, count in zip(keys, active))
+                        choices.append((pressure, offset, profile, keys))
                 if choices:
-                    selected = min(choices, key=lambda item: item[:2])[2]
-                    key = self._key(selected)
-                    self._active[key] = self._active.get(key, 0) + 1
+                    _, _, selected, selected_keys = min(choices, key=lambda item: item[:2])
+                    for key in selected_keys:
+                        self._active[key] = self._active.get(key, 0) + 1
                     self._turn += 1
             if selected is None:
                 if monotonic() >= deadline:
@@ -154,19 +219,27 @@ class ModelCapacity:
             yield selected
         finally:
             with self._lock:
-                self._active[key] -= 1
-                if self._active[key] == 0:
-                    del self._active[key]
+                for key in selected_keys:
+                    self._active[key] -= 1
+                    if self._active[key] == 0:
+                        del self._active[key]
 
     def status(self, profiles):
+        keyed_profiles = [(profile, self._keys(profile)) for profile in profiles]
+        limits = {}
+        for profile, keys in keyed_profiles:
+            limit = profile.get('max_parallel', 1)
+            if type(limit) is not int or not 1 <= limit <= 4:
+                raise ValueError('Invalid model server concurrency limit')
+            for key in keys:
+                limits[key] = min(limits.get(key, 4), limit)
         with self._lock:
-            limits = {}
-            for profile in profiles:
-                key = self._key(profile)
-                limits[key] = min(limits.get(key, 4), profile.get('max_parallel', 1))
-            return [{'profile': p['id'], 'pool': p.get('pool_group', ''),
-                     'active': self._active.get(self._key(p), 0),
-                     'max_parallel': limits[self._key(p)]} for p in profiles]
+            return [{
+                'profile': profile['id'],
+                'pool': profile.get('pool_group', ''),
+                'active': max(self._active.get(key, 0) for key in keys),
+                'max_parallel': min(limits[key] for key in keys),
+            } for profile, keys in keyed_profiles]
 
 
 capacity = ModelCapacity()

@@ -71,3 +71,73 @@ The second-stage Security and Network review challenged the first PR #245 implem
 The docs/evidence checkpoint `b8018f7f16f37dd114d92a98de3d06e9c80c5e24` kept the backend suite green but exposed two real release blockers. Mobile run [46751000278](https://github.com/wests-cmd/kingdom/actions/runs/46751000278) failed Android debug audit against the checked-in lockfile (glob/minimatch, tar and uuid findings). Its separate `refresh-mobile-lockfile` job generated an artifact that removed the high findings but retained two moderate glob/minimatch findings; Android and iOS jobs did not download that artifact and continued using the stale checked-in lock. Native run [46751000401](https://github.com/wests-cmd/kingdom/actions/runs/46751000401) failed the Linux native build on `tar@7.5.23`; frontend audit reported zero vulnerabilities. The remediation now pins patched mobile overrides (`glob@14.0.6`, `minimatch@11.0.9`, `tar@7.5.21`), pins the desktop tar version to the last unaffected 7.x release, makes every platform build consume one audited lock artifact, preserves that lock in mobile platform evidence, and raises the npm audit threshold to moderate. These changes remain unverified until the new exact-head workflows finish. Lock artifacts are run-scoped; they are not yet committed reproducible lockfiles, so release-manifest dependency provenance remains a separate gate.
 
 The exact earlier source checkpoint `e16b4bf7756109b5e1390284e32e8179dbd70de4` passed backend, native, mobile and docs workflows, but the subsequent docs-only checkpoint `b8018f7f16f37dd114d92a98de3d06e9c80c5e24` revealed the dependency handoff failures above. Do not treat the earlier green matrix as proof that the current branch is release-ready.
+
+## Exact-head reconciliation — 2026-12-02
+
+### Model-routing privacy and consent
+
+The current PR #200 source at d9a4856d3296a0b96a46acc54a753ad7986a95a4 contains the previously separate cloud-consent hardening. This is a source finding, not a claim that PR #245 itself is merged. automatic_profile_eligible is used by automatic selection and named pools; planner stages apply the same predicate before probing. Remote hosting=auto and remote self-hosted hosting=local labels are excluded from automatic routing. Remote Cloud is eligible only after the owner explicitly saves hosting=cloud. computer_id remains capacity metadata, never device authentication. Profile revision fencing includes pool_group and auto_select, and planner routing carries the selected revision through to the provider call.
+
+Exact PR #200 hosted evidence: backend CI run [46787923761](https://github.com/wests-cmd/kingdom/actions/runs/46787923761) passed 2,490 tests, 5 skipped, 1 warning; native run [46787923561](https://github.com/wests-cmd/kingdom/actions/runs/46787923561) passed Linux and Intel macOS with 2,490 passed/5 skipped and Windows with 2,457 passed/24 skipped; mobile run [46787923613](https://github.com/wests-cmd/kingdom/actions/runs/46787923613) passed Android debug and iOS Simulator validation; docs run [46787923541](https://github.com/wests-cmd/kingdom/actions/runs/46787923541) passed. Signed iOS/Android distribution jobs and public release publication were skipped. No real model weights, remote HTTPS SSRF/DNS-rebinding proof, paired-host attestation or physical multi-computer inference was performed.
+
+### Shared inference capacity — forward-port review
+
+PR #253's initial candidate correctly identified that legacy Ollama generation and streaming bypassed the profile-backed capacity manager. The second-stage review found two additional integration requirements before accepting it: the HTTP stream route must acquire its slot before StreamingResponse commits headers, and the legacy endpoint must not silently drop configured computer-group reservations when several labels point at the same endpoint. The forward-port now reserves the normalized endpoint plus every matching computer group, rejects inconsistent hosting metadata, revalidates the inventory signature after waiting, and pre-acquires the stream context before headers. Capacity timeout, local pressure and inconsistent saved metadata return HTTP 503 before SSE starts; completion, cancellation, disconnect and an unstarted response share idempotent cleanup.
+
+The implementation remains process-local. It does not coordinate separate Kingdom processes, external Ollama clients, Centipede workers or different machines; it is not model-fit proof or remote-host attestation. Exact integrated CI for the forward-port is pending, so COHERENCE-05 remains IN_PROGRESS and no new evidence is recorded for this candidate until the exact head passes.
+
+The first forward-port CI attempt stopped in the completion-ledger validator before pytest or native packaging because the two new COHERENCE-01/04 evidence records omitted the required 64-character artifact digest. The records now point to the exact-head build-manifest artifact 15562025587 (SHA-256 6c7943b462e9420a01c7653403e2f8f819a709dd22c6e1516c7186cdfa456ff5); backend/native tests must be rerun on the corrected head. This was a ledger-schema failure, not a test failure or passing test result.
+
+### Exact-head engineering checkpoint — 2026-12-02
+
+#### Candidate source and test results
+
+- PR #200 remains draft at `d9a4856d3296a0b96a46acc54a753ad7986a95a4`, based on main `d7a62ef1c7da5f3a6a09b99e1d0aa5306f709620`. The preserved staging branch `staging/v1.3-whole-project-coherence-49ccc59` at `cc36324a243a9d147479a2be685684d7cf93034d` remains an ancestor; it was not deleted or rewritten.
+- PR #211 is already part of the main ancestry in that base. PR #247's test-only completion-event assertion fix was subsequently merged to main at `0b4225fcbcd1df9f6c4c77e6d6451c9799e304a3`. Main's stable v1.2.11 release tag/assets were not changed. The new main ancestry has not yet been forward-ported into #200 because the stacked model-capacity candidates were still under exact-head verification.
+- PR #253 head `5a3f7ae08b046ed0343e8485be311014805b47db` passed backend/docs and its earlier Linux/Windows/macOS native matrix (run 46794042797). That native result predates the newly surfaced tar advisories and is not current release evidence.
+- PR #254 is the combined #253 plus alias/fencing follow-up, currently at `f2c0826d072ed96e560426dda083e8a07b8203bd`. Backend run [46797109710](https://github.com/wests-cmd/kingdom/actions/runs/46797109710) passed 2,508 tests, 5 skipped and 1 warning; the production frontend build passed. Documentation run [46797109731](https://github.com/wests-cmd/kingdom/actions/runs/46797109731) passed. The first #254 attempt exposed a missing pytest async marker; Q-Man corrected it and added the missing marker to the distinct-port test.
+- The second-stage review found that capacity slot keys were canonicalized but legacy profile lookup and revision fencing still compared raw URL strings. The follow-up now uses the same canonical key for profile matching, computer-group inheritance and post-wait revision checks. Tests cover host case/default port, IDNA/trailing dot, IPv6 compression, distinct non-default ports, legacy computer-group sharing and alias-profile revision changes. Three timing-only waits were replaced with task-start events. These changes passed the current backend suite.
+- The capacity manager remains process-local. No claim is made for multiple controller processes, external Ollama clients, Centipede worker coordination, real model weights, physical devices or fleet-wide inference.
+
+#### Current native supply-chain blocker
+
+Native run [46797109762](https://github.com/wests-cmd/kingdom/actions/runs/46797109762) failed in `Resolve and audit desktop dependency lock` before the platform matrix; all platform jobs and publication were skipped. The audit reported seven high-severity findings in the tar 7.x range. The checked-in desktop override is tar 7.5.21, the lock resolves 7.5.23, and app-builder-lib 26.18.0 requires tar `^7.5.7`. The current official tar advisory lists 8.0.0 as patched ([GHSA-jmj2-9c5q-vw73](https://github.com/isaacs/node-tar/security/advisories/GHSA-jmj2-9c5q-vw73), [GHSA-mhqm-9wj8-w7r4](https://github.com/isaacs/node-tar/security/advisories/GHSA-mhqm-9wj8-w7r4)); the [8.0.0 release](https://github.com/isaacs/node-tar/releases/tag/v8.0.0) is a breaking major API change outside the locked builder's declared range. The CI log says `npm audit fix --force` would downgrade electron-builder to 23.0.6. No unsupported major override, downgrade or audit bypass was applied. The previous green native matrix is stale against this newly published advisory; no installer from #254 exists.
+
+#### Additional whole-product source findings
+
+- Direct task and harness HTTP retries use the existing owner/route/key-scoped DirectAdmission when an idempotency key is supplied; the task row persists the intent fingerprint. The browser helper persists the key per tab and existing tests cover ambiguous responses/remounts. The request models still permit missing keys, leaving a non-idempotent direct-submission path.
+- The inspected MCPServer remains an unmounted tool adapter, not a proven MCP service: no transport/entrypoint or tests were found, launch entrypoints do not wire it, and its submit tool accepts only a prompt before calling the engine without owner or idempotency context. Do not claim working authenticated MCP support until it is wired through existing authority and tested.
+- Preview data directories are channel-specific and non-stable in-app updates are disabled, but the packaged app ID and product name remain identical to stable. Side-by-side preview installation is therefore not established; do not expose preview installers until OS package/application identities are separated and tested.
+- The existing 30-row completion ledger remains unique and acyclic. No row was promoted to VERIFIED. COHERENCE-01/02/05/09 and REL-01 checkpoints were updated in the existing ledger; no parallel status system was created.
+
+#### Simulated Super Team second-stage review
+
+This is a separate role-perspective challenge pass, not a claim that human reviewers or independent agents were consulted.
+
+| Role | Result | Finding |
+|---|---|---|
+| Product Owner / Product Manager | PASS | Bounded capacity fix directly addresses duplicate legacy inference admission without broadening scope |
+| Tech Lead / Senior Engineer | PASS | Reuses the existing ModelCapacity and profile authority; no second scheduler/router |
+| Front-End Engineer | NOT APPLICABLE | No frontend source changed; production build passed |
+| Back-End Engineer | PASS | Exact backend suite passed; alias-aware profile and revision fencing are covered |
+| Full-Stack Engineer | PASS | Existing legacy and profile service paths share the same capacity authority |
+| UI/UX Designer | NOT APPLICABLE | No UI journey changed in this slice |
+| QA Engineer | PASS for backend / BLOCKED for native | Backend tests passed; native platform tests did not run after the dependency audit gate failed |
+| DevOps / Platform Engineer | BLOCKED | Desktop supply-chain audit prevents native packaging; no installer artifact |
+| Delivery Manager | BLOCKED | #254 is still draft; #200/main ancestry reconciliation and candidate integration remain pending |
+| Business Analyst | PASS | The ledger records partial evidence and keeps fleet/install acceptance open |
+| Data / AI Engineer | BLOCKED | No small/medium/large real-model or physical resource measurements |
+| Security Engineer | BLOCKED for release | Seven high-severity tar findings are unresolved; no force override or audit waiver accepted |
+| Network Engineer | PASS for this bounded change / NOT PROVEN for fleet | URL aliases share local capacity; no DNS pinning, remote attestation, cross-process coordination or physical network test |
+
+Q-Man found and corrected the missing async marker and the raw-URL profile-matching gap. D-Man challenged IDNA/IPv6/default-port aliases, computer-group inheritance and revision changes while waiting. The fixes passed the backend suite; the remaining supply-chain and fleet boundaries were not waived.
+
+#### Next bounded work
+
+1. Resolve the desktop builder/tar advisory only through a supported, reviewed and fully tested dependency path; keep native packaging blocked and do not force/downgrade or suppress audit.
+2. Once native verification is possible, rerun exact-head CI, integrate the combined #254 candidate safely, close #253 only if it is fully superseded, then forward-port main's #247 ancestry without overwriting concurrent work.
+3. Implement channel-specific preview package identity and verify side-by-side install, updater isolation, upgrade and rollback before exposing any preview installer.
+4. Finish the existing direct task/harness/MCP retry contract: decide missing-key compatibility, wire MCP through the existing authenticated authority, and add negative/restart/concurrency tests.
+5. Continue the existing fleet resource admission blockers: atomic task claim plus slot reservation and verified remote-process stop/recovery receipt. Do not allow a retry to transfer a heavy slot without proof the old process stopped.
+6. Advance real model-tier and physical multi-computer evidence only with explicit approved hardware and installed-system access; record unavailable evidence rather than inventing results.
+
