@@ -101,6 +101,8 @@ The issue's owner prerequisite remains unresolved: confirm one authoritative con
 
 Main PR #247 merged as `0b4225fcbcd1df9f6c4c77e6d6451c9799e304a3`; its only changed path is `tests/test_runtime_core.py`. The #200 branch already has the identical blob `3d63be2cc403e11c8f9e4d50f5d1c4657e2a72b8`, so the runtime event-order regression is already present and no duplicate cherry-pick is needed. PR #211 and its #206/#209 forward-ports are in the main base ancestry; stable v1.2.11 remains unchanged.
 
+Main PR #265 merged as `5e5061ccbb2c0ef940a904fb401597754fb1953f` to pin the audited desktop dependency at `tar@8.0.4`. The preview already contains the same override and six-entry lock resolution; its root package/lock versions correctly remain `1.3.0`, while stable main remains `1.2.11`. Their parsed lock graphs are identical after normalizing those root version fields. The missing lock-coherence regression is now forward-ported as `tests/test_desktop_dependency_lock.py`; exact integrated CI is pending. No stable tag, release asset or updater target is changed.
+
 
 ### Explicit task-result fencing token — 2026-12-02
 
