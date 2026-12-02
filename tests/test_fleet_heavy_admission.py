@@ -524,3 +524,73 @@ def test_heavy_task_cannot_bypass_verified_completion_via_transition_task(tmp_pa
     assert held["status"] == "RECOVERY_REQUIRED"
     slot, _events, _active = read_resource_slot(database.db_path)
     assert slot["state"] == "RECOVERY_REQUIRED"
+
+
+@pytest.mark.parametrize("authority_change", ["revoke", "remove_capability"])
+def test_remote_claim_rechecks_live_worker_authority_inside_admission_transaction(tmp_path, authority_change):
+    database, tasks, leases = make_environment(tmp_path / f"authority-{authority_change}.db")
+    register_worker(database, "worker-authority")
+    task = tasks.create("remote heavy task", heavy_metadata())
+
+    # Model the normal dispatch path's successful pre-claim authorization read.
+    from backend.cluster.capabilities import CapabilityAuthorizer
+    with database.get_connection() as conn:
+        assert CapabilityAuthorizer.is_capability_granted_in_transaction(
+            conn, "worker-authority", "process.execute"
+        )
+        if authority_change == "revoke":
+            conn.execute(
+                "UPDATE knights SET node_state='REVOKED',status='REVOKED',granted_capabilities_json='[]' WHERE id=?",
+                ("worker-authority",),
+            )
+        else:
+            conn.execute(
+                "UPDATE knights SET granted_capabilities_json='[]' WHERE id=?",
+                ("worker-authority",),
+            )
+        conn.commit()
+
+    # A revocation/capability change between the preliminary read and lease
+    # admission must win; no task claim, lease or heavy-slot reservation occurs.
+    lease = leases.issue_and_claim(
+        task["id"], "worker-authority", "process.execute", task["version"]
+    )
+    assert lease is None
+    assert tasks.repo.get(task["id"])["status"] == "queued"
+    with database.get_connection() as conn:
+        assert conn.execute("SELECT 1 FROM leases WHERE task_id=?", (task["id"],)).fetchone() is None
+        slot = conn.execute(
+            "SELECT state FROM resource_admissions WHERE resource_class='heavy'"
+        ).fetchone()
+    assert slot["state"] == "FREE"
+
+
+def test_remote_claim_rejects_lease_scope_different_from_task_requirement(tmp_path):
+    database, tasks, leases = make_environment(tmp_path / "scope-mismatch.db")
+    register_worker(database, "worker-scope")
+    with database.get_connection() as conn:
+        conn.execute(
+            "UPDATE knights SET granted_capabilities_json=? WHERE id=?",
+            (json.dumps(["compute", "process.execute"]), "worker-scope"),
+        )
+        conn.commit()
+    task = tasks.create("remote heavy task", heavy_metadata())
+    lease = leases.issue_and_claim(
+        task["id"], "worker-scope", "compute", task["version"]
+    )
+    assert lease is None
+    assert tasks.repo.get(task["id"])["status"] == "queued"
+
+
+def test_legacy_light_lease_rejects_revoked_or_ungranted_worker(tmp_path):
+    database, tasks, leases = make_environment(tmp_path / "legacy-light-lease.db")
+    register_worker(database, "worker-light")
+    task = tasks.create("light analysis", {"tool": "text.analyze@1.0.0", "capability": "compute"})
+    with database.get_connection() as conn:
+        conn.execute(
+            "UPDATE knights SET node_state='REVOKED',status='REVOKED',granted_capabilities_json='[]' WHERE id=?",
+            ("worker-light",),
+        )
+        conn.commit()
+    with pytest.raises(PermissionError, match="requested capability"):
+        leases.issue_lease(task["id"], "worker-light", "compute")
