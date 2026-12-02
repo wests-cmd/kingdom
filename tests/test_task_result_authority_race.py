@@ -339,3 +339,33 @@ def test_capability_change_fences_active_tasks_when_persisted_grants_are_corrupt
             "SELECT revoked FROM leases WHERE lease_id=?", (lease.lease_id,)
         ).fetchone()
     assert saved["revoked"] == 1
+
+
+def test_node_registry_keeps_in_memory_repository_adapter_for_capability_updates(monkeypatch):
+    class MemoryRepository:
+        def __init__(self):
+            self.nodes = {}
+
+        def get(self, node_id):
+            value = self.nodes.get(node_id)
+            return dict(value) if value else None
+
+        def save(self, node):
+            self.nodes[node["id"]] = dict(node)
+            return dict(node)
+
+    repository = MemoryRepository()
+    registry = NodeRegistry(repository=repository)
+    repository.save({
+        "id": "KN-memory-adapter",
+        "role": "knight",
+        "status": "CONNECTED",
+        "node_state": "CONNECTED",
+        "granted_capabilities": ["compute"],
+        "capabilities": ["compute"],
+    })
+    monkeypatch.setattr(event_bus, "publish", lambda *_args, **_kwargs: None)
+
+    updated = registry.update_granted_capabilities("KN-memory-adapter", ["storage_read"])
+    assert updated["granted_capabilities"] == ["storage_read"]
+    assert repository.get("KN-memory-adapter")["granted_capabilities"] == ["storage_read"]
