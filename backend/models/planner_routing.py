@@ -2,6 +2,7 @@
 import asyncio
 import json
 import time
+from ipaddress import ip_address
 from urllib.parse import urlsplit
 
 import httpx
@@ -11,12 +12,38 @@ class PlannerUnavailable(ValueError):
     """Configured proposal connections exhausted transient availability failures."""
 
 
+def is_loopback_host(host):
+    """Recognize canonical localhost and every loopback IP literal.
+
+    Do not resolve arbitrary DNS names here: resolution would make a saved
+    profile's classification vulnerable to DNS changes between admission and
+    the provider connection.
+    """
+    if not isinstance(host, str):
+        return False
+    host = host.rstrip('.').casefold()
+    if host == 'localhost':
+        return True
+    try:
+        address = ip_address(host)
+    except ValueError:
+        return False
+    mapped = getattr(address, 'ipv4_mapped', None)
+    return address.is_loopback or bool(mapped and mapped.is_loopback)
+
+
+def is_loopback_endpoint(endpoint):
+    try:
+        return is_loopback_host(urlsplit(endpoint).hostname)
+    except (TypeError, ValueError):
+        return False
+
+
 def hosting(profile):
     value = profile.get('hosting', 'auto')
     if value in {'local', 'cloud'}:
         return value
-    host = urlsplit(profile['endpoint']).hostname
-    return 'local' if profile['provider'] == 'ollama' and host in {'localhost', '127.0.0.1', '::1'} else 'cloud'
+    return 'local' if profile['provider'] == 'ollama' and is_loopback_endpoint(profile['endpoint']) else 'cloud'
 
 
 async def routed_stage(models, prompt, mode, stage, record, unavailable=None, preferred_profile=None):

@@ -36,6 +36,11 @@ class ModelService:
         ollama = await self.ollama.health()
         return {"default_provider": self.default_provider, "ollama": ollama, "openai_compatible": {"configured": bool(self.openai_url and self.openai_key)}, "usage": self.usage}
 
+    def require_legacy_local_ollama_headroom(self):
+        """Reuse profile admission for legacy Ollama routes without treating remote RAM as local."""
+        from backend.models.capacity import require_local_headroom
+        require_local_headroom({'endpoint': self.ollama.base_url, 'provider': 'ollama'})
+
     async def generate(self, prompt, model=None, provider=None, profile=None, images=None):
         if not profile and not model and not provider:
             from backend.models.profiles import ModelProfiles
@@ -49,6 +54,7 @@ class ModelService:
         provider = provider or self.default_provider
         model = model or self.router.route(prompt)
         if provider == "ollama":
+            self.require_legacy_local_ollama_headroom()
             payload = await self.ollama.generate(model, prompt)
             result = ModelResult("ollama", model, payload.get("response", ""), {"prompt_tokens": payload.get("prompt_eval_count", 0), "completion_tokens": payload.get("eval_count", 0)})
         elif provider == "openai_compatible":
@@ -91,6 +97,7 @@ class ModelService:
     async def _generate_connection(self, prompt, profile, images):
         from backend.runtime.attachments import compact_text
         from backend.models.profiles import model_tls_context
+        from backend.models.capacity import require_local_headroom
         import base64
         ident = profile['id']
         if images and not profile.get('vision'):
@@ -115,6 +122,7 @@ class ModelService:
             if 'max_output_tokens' in profile: body['max_tokens'] = profile['max_output_tokens']
             path = '/chat/completions'
         async with httpx.AsyncClient(timeout=profile.get('timeout_seconds', 120), follow_redirects=False, verify=model_tls_context(profile)) as client:
+            require_local_headroom(profile)
             response = await client.post(profile['endpoint'] + path, headers=headers, json=body)
             response.raise_for_status(); payload = response.json()
         if profile['provider'] == 'ollama':
@@ -148,7 +156,7 @@ class ModelService:
         """Forward a complete chat/tool conversation to one owner-approved computer."""
         from backend.models.profiles import ModelProfiles
         from backend.models.profiles import model_tls_context
-        from backend.models.capacity import capacity
+        from backend.models.capacity import capacity, require_local_headroom
         from backend.storage.db import db
         profiles = ModelProfiles(db)
         configured = profiles.list()
@@ -214,6 +222,7 @@ class ModelService:
                 path = '/chat/completions'
             headers = {'Authorization': 'Bearer ' + profile['api_key']} if profile['api_key'] else {}
             async with httpx.AsyncClient(timeout=profile.get('timeout_seconds', 120), follow_redirects=False, verify=model_tls_context(profile)) as client:
+                require_local_headroom(profile)
                 response = await client.post(profile['endpoint'] + path, json=body, headers=headers)
                 response.raise_for_status()
                 payload = response.json()
@@ -237,6 +246,7 @@ class ModelService:
         model = model or self.router.route(prompt)
         if provider != "ollama":
             raise RuntimeError("Streaming currently requires the Ollama provider")
+        self.require_legacy_local_ollama_headroom()
         async for token in self.ollama.stream(model, prompt):
             yield token
 

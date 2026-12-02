@@ -36,6 +36,9 @@ def profiles(tmp_path, monkeypatch):
     db = Database(tmp_path/'test.db')
     monkeypatch.setattr('backend.storage.db.db', db)
     monkeypatch.setattr('backend.models.capacity.capacity', ModelCapacity())
+    # Test selection/HTTP contracts independently of the test runner's RAM load.
+    # Real admission is exercised with controlled measurements in model_offloading.
+    monkeypatch.setattr('backend.models.capacity.require_local_headroom', lambda profile: None)
     return ModelProfiles(db)
 
 

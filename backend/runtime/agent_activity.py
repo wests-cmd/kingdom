@@ -4,6 +4,8 @@ import socket
 import time
 
 ERRORS = {
+    'model_resource_pressure': ('Waiting for local memory headroom. No inference request was sent; another attempt requires explicit review.', 'Free memory or review an existing remote model connection before another explicit attempt. This check does not prove the selected model fits.'),
+    'model_resource_unavailable': ('Local model memory headroom could not be measured. No inference request was sent.', 'Check host resource monitoring before another explicit attempt; no model was silently substituted.'),
     'model_output_incomplete': ('The model returned an empty or truncated response. No new operation was dispatched.', 'Review the response token budget and reasoning settings, then continue the retained job within its retry limit.'),
     'context_budget_exceeded': ('The current question exceeds this model connection context budget. The saved question was not truncated.', 'Shorten the question or select a model connection with a larger context budget.'),
     'desktop_observation_expired': ('The screen observation expired before input. No input was dispatched.', 'Take a fresh screen observation and re-plan against the current controls.'),
