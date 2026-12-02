@@ -40,7 +40,7 @@ class ModelService:
     def _legacy_ollama_capacity_inventory(self):
         """Project the legacy endpoint into the existing saved-profile capacity pool."""
         from backend.models.capacity import ModelCapacity
-        from backend.models.planner_routing import hosting
+        from backend.models.planner_routing import automatic_hosting_allowed, hosting
         from backend.models.profiles import ModelProfiles, normalize_model_endpoint
         from backend.runtime.agent_activity import AgentRejection
         from backend.storage.db import db
@@ -69,6 +69,7 @@ class ModelService:
         if matching:
             computer_ids = []
             hosting_modes = set()
+            configured_hosting_modes = set()
             limits = []
             try:
                 for profile in matching:
@@ -76,6 +77,10 @@ class ModelService:
                     if computer_id is not None and not isinstance(computer_id, str):
                         raise ValueError('invalid computer identity')
                     computer_ids.append(computer_id)
+                    configured_hosting = profile.get('hosting', 'auto')
+                    if configured_hosting not in {'auto', 'local', 'cloud'}:
+                        raise ValueError('invalid hosting consent')
+                    configured_hosting_modes.add(configured_hosting)
                     hosting_modes.add(hosting(profile))
                     limit = profile.get('max_parallel', 1)
                     if type(limit) is not int or not 1 <= limit <= 4:
@@ -84,13 +89,17 @@ class ModelService:
             except (KeyError, TypeError, ValueError):
                 raise AgentRejection('model_capacity_configuration_conflict') from None
 
-            if len(set(computer_ids)) != 1 or len(hosting_modes) != 1:
+            if (len(set(computer_ids)) != 1 or len(hosting_modes) != 1
+                    or len(configured_hosting_modes) != 1):
                 raise AgentRejection('model_capacity_configuration_conflict')
             computer_id = computer_ids[0]
             if computer_id:
                 candidate['computer_id'] = computer_id
-            candidate['hosting'] = next(iter(hosting_modes))
+            candidate['hosting'] = next(iter(configured_hosting_modes))
             candidate['max_parallel'] = min(limits)
+
+        if not automatic_hosting_allowed(candidate):
+            raise AgentRejection('model_remote_requires_cloud_consent')
 
         try:
             key = ModelCapacity._key(candidate)

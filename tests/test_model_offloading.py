@@ -421,10 +421,11 @@ async def test_legacy_loopback_ollama_generate_uses_shared_headroom_guard(monkey
 
 
 @pytest.mark.asyncio
-async def test_legacy_remote_ollama_generate_does_not_use_controller_memory(monkeypatch):
+async def test_legacy_remote_ollama_generate_does_not_use_controller_memory(profiles, monkeypatch):
     import psutil
     service = ModelService()
     service.ollama.base_url = 'https://192.0.2.10:11434'
+    save(profiles, 'remote', service.ollama.base_url, hosting='cloud')
     def must_not_measure():
         raise AssertionError('Controller RAM is not remote Ollama host evidence')
     monkeypatch.setattr(psutil, 'virtual_memory', must_not_measure)
@@ -464,6 +465,7 @@ async def test_legacy_remote_ollama_stream_route_does_not_measure_controller_mem
     from backend import api as api_module
     service = ModelService()
     service.ollama.base_url = 'https://worker.example'
+    save(profiles, 'remote', service.ollama.base_url, hosting='cloud')
     def must_not_measure():
         raise AssertionError('Controller RAM is not remote Ollama host evidence')
     monkeypatch.setattr(psutil, 'virtual_memory', must_not_measure)
@@ -851,6 +853,7 @@ async def test_legacy_remote_ollama_does_not_measure_controller_memory(profiles,
     import psutil
 
     endpoint = "https://worker.example"
+    save(profiles, "remote", endpoint, hosting="cloud")
     calls = []
 
     async def provider(model, prompt):
@@ -992,4 +995,65 @@ async def test_legacy_remote_plain_http_is_rejected_before_provider_or_controlle
     with pytest.raises(AgentRejection) as failure:
         await service.generate('hello', model='tiny', provider='ollama')
     assert failure.value.code == 'model_capacity_configuration_conflict'
+    assert calls == []
+
+@pytest.mark.parametrize("hosting", ["auto", "local"])
+@pytest.mark.asyncio
+async def test_legacy_remote_ollama_requires_explicit_cloud_consent(profiles, hosting):
+    from backend.runtime.agent_activity import AgentRejection
+
+    endpoint = "https://worker.example"
+    save(profiles, "remote", endpoint, hosting=hosting)
+    calls = []
+
+    async def provider(model, prompt):
+        calls.append((model, prompt))
+        return {"response": "SHOULD NOT RUN", "prompt_eval_count": 1, "eval_count": 1}
+
+    service = ModelService()
+    service.ollama = _legacy_fake_ollama(endpoint, generate=provider)
+    with pytest.raises(AgentRejection) as failure:
+        await service.generate("private prompt", model="tiny", provider="ollama")
+    assert failure.value.code == "model_remote_requires_cloud_consent"
+    assert calls == []
+
+
+@pytest.mark.asyncio
+async def test_legacy_remote_ollama_without_saved_cloud_profile_fails_closed(profiles):
+    from backend.runtime.agent_activity import AgentRejection
+
+    endpoint = "https://worker.example"
+    assert profiles.list() == []
+    calls = []
+
+    async def provider(model, prompt):
+        calls.append((model, prompt))
+        return {"response": "SHOULD NOT RUN", "prompt_eval_count": 1, "eval_count": 1}
+
+    service = ModelService()
+    service.ollama = _legacy_fake_ollama(endpoint, generate=provider)
+    with pytest.raises(AgentRejection) as failure:
+        await service.generate("private prompt", model="tiny", provider="ollama")
+    assert failure.value.code == "model_remote_requires_cloud_consent"
+    assert calls == []
+
+
+@pytest.mark.asyncio
+async def test_legacy_remote_profiles_with_mixed_auto_and_cloud_consent_fail_closed(profiles):
+    from backend.runtime.agent_activity import AgentRejection
+
+    endpoint = "https://worker.example"
+    save(profiles, "remote-auto", endpoint, hosting="auto", computer_id="worker")
+    save(profiles, "remote-cloud", endpoint, hosting="cloud", computer_id="worker")
+    calls = []
+
+    async def provider(model, prompt):
+        calls.append((model, prompt))
+        return {"response": "SHOULD NOT RUN", "prompt_eval_count": 1, "eval_count": 1}
+
+    service = ModelService()
+    service.ollama = _legacy_fake_ollama(endpoint, generate=provider)
+    with pytest.raises(AgentRejection) as failure:
+        await service.generate("private prompt", model="tiny", provider="ollama")
+    assert failure.value.code == "model_capacity_configuration_conflict"
     assert calls == []
