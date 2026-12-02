@@ -129,6 +129,12 @@ class ModelCapacity:
             keys.append('computer:' + computer_id)
         return tuple(dict.fromkeys(keys))
 
+    @staticmethod
+    def _key(profile):
+        """Retain the previous primary grouping accessor for internal compatibility."""
+        computer_id = profile.get('computer_id')
+        return 'computer:' + computer_id if computer_id else ModelCapacity._keys(profile)[0]
+
     @asynccontextmanager
     async def acquire(self, profiles, wait_seconds=30, server_profiles=None):
         profiles = list(profiles)
@@ -152,8 +158,10 @@ class ModelCapacity:
         while selected is None:
             with self._lock:
                 choices = []
-                for offset, profile in enumerate(profiles):
-                    keys = candidate_keys[offset]
+                for offset in range(len(profiles)):
+                    index = (self._turn + offset) % len(profiles)
+                    profile = profiles[index]
+                    keys = candidate_keys[index]
                     active = [self._active.get(key, 0) for key in keys]
                     if all(count < limits[key] for key, count in zip(keys, active)):
                         pressure = max(count / limits[key] for key, count in zip(keys, active))
