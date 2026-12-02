@@ -72,12 +72,16 @@ class RuntimeCoreTests(unittest.IsolatedAsyncioTestCase):
         task = engine.submit_task("retry this", {"max_attempts": 2})
         running = engine.tasks.claim_next()
 
-        requeued = engine.tasks.retry_or_fail(running["id"], "temporary failure")
+        requeued = engine.tasks.retry_or_fail(
+            running["id"], "temporary failure", execution_id=running["execution_id"]
+        )
         self.assertEqual(requeued["status"], "queued")
         self.assertEqual(requeued["attempt"], 1)
 
         running = engine.tasks.claim_next()
-        failed = engine.tasks.retry_or_fail(running["id"], "permanent failure")
+        failed = engine.tasks.retry_or_fail(
+            running["id"], "permanent failure", execution_id=running["execution_id"]
+        )
         self.assertEqual(failed["status"], "failed")
         self.assertEqual(failed["attempt"], 2)
 
