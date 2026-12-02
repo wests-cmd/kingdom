@@ -97,13 +97,13 @@ class ModelService:
             relevant = [profile for profile in configured if ModelCapacity._key(profile) == key]
         except (AttributeError, KeyError, TypeError, ValueError):
             raise AgentRejection('model_capacity_configuration_conflict') from None
-        return candidate, configured, relevant
+        return candidate, configured, relevant, matching
 
     def require_legacy_local_ollama_headroom(self, profile=None):
         """Apply the saved owner hosting classification before legacy local inference."""
         from backend.models.capacity import require_local_headroom
         if profile is None:
-            profile, _, _ = self._legacy_ollama_capacity_inventory()
+            profile, _, _, _ = self._legacy_ollama_capacity_inventory()
         require_local_headroom(profile)
 
     @asynccontextmanager
@@ -113,20 +113,23 @@ class ModelService:
         from backend.models.profile_fence import require_current_profile
         from backend.runtime.agent_activity import AgentRejection
 
-        candidate, configured, selected_profiles = self._legacy_ollama_capacity_inventory()
+        candidate, configured, selected_profiles, selected_endpoint_profiles = self._legacy_ollama_capacity_inventory()
         admission = capacity.acquire([candidate], server_profiles=configured)
         try:
             await admission.__aenter__()
         except (AttributeError, KeyError, TypeError, ValueError):
             raise AgentRejection('model_capacity_configuration_conflict') from None
         try:
-            current_candidate, _, current_profiles = self._legacy_ollama_capacity_inventory()
+            current_candidate, _, current_profiles, current_endpoint_profiles = self._legacy_ollama_capacity_inventory()
             if (ModelCapacity._key(current_candidate) != ModelCapacity._key(candidate)
                     or {profile.get('id') for profile in current_profiles}
-                    != {profile.get('id') for profile in selected_profiles}):
+                    != {profile.get('id') for profile in selected_profiles}
+                    or {profile.get('id') for profile in current_endpoint_profiles}
+                    != {profile.get('id') for profile in selected_endpoint_profiles}):
                 raise AgentRejection('model_capacity_configuration_conflict')
             current_by_id = {profile.get('id'): profile for profile in current_profiles}
-            for selected in selected_profiles:
+            endpoint_profile_ids = {profile.get('id') for profile in selected_endpoint_profiles}
+            for selected in selected_endpoint_profiles:
                 current = current_by_id.get(selected.get('id'))
                 if current is None:
                     raise AgentRejection('model_capacity_configuration_conflict')
@@ -134,6 +137,15 @@ class ModelService:
                     require_current_profile(selected, current)
                 except ValueError:
                     raise AgentRejection('model_capacity_configuration_conflict') from None
+            for selected in selected_profiles:
+                if selected.get('id') in endpoint_profile_ids:
+                    continue
+                current = current_by_id.get(selected.get('id'))
+                if current is None or any(
+                    current.get(field) != selected.get(field)
+                    for field in ('endpoint', 'computer_id', 'max_parallel')
+                ):
+                    raise AgentRejection('model_capacity_configuration_conflict')
             self.require_legacy_local_ollama_headroom(current_candidate)
             yield current_candidate
         finally:
