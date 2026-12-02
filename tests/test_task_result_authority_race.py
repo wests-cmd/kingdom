@@ -201,3 +201,55 @@ def test_capability_change_only_holds_tasks_that_require_the_removed_capability(
     )
     with pytest.raises(PermissionError):
         leases.validate_lease_execution(task["id"], worker.node_id, lease.fencing_token)
+
+
+def test_capability_removal_holds_task_for_additional_required_capability(tmp_path, monkeypatch):
+    database = Database(tmp_path / "additional-capability-hold.db")
+    repository = KnightRepository(database)
+    registry = NodeRegistry(repository=repository)
+    worker = KnightIdentity("KN-additional-capability-hold", "Additional capability fixture")
+    commander = KingdomIdentity(kingdom_id="KG-additional-capability-hold")
+    assert repository.save({
+        "id": worker.node_id,
+        "role": "knight",
+        "status": "CONNECTED",
+        "node_state": "CONNECTED",
+        "capabilities": ["compute", "process.execute"],
+        "granted_capabilities": ["compute", "process.execute"],
+        "health": "healthy",
+        "last_heartbeat": time.time(),
+        "public_identity": worker.get_public_identity(),
+        "fingerprint": worker.fingerprint,
+        "kingdom_id": commander.node_id,
+        "connection_metadata": {},
+        "hardware_profile": {},
+    })
+    monkeypatch.setattr(capabilities_module, "node_registry", registry)
+    monkeypatch.setattr(event_bus, "publish", lambda *_args, **_kwargs: None)
+
+    tasks = TaskManager(TaskRepository(database))
+    leases = TaskLeaseManager(database=database)
+    task = tasks.create("Model Lab harness", {
+        "tool": "harness.run@1.0.0",
+        "capability": "compute",
+        "required_capabilities": ["process.execute"],
+    })
+    lease = leases.issue_and_claim(
+        task["id"], worker.node_id, "compute", expected_version=task["version"]
+    )
+    assert lease is not None
+
+    # The primary lease scope remains granted; the additional process.execute
+    # requirement is the capability being removed.
+    capabilities_module.CapabilityAuthorizer.update_capabilities(worker.node_id, ["compute"])
+
+    current = tasks.get(task["id"])
+    assert current["status"] == "RECOVERY_REQUIRED"
+    assert current["cancellation_requested"] is True
+    with database.get_connection() as conn:
+        saved_lease = conn.execute(
+            "SELECT revoked FROM leases WHERE lease_id=?", (lease.lease_id,)
+        ).fetchone()
+    assert saved_lease["revoked"] == 1
+    restarted = TaskManager(TaskRepository(database))
+    assert restarted.get(task["id"])["status"] == "RECOVERY_REQUIRED"
