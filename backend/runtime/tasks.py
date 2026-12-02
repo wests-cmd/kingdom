@@ -417,11 +417,11 @@ class TaskManager:
             raise KeyError(task_id)
         self._tasks[task_id] = task
         if str(task.get("status", "")).lower() not in ["running", "leased"]:
-            raise ValueError("Only running or leased tasks can change to a terminal state")
+            raise ValueError("Task state changed; stale write rejected (only running or leased tasks can change to a terminal state)")
         current_execution = task.get("execution_id")
-        if current_execution is not None and (
-            not isinstance(execution_id, str) or execution_id != current_execution
-        ):
+        if not isinstance(current_execution, str) or not current_execution:
+            raise ValueError("Task execution identity is missing; stale result rejected")
+        if not isinstance(execution_id, str) or execution_id != current_execution:
             raise ValueError("Task execution identity changed or is missing; stale result rejected")
         if current_execution is None and execution_id is not None:
             raise ValueError("Task has no active execution identity")
