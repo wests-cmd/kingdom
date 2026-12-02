@@ -337,13 +337,13 @@
         }
       ],
       "source_checkpoint": {
-        "source_sha": "9d33bb228d559c13170dc899c38185e8b9250c29",
-        "platform": "Windows x86_64, Intel macOS x86_64, and Linux x86_64 GitHub-hosted native release runners",
-        "command": "Backend CI 46604986208; documentation 46604986245; mobile companion 46604986293; native release 46604986217; full pytest; native backend and installer smoke; downloaded all three native ZIP artifacts and verified archive and platform-manifest file SHA-256/size entries.",
-        "expected": "Exact PR source head builds all three x86_64 installers against the current main base, passes platform smoke, and retains verifiable per-platform manifests without publishing.",
-        "actual": "All four exact-head workflows completed successfully. PR source head 9d33bb228d559c13170dc899c38185e8b9250c29 was built against main base 1a6a5203614f972f179e2cec8e37bed1a5558b7c; merge-build d26c123b59509f47ee452080cd301bf5f4f1299a has exactly those two parents. Windows pytest 2,270 passed/24 skipped/1 warning; Linux and Intel macOS 2,303 passed/5 skipped/1 warning. All three installer setup/dashboard smoke jobs passed. The three ZIP archive digests match GitHub metadata and every manifest-listed file size/SHA-256 matched on read-back. The PR publish job was skipped. Windows/macOS unsigned; Intel macOS not notarized. Temporary artifacts expire 2026-12-31.",
-        "remaining": "No physical Laptop 1/Laptop 2/DT1 installation, upgrade/rollback from v1.2.11, physical multi-computer acceptance, real model qualification or installed-security certification. The eight protected installed-security gates remain open. No durable opt-in preview channel exists.",
-        "rollback": "No release, tag, stable asset, updater target, application data or authority changed. Temporary artifacts expire automatically; v1.2.11 remains the stable rollback baseline."
+        "source_sha": "f6357ba738d17720843004f060a552297b442082",
+        "platform": "GitHub-hosted desktop dependency audit; exact post-change native matrix pending",
+        "command": "npm install --package-lock-only --ignore-scripts --no-audit --no-fund; npm audit fix --package-lock-only --ignore-scripts --no-fund; npm audit --audit-level=moderate; native release Linux/Windows/Intel macOS jobs",
+        "expected": "The generated lock resolves every transitive tar entry to 8.0.4, passes the moderate npm audit, and is consumed by clean npm ci and native packaging on all supported CI platforms.",
+        "actual": "The earlier #200 head d9a4856d3296a0b96a46acc54a753ad7986a95a4 passed run 467879, but its run-scoped lock contained tar 7.5.21. A later #251 exact-head run 46806994151 failed the desktop lock audit with seven high-severity tar findings against versions through 8.0.1. The integrated #200 source now pins tar 8.0.4. No post-change audit or native result is claimed yet; the previous green matrix is stale for the new advisory.",
+        "remaining": "Run exact-head backend/frontend/mobile/docs/native checks; verify every generated tar entry is 8.0.4 and npm audit is clean; refresh and commit desktop/package-lock.json for reproducible local npm ci; then perform physical install, upgrade/rollback and multi-computer acceptance.",
+        "rollback": "No release, tag, stable asset, updater target, user data or authority changed. Published stable v1.2.11 remains the rollback baseline."
       }
     },
     {
@@ -891,7 +891,16 @@
         "RUNTIME-01",
         "MESH-01"
       ],
-      "evidence": []
+      "evidence": [],
+      "source_checkpoint": {
+        "source_sha": "3d84a315f3b6c2daef067f70af13f82438d15135",
+        "platform": "GitHub-hosted backend and native release CI; full current-base verification pending",
+        "command": "python -m pytest; native release full pytest; focused legacy ModelService generate/stream contention, cancellation, profile revision and remote HTTPS tests",
+        "expected": "Legacy Ollama generate/stream share existing ModelCapacity, preserve host/profile fences, hold slots for the complete operation, release on completion/cancellation and never sample controller RAM for remote HTTPS hosts.",
+        "actual": "Draft PR #251 adds the existing process-wide capacity admission and stream lifecycle. Its first exact-head run 46783009324 failed one legacy remote fixture because the test used forbidden plaintext HTTP; the fixture was corrected to HTTPS in 3d84a315f3b6c2daef067f70af13f82438d15135. Follow-up run 46806994151 stopped at the independent desktop npm audit failure before native tests; backend CI run 46806994198 was still in progress at this checkpoint. The capacity implementation is not accepted or merged.",
+        "remaining": "Re-run the full PR #251 merge-ref after the tar 8.0.4 base fix; execute direct generation/stream contention across ModelService instances, capacity release on cancellation and unstarted HTTP streams, stale profile/host identity changes, and remote HTTPS no-controller-measurement tests. Physical multi-host lease/recovery remains separate.",
+        "rollback": "PR #251 remains draft; no merge into #200 or stable branch, no model download, no cloud call, no device access and no publication."
+      }
     },
     {
       "id": "COHERENCE-06",
