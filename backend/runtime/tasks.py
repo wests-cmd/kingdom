@@ -504,10 +504,11 @@ class TaskManager:
             task.update(status="queued", error=error, started_at=None,
                         completed_at=None, result=None, execution_id=None)
             task["version"] = expected_version + 1
+            self._save_versioned(task, expected_version)
         else:
             task.update(status="failed", error=error, completed_at=_timestamp())
             task["version"] = expected_version + 1
-        self._save_versioned(task, expected_version)
+            self._save_versioned(task, expected_version)
         self._tasks[task_id] = task
         try:
             self._queue.remove(task_id)
