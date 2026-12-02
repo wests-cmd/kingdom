@@ -218,4 +218,4 @@ class DesktopUpdates {
     } catch (error) { this.installing = false; throw error; }
   }
 }
-module.exports = { DesktopUpdates, candidate, newer, verifyFile, handoffScript, launchHandoff, releaseChannelFromResources, configureUserDataPath, request, getUpdateTrust };
+module.exports = { DesktopUpdates, candidate, newer, verifyFile, handoffScript, launchHandoff, releaseChannelFromResources, configureUserDataPath, request };

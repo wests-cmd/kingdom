@@ -8,7 +8,7 @@ const tls = require('tls');
 const https = require('https');
 const { EventEmitter } = require('events');
 const { Readable } = require('stream');
-const {candidate, newer, verifyFile, handoffScript, DesktopUpdates, releaseChannelFromResources, configureUserDataPath, request, getUpdateTrust} = require('./updates');
+const {candidate, newer, verifyFile, handoffScript, DesktopUpdates, releaseChannelFromResources, configureUserDataPath, request} = require('./updates');
 const release = () => ({tag_name:'v1.2.1', assets:[{name:'Kingdom-Setup-1.2.1.exe',size:3,digest:'sha256:'+'a'.repeat(64),browser_download_url:'https://github.com/wests-cmd/kingdom/releases/download/v1.2.1/Kingdom-Setup-1.2.1.exe'}]});
 test('only newer stable releases with fixed URLs, bounded sizes and digests are accepted',()=>{
  assert.equal(candidate(release(),'1.2.0').available,true);
@@ -39,18 +39,19 @@ test('stable update requests use bundled TLS roots and explicit verification', a
  try {
   process.env.NODE_TLS_REJECT_UNAUTHORIZED = '0';
   process.env.NODE_EXTRA_CA_CERTS = path.join(os.tmpdir(), 'untrusted-extra-ca.pem');
-  const trust = getUpdateTrust();
-  const response = await request('https://api.github.com/repos/wests-cmd/kingdom/releases/latest');
+    const response = await request('https://api.github.com/repos/wests-cmd/kingdom/releases/latest');
   const chunks = [];
   for await (const chunk of response) chunks.push(chunk);
   assert.equal(Buffer.concat(chunks).toString(), 'test response');
-  assert.equal(captured.options.agent, trust.agent);
+  assert.ok(captured.options.agent instanceof https.Agent);
+  assert.notEqual(captured.options.agent, https.globalAgent);
   assert.equal(captured.options.rejectUnauthorized, true);
   assert.equal(captured.options.minVersion, 'TLSv1.2');
   assert.deepEqual(captured.options.ca, tls.rootCertificates);
-  assert.equal(trust.agent.options.rejectUnauthorized, true);
-  assert.equal(trust.agent.options.minVersion, 'TLSv1.2');
-  assert.deepEqual(trust.ca, tls.rootCertificates);
+  assert.equal(Object.isFrozen(captured.options.ca), true);
+  assert.equal(captured.options.agent.options.rejectUnauthorized, true);
+  assert.equal(captured.options.agent.options.minVersion, 'TLSv1.2');
+  assert.deepEqual(captured.options.agent.options.ca, tls.rootCertificates);
  } finally {
   https.get = originalGet;
   if (previous.reject === undefined) delete process.env.NODE_TLS_REJECT_UNAUTHORIZED;
