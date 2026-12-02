@@ -367,6 +367,17 @@
           "actual": "PR #200 source 29aec4cd996394b821b84a95978eb4d1d6d3eab2 was built through merge commit a6eaf20b816ed0e97f7d4f09228f3b104a21fd78 (base 5e5061ccbb2c0ef940a904fb401597754fb1953f). 2,550 passed, 24 skipped, 1 warning; frozen backend and native installer setup/dashboard smoke passed. Cross-platform manifest verification and SHA256SUMS passed. Artifact 15632315161, archive SHA-256 6d53c0136523650cac0dae9b25d1dec83b98ceb35c77846e3ac292437ae5e687; expires 2027-01-01T16:31:27Z. The public-release job was skipped. Unsigned installer. This is hosted CI only; no physical user-machine installation, stable upgrade/rollback, real model inference, or multi-computer acceptance is established.",
           "observed_at": "2026-12-02T16:31:35Z",
           "sha256": "6d53c0136523650cac0dae9b25d1dec83b98ceb35c77846e3ac292437ae5e687"
+        },
+        {
+          "source_sha": "6c1144ff38870e7b0182f95e3b7bcadbd910e652",
+          "evidence_url": "https://github.com/wests-cmd/kingdom/actions/runs/46947805697",
+          "verifier": "GitHub Actions hosted runners; archive digests from GitHub Actions metadata; the cross-platform job downloaded all platform ZIPs and verified release_artifacts.py plus SHA256SUMS. This is not a human security review or physical-machine certification.",
+          "platform": "Windows x86_64, Intel macOS x86_64 and Linux x86_64 hosted native preview installers",
+          "command": "Verified native release run 46947805697: python -m pytest; frozen-backend build and smoke; native installer setup/dashboard smoke; release_artifacts.py stage; cross-platform artifact download, archive digest verification, release_artifacts.py verify and sha256sum -c SHA256SUMS.",
+          "expected": "Exact PR #200 source is packaged as a v1.3.0 preview for all supported x86_64 desktop platforms, with a manifest binding the source merge commit, per-file hashes and preview channel.",
+          "actual": "Backend/frontend CI run 46947805878 passed 2,583 tests, 5 skipped, 1 warning. Native Linux and Intel macOS each passed 2,583 tests, 5 skipped; Windows passed 2,550 tests, 24 skipped. Frozen backend and installer setup/dashboard smoke passed on all three platforms. Cross-platform verification downloaded all three platform archives, matched GitHub archive digests, verified the release manifest and passed SHA256SUMS. Source PR head 6c1144ff38870e7b0182f95e3b7bcadbd910e652; merge base 5e5061ccbb2c0ef940a904fb401597754fb1953f; manifest merge-build commit 488cfea8f01984feb222bec797bb284a8292cdeb. Windows artifact 15642558765 SHA-256 8da3804f5bfc84aa97faffbebb69f0948cc2e414135d5e3f7d7e8621a9c95aef; Intel macOS artifact 15644716231 SHA-256 b917b6c15bf5ff48803dc47d40a07397396721c2235f27a1d4ae3402f2d38832; Linux artifact 15641014998 SHA-256 b16081bdf482d263914567a9d894ad89d18ee92b3caec26eb4ee8b9e921fe564; manifest artifact 15644051597 SHA-256 a9aca9d662ed8edd24212380fe38abedb1a056ae1148d1614d0db6b8490cb85d. Native artifacts expire 2027-01-01 UTC. Public-release job was skipped. This is temporary CI only: no physical install, v1.2.11 upgrade/rollback, real model tier or multi-computer acceptance.",
+          "observed_at": "2026-12-02T19:28:48Z",
+          "sha256": "a9aca9d662ed8edd24212380fe38abedb1a056ae1148d1614d0db6b8490cb85d"
         }
       ],
       "source_checkpoint": {
@@ -388,7 +399,18 @@
       "source": "https://github.com/wests-cmd/kingdom/pull/190",
       "acceptance": "Every beginner download resolves to published matching installer asset and hash; video labeled illustrated and version differences disclosed",
       "dependencies": [],
-      "evidence": []
+      "evidence": [
+        {
+          "source_sha": "6c1144ff38870e7b0182f95e3b7bcadbd910e652",
+          "evidence_url": "https://github.com/wests-cmd/kingdom/actions/runs/46947805844",
+          "verifier": "GitHub Actions documentation workflow using live GitHub release, PR and artifact metadata; it does not download installers.",
+          "platform": "GitHub-hosted documentation and live download-inventory validation",
+          "command": "Documentation navigation run 46947805844: validate seven documents and 132 relative links; run scripts/check_download_inventory.py --offline and --live.",
+          "expected": "README stable asset links match the published stable release; preview links resolve to one exact-source native run, merge base, platform artifacts, manifest digests and nonexpired retention.",
+          "actual": "DOCS PASS: seven documents and 132 relative links. DOWNLOAD INVENTORY STRUCTURE PASS. DOWNLOAD INVENTORY LIVE PASS: stable v1.2.11 assets match; preview artifacts match the exact source, merge base and live expiry. Scope is GitHub metadata only; native workflow owns archive and per-file verification.",
+          "observed_at": "2026-12-02T19:08:18Z"
+        }
+      ]
     },
     {
       "id": "PERF-01",
@@ -651,26 +673,48 @@
           "actual": "FAIL: Android debug used the checked-in mobile lock and reported 4 vulnerabilities (3 moderate, 1 high). The separate refresh-mobile-lockfile job succeeded and produced a run-scoped lock artifact with the high findings removed, but it still contained glob@13.0.7 and minimatch@10.2.6 moderate findings and the Android job did not consume the artifact. No signed mobile distribution was attempted.",
           "observed_at": "2026-12-01T21:37:59Z",
           "sha256": "d43a606d9e154bcc8e176b4dbab68d93d4009cc97a2b45a832d02f5090135a37"
+        },
+        {
+          "source_sha": "6c1144ff38870e7b0182f95e3b7bcadbd910e652",
+          "evidence_url": "https://github.com/wests-cmd/kingdom/actions/runs/46947805989",
+          "verifier": "GitHub-hosted Android emulator; archive digest from GitHub Actions metadata. Not a physical-device or distribution-signing test.",
+          "platform": "Android debug/emulator artifact (not signed release APK)",
+          "command": "Mobile companion workflow 46947805989: npm ci; npm audit --audit-level=moderate; npm test; npm run build; Capacitor sync; debug APK build and hosted emulator smoke.",
+          "expected": "The existing Android companion builds and launches in a hosted emulator without publisher secrets.",
+          "actual": "Android debug build and emulator smoke passed. Artifact 15642597143 SHA-256 050245f0722d62876389cab7fe2ab8d2285de1baa8726162f7049d5cd287e845; expires 2027-03-02 UTC. Signed Android release APK job was skipped; no physical phone, signed distribution, authenticated pairing or cross-device task was tested.",
+          "observed_at": "2026-12-02T19:11:48Z",
+          "sha256": "050245f0722d62876389cab7fe2ab8d2285de1baa8726162f7049d5cd287e845"
+        },
+        {
+          "source_sha": "6c1144ff38870e7b0182f95e3b7bcadbd910e652",
+          "evidence_url": "https://github.com/wests-cmd/kingdom/actions/runs/46947805989",
+          "verifier": "GitHub-hosted iOS Simulator; archive digest from GitHub Actions metadata. Not a physical-device or distribution-signing test.",
+          "platform": "iOS Simulator app (not signed iPhone IPA)",
+          "command": "Mobile companion workflow 46947805989: npm ci; npm audit --audit-level=moderate; npm test; npm run build; Capacitor sync; Xcode iOS Simulator build and smoke.",
+          "expected": "The existing iOS companion builds and launches in the hosted Simulator without publisher secrets.",
+          "actual": "iOS Simulator app build and smoke passed. Artifact 15643373397 SHA-256 2f9d852cbdce6f0d2babcffa9eaf019ec6c3e81e2527ef052596eeabfb69544a; expires 2027-03-02 UTC. Signed iOS device IPA job was skipped; no physical phone, signed distribution or real-device pairing was tested.",
+          "observed_at": "2026-12-02T19:17:01Z",
+          "sha256": "2f9d852cbdce6f0d2babcffa9eaf019ec6c3e81e2527ef052596eeabfb69544a"
         }
       ],
       "source_checkpoint": {
-        "source_sha": "9d33bb228d559c13170dc899c38185e8b9250c29",
-        "platform": "Android x86_64 hosted emulator and Intel macOS hosted iPhone Simulator",
-        "command": "Mobile workflow 46604986293; download artifacts 15467500771 and 15465677027; verify GitHub archive digests and contained APK/simulator files.",
-        "expected": "Build and launch Android debug and iOS simulator companion apps without implying signed or installable phone packages.",
-        "actual": "Android debug APK built and launched in hosted emulator; iOS simulator app built and launched in hosted iPhone Simulator. Archive hashes matched GitHub metadata and contained package hashes were checked. Signed Android APK and iOS IPA jobs were skipped; no physical phone or real-device pairing.",
-        "remaining": "Signed Android APK/iOS IPA, store compliance, physical Android/iPhone installation, real pairing, permission and network-security acceptance.",
+        "source_sha": "6c1144ff38870e7b0182f95e3b7bcadbd910e652",
+        "platform": "Android hosted emulator and iOS hosted Simulator",
+        "command": "Mobile companion workflow 46947805989: npm ci, npm audit --audit-level=moderate, npm test, npm run build, Capacitor sync, Android debug emulator smoke and iOS Simulator build/smoke.",
+        "expected": "Existing mobile companion builds and runs in hosted emulator/simulator without publisher secrets; distribution signing remains separate.",
+        "actual": "Android debug/evidence artifact 15642597143 SHA-256 050245f0722d62876389cab7fe2ab8d2285de1baa8726162f7049d5cd287e845 and iOS Simulator artifact 15643373397 SHA-256 2f9d852cbdce6f0d2babcffa9eaf019ec6c3e81e2527ef052596eeabfb69544a. Both archives are available through 2027-03-02 UTC. Signed Android APK and iOS IPA jobs were skipped; this is not physical-phone installation, pairing or distribution.",
+        "remaining": "Signed device packages, physical Android/iPhone install, permissions, authenticated pairing, network-security and cross-device task acceptance.",
         "rollback": "No signed package, store publication, phone trust or device data changed."
       }
     },
     {
       "id": "REL-02",
       "area": "release-completion",
-      "title": "Release candidate v1.2.8 end-to-end certification",
+      "title": "v1.3.0 preview candidate and release-channel integrity",
       "priority": "P1",
       "status": "CANDIDATE",
-      "source": "https://github.com/wests-cmd/kingdom/pull/184",
-      "acceptance": "Committed desktop/mobile lockfiles match the audited graph and clean-checkout npm ci; tar 8.0.4 compatibility with electron-builder is proven; exact-head platform CI, staged artifacts, immutable tags and signed-heartbeat revocation regression validated before publication.",
+      "source": "https://github.com/wests-cmd/kingdom/pull/200",
+      "acceptance": "Committed desktop/mobile lockfiles match the audited graph and clean-checkout npm ci; tar 8.0.4 compatibility is proven; exact-head backend/frontend/docs/mobile/native checks and cross-platform per-file manifests pass; preview artifacts remain opt-in and excluded from the stable updater; stable v1.2.11 assets remain immutable; no publication until model, physical-install, security and protected-policy gates pass.",
       "dependencies": [
         "DB-01",
         "REL-01"
@@ -708,6 +752,17 @@
           "platform": "Intel macOS x86_64 hosted native installer",
           "actual": "PASS. Intel macOS native build and installer setup/dashboard smoke completed. Artifact 15577044117 SHA-256 99f3a6d420c3dac581b736a25b4cb550787bdb20c089941abf41eeaf931efe89; manifest artifact 15577029196 SHA-256 1e730df099c4a19f916e95e816d5a18f7896c6c9142d7c6a34aa1e0bb62d95cd. Temporary unsigned and not notarized, expires 2027-01-01T06:36:09Z. The desktop dependency lock came from a run-scoped audited artifact; committed lock parity remains unverified. No physical install, upgrade/rollback, Apple Silicon or real-model inference.",
           "sha256": "99f3a6d420c3dac581b736a25b4cb550787bdb20c089941abf41eeaf931efe89"
+        },
+        {
+          "source_sha": "6c1144ff38870e7b0182f95e3b7bcadbd910e652",
+          "evidence_url": "https://github.com/wests-cmd/kingdom/actions/runs/46947805697",
+          "verifier": "GitHub Actions hosted runners; archive digests from GitHub Actions metadata; the cross-platform job downloaded all platform ZIPs and verified release_artifacts.py plus SHA256SUMS. This is not a human security review or physical-machine certification.",
+          "platform": "Windows x86_64, Intel macOS x86_64 and Linux x86_64 hosted native preview installers",
+          "command": "Verified native release run 46947805697: python -m pytest; frozen-backend build and smoke; native installer setup/dashboard smoke; release_artifacts.py stage; cross-platform artifact download, archive digest verification, release_artifacts.py verify and sha256sum -c SHA256SUMS.",
+          "expected": "Exact PR #200 source is packaged as a v1.3.0 preview for all supported x86_64 desktop platforms, with a manifest binding the source merge commit, per-file hashes and preview channel.",
+          "actual": "Backend/frontend CI run 46947805878 passed 2,583 tests, 5 skipped, 1 warning. Native Linux and Intel macOS each passed 2,583 tests, 5 skipped; Windows passed 2,550 tests, 24 skipped. Frozen backend and installer setup/dashboard smoke passed on all three platforms. Cross-platform verification downloaded all three platform archives, matched GitHub archive digests, verified the release manifest and passed SHA256SUMS. Source PR head 6c1144ff38870e7b0182f95e3b7bcadbd910e652; merge base 5e5061ccbb2c0ef940a904fb401597754fb1953f; manifest merge-build commit 488cfea8f01984feb222bec797bb284a8292cdeb. Windows artifact 15642558765 SHA-256 8da3804f5bfc84aa97faffbebb69f0948cc2e414135d5e3f7d7e8621a9c95aef; Intel macOS artifact 15644716231 SHA-256 b917b6c15bf5ff48803dc47d40a07397396721c2235f27a1d4ae3402f2d38832; Linux artifact 15641014998 SHA-256 b16081bdf482d263914567a9d894ad89d18ee92b3caec26eb4ee8b9e921fe564; manifest artifact 15644051597 SHA-256 a9aca9d662ed8edd24212380fe38abedb1a056ae1148d1614d0db6b8490cb85d. Native artifacts expire 2027-01-01 UTC. Public-release job was skipped. This is temporary CI only: no physical install, v1.2.11 upgrade/rollback, real model tier or multi-computer acceptance.",
+          "observed_at": "2026-12-02T19:28:48Z",
+          "sha256": "a9aca9d662ed8edd24212380fe38abedb1a056ae1148d1614d0db6b8490cb85d"
         }
       ]
     },
@@ -960,13 +1015,13 @@
       ],
       "evidence": [],
       "source_checkpoint": {
-        "source_sha": "99a08a6ec9fe338c797e709312dbf43443df22b2",
-        "platform": "Integrated Kingdom #200 source; hosted backend/native/mobile CI pending",
-        "command": "python -m pytest; focused tests/test_model_offloading.py; native full pytest and installer smoke; mobile npm audit/test/build and Android debug/iOS Simulator smoke",
-        "expected": "Legacy Ollama direct generate and stream share the existing ModelCapacity key with saved-profile inference, hold capacity for the full operation, recheck endpoint/profile/host/concurrency after waits, fail closed on ambiguous or disabled profiles, require a matching explicit hosting=cloud profile for remote endpoints, reject remote auto/local/unconfigured endpoints before provider use, map saturation to structured 503, and release on success/cancellation/unstarted streams.",
-        "actual": "The integrated code from #251 is now in #200 with 17 focused regression cases: cross-Service generation/stream contention, stream cancellation, profile changes while waiting, local pressure, loopback cloud classification, conflicting endpoint profiles, remote HTTPS, disabled profiles, HTTP 503 mapping, remote plaintext HTTP rejection, and explicit remote-cloud consent. The legacy path reuses automatic_hosting_allowed, preserving raw consent metadata rather than converting auto to effective cloud. Remote auto/local/unconfigured endpoints fail before provider use; a matching hosting=cloud profile is required. Source is integrated but exact-head CI is pending; no test pass is claimed.",
-        "remaining": "Run full exact-head CI and inspect logs/test counts; validate no regression for stable v1.2.11 profile upgrades; add real-process cross-Service contention/restart tests if current fixtures do not cover process boundaries; verify capacity release on cancellation and unstarted HTTP streams. The slot remains process-wide only, not a durable fleet lease or remote-host attestation. Physical multi-computer inference remains unverified.",
-        "rollback": "No PR merge, stable release, tag, asset, updater target, model download, paid call or device access. The separate #251 draft branch is retained."
+        "source_sha": "5863183432baa8cb430584565ef0ee4d56ae6b3e",
+        "platform": "PR #272 hosted CI candidate; no physical Laptop 2/DT1 access",
+        "command": "PR #272 backend run 46937638423 and native run 46937638318; PR #273 repair head 9316c2858cc36d1bbc6da169e675d5bd1830cf60 backend run 46953691627, docs run 46953691411, native run 46953691407.",
+        "expected": "One controller-owned heavy slot spans local claims, remote leases and Model Lab starts; only independently verified process-stop evidence or validated owner attestation releases it.",
+        "actual": "Owner confirmed Laptop 2 is the sole controller and authoritative SQLite owner; DT1 is a worker and must not open the database. PR #272 exact-head backend CI failed: 38 failed, 2,560 passed, 5 skipped, 13 errors; its native matrix did not pass. PR #273 corrupt-grant/authority-race repair commit 9316c2858cc36d1bbc6da169e675d5bd1830cf60 passed backend CI (2,594 passed, 5 skipped, 1 warning) and docs; its native run 46953691407 was still in progress at checkpoint. The candidate still accepts an arbitrary --admission-db path without proving active-controller identity; complete process-tree stop and authenticated holder/fencing-bound owner reconciliation are unproven.",
+        "remaining": "Reconcile #272 and #273 onto one current #200 base; fix all exact-head failures; bind Model Matrix admission to the active Laptop 2 controller or disable direct CLI; verify POSIX process groups/cgroups and Windows Job Objects; bind owner attestation to task, holder, node and fencing generation; race local claim, remote lease and Model Lab start; restart and physical Laptop 2/DT1 tests.",
+        "rollback": "No hardware, service, database, permission, dispatch or stable-release state changed."
       }
     },
     {
@@ -1198,6 +1253,28 @@
           "actual": "Manifest artifact 15632076597, archive SHA-256 c252b5dd837cd387ac43e437f3bd9571c617f2076113f121d5dacb04f55e35ed; expires 2027-01-01T16:37:08Z. The downloaded manifest records release_version 1.3.0, release_channel preview, commit a6eaf20b816ed0e97f7d4f09228f3b104a21fd78 and 29 file entries across Linux, Intel macOS and Windows. Native verification downloaded all three platform archives, matched their archive digests, and reported linux-manifest.json, macos-manifest.json, release-manifest.json, windows-manifest.json and SHA256SUMS all OK. The public-release job was skipped; this is not a published release or physical install.",
           "observed_at": "2026-12-02T16:37:08Z",
           "sha256": "c252b5dd837cd387ac43e437f3bd9571c617f2076113f121d5dacb04f55e35ed"
+        },
+        {
+          "source_sha": "6c1144ff38870e7b0182f95e3b7bcadbd910e652",
+          "evidence_url": "https://github.com/wests-cmd/kingdom/actions/runs/46947805697",
+          "verifier": "GitHub Actions hosted runners; archive digests from GitHub Actions metadata; the cross-platform job downloaded all platform ZIPs and verified release_artifacts.py plus SHA256SUMS. This is not a human security review or physical-machine certification.",
+          "platform": "Windows x86_64, Intel macOS x86_64 and Linux x86_64 hosted native preview installers",
+          "command": "Verified native release run 46947805697: python -m pytest; frozen-backend build and smoke; native installer setup/dashboard smoke; release_artifacts.py stage; cross-platform artifact download, archive digest verification, release_artifacts.py verify and sha256sum -c SHA256SUMS.",
+          "expected": "Exact PR #200 source is packaged as a v1.3.0 preview for all supported x86_64 desktop platforms, with a manifest binding the source merge commit, per-file hashes and preview channel.",
+          "actual": "Backend/frontend CI run 46947805878 passed 2,583 tests, 5 skipped, 1 warning. Native Linux and Intel macOS each passed 2,583 tests, 5 skipped; Windows passed 2,550 tests, 24 skipped. Frozen backend and installer setup/dashboard smoke passed on all three platforms. Cross-platform verification downloaded all three platform archives, matched GitHub archive digests, verified the release manifest and passed SHA256SUMS. Source PR head 6c1144ff38870e7b0182f95e3b7bcadbd910e652; merge base 5e5061ccbb2c0ef940a904fb401597754fb1953f; manifest merge-build commit 488cfea8f01984feb222bec797bb284a8292cdeb. Windows artifact 15642558765 SHA-256 8da3804f5bfc84aa97faffbebb69f0948cc2e414135d5e3f7d7e8621a9c95aef; Intel macOS artifact 15644716231 SHA-256 b917b6c15bf5ff48803dc47d40a07397396721c2235f27a1d4ae3402f2d38832; Linux artifact 15641014998 SHA-256 b16081bdf482d263914567a9d894ad89d18ee92b3caec26eb4ee8b9e921fe564; manifest artifact 15644051597 SHA-256 a9aca9d662ed8edd24212380fe38abedb1a056ae1148d1614d0db6b8490cb85d. Native artifacts expire 2027-01-01 UTC. Public-release job was skipped. This is temporary CI only: no physical install, v1.2.11 upgrade/rollback, real model tier or multi-computer acceptance.",
+          "observed_at": "2026-12-02T19:28:48Z",
+          "sha256": "a9aca9d662ed8edd24212380fe38abedb1a056ae1148d1614d0db6b8490cb85d"
+        },
+        {
+          "source_sha": "6c1144ff38870e7b0182f95e3b7bcadbd910e652",
+          "evidence_url": "https://github.com/wests-cmd/kingdom/actions/runs/46947805989",
+          "verifier": "GitHub-hosted Android emulator; archive digest from GitHub Actions metadata. Not a physical-device or distribution-signing test.",
+          "platform": "Android debug emulator and iOS Simulator hosted mobile artifacts",
+          "command": "Mobile companion workflow 46947805989: npm ci; npm audit --audit-level=moderate; npm test; npm run build; Capacitor sync; debug APK build and hosted emulator smoke.",
+          "expected": "The existing Android companion builds and launches in a hosted emulator without publisher secrets.",
+          "actual": "Android debug emulator and iOS Simulator builds passed on exact PR #200 source head. Android archive 15642597143 SHA-256 050245f0722d62876389cab7fe2ab8d2285de1baa8726162f7049d5cd287e845; iOS archive 15643373397 SHA-256 2f9d852cbdce6f0d2babcffa9eaf019ec6c3e81e2527ef052596eeabfb69544a. Signed device packages were skipped; no physical-device pairing or cross-device task was tested.",
+          "observed_at": "2026-12-02T19:11:48Z",
+          "sha256": "050245f0722d62876389cab7fe2ab8d2285de1baa8726162f7049d5cd287e845"
         }
       ],
       "source_checkpoint": {
