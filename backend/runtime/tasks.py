@@ -162,6 +162,12 @@ class TaskManager:
                     any(original.get(key) != metadata.get(key) for key in bindings)):
                 raise ValueError("Retained task admission conflicts with requested operation")
             task = retained
+        else:
+            # Return the canonical durable shape (lease/idempotency/update fields
+            # included) so create, get, list, and post-restart reads agree.
+            task = self.repo.get(task_id)
+            if task is None:
+                raise RuntimeError("Durable task creation could not be read")
         return self._remember_admission(task), created
 
     @synchronized
