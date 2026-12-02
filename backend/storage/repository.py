@@ -143,6 +143,9 @@ class TaskRepository:
         execution_id = lease_id or str(uuid4())
         with self.db.get_connection() as conn:
             conn.execute("BEGIN IMMEDIATE")
+            if conn.execute("SELECT 1 FROM runtime_state WHERE key='runtime_emergency_stop'").fetchone():
+                conn.rollback()
+                return None
             current = conn.execute(
                 "SELECT metadata_json FROM tasks WHERE id=? AND lower(status)='queued' AND version=?",
                 (task_id, expected_version),
@@ -177,6 +180,13 @@ class TaskRepository:
             row = conn.execute(
                 "SELECT * FROM resource_admissions WHERE resource_class='heavy' AND task_id=?",
                 (task_id,),
+            ).fetchone()
+            return dict(row) if row else None
+
+    def resource_slot_status(self):
+        with self.db.get_connection() as conn:
+            row = conn.execute(
+                "SELECT * FROM resource_admissions WHERE resource_class='heavy'"
             ).fetchone()
             return dict(row) if row else None
 
