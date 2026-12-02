@@ -267,3 +267,26 @@ def test_local_terminal_result_fails_closed_when_durable_execution_identity_is_m
     retained = tasks.repo.get(task["id"])
     assert retained["status"] == "running"
     assert retained["result"] is None
+
+def test_transition_task_cannot_bypass_claim_or_execution_fenced_terminal_writes(tmp_path):
+    database = Database(tmp_path / "transition-fencing.db")
+    tasks = TaskManager(TaskRepository(database))
+    task = tasks.create("A task that must use the claim API")
+
+    for active_state in ("RUNNING", "LEASED"):
+        with pytest.raises(ValueError, match="durable claim operation"):
+            tasks.transition_task(task["id"], active_state)
+        assert tasks.repo.get(task["id"])["status"] == "queued"
+
+    claimed = tasks.claim_next()
+    assert claimed["id"] == task["id"]
+    for target in ("QUEUED", "COMPLETED", "SUCCEEDED", "FAILED", "CANCELLED"):
+        with pytest.raises(ValueError, match="execution-fenced"):
+            tasks.transition_task(task["id"], target)
+        assert tasks.repo.get(task["id"])["status"] == "running"
+
+    completed = tasks.complete(
+        task["id"], {"output": "accepted"},
+        execution_id=claimed["execution_id"],
+    )
+    assert completed["status"] == "completed"
