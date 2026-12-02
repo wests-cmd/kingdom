@@ -228,7 +228,7 @@ class API:
     def call(self, method, path, data=None):
         if (not isinstance(method, str) or method not in {'GET', 'POST'}
                 or not isinstance(path, str) or not path.startswith('/') or path.startswith('//')
-                or any(c in path for c in '\\r\\n\\\\') or '#' in path):
+                or any(c in path for c in '\r\n\\') or '#' in path):
             raise ValueError('invalid API path')
         body = None if data is None else json.dumps(data).encode()
         req = urllib.request.Request(self.origin+path, data=body, method=method,
