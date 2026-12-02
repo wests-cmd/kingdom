@@ -12,6 +12,7 @@ from backend.runtime.tasks import TaskManager
 from backend.storage.db import Database
 from backend.storage.repository import KnightRepository, TaskRepository
 from backend.storage.resource_admission import (
+    mark_external_heavy_job_recovery,
     owner_reconcile_heavy_slot,
     read_resource_slot,
     release_external_heavy_job,
@@ -413,3 +414,23 @@ def test_owner_reconciliation_rejects_incomplete_active_task_evidence(tmp_path):
         )
     retained, _events, _active = read_resource_slot(database.db_path)
     assert retained["state"] == "RECOVERY_REQUIRED"
+
+
+def test_owner_cancellation_releases_only_preexecution_approval_hold(tmp_path):
+    database, tasks, _leases = make_environment(tmp_path / "approval-cancel.db")
+    task = tasks.create("approval process", heavy_metadata())
+    claimed = tasks.claim_next()
+    waiting = tasks.transition_task(
+        task["id"], "WAITING_APPROVAL",
+        {"metadata": {**task["metadata"], "approval_id": "approval-cancel"}},
+    )
+    slot, _events, _active = read_resource_slot(database.db_path)
+    assert waiting["status"] == "WAITING_APPROVAL"
+    assert slot["state"] == "WAITING_APPROVAL"
+
+    cancelled = tasks.cancel(task["id"])
+
+    released, events, _active = read_resource_slot(database.db_path)
+    assert cancelled["status"] == "cancelled"
+    assert released["state"] == "FREE"
+    assert any(event["event_type"] == "RELEASED" for event in events)
