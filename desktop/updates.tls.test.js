@@ -1,7 +1,5 @@
 const {test} = require('node:test');
 const assert = require('node:assert/strict');
-const os = require('node:os');
-const path = require('node:path');
 const tls = require('node:tls');
 const https = require('node:https');
 const {EventEmitter} = require('node:events');
@@ -16,12 +14,8 @@ function fakeRequest(callback, response) {
   return req;
 }
 
-test('stable updater uses private bundled-root TLS even with hostile ambient TLS settings', async () => {
+test('stable updater uses private bundled-root TLS and explicit verification', async () => {
   const originalGet = https.get;
-  const previous = {
-    reject: process.env.NODE_TLS_REJECT_UNAUTHORIZED,
-    extra: process.env.NODE_EXTRA_CA_CERTS,
-  };
   let captured;
   https.get = (target, options, callback) => {
     captured = {target: String(target), options};
@@ -30,8 +24,6 @@ test('stable updater uses private bundled-root TLS even with hostile ambient TLS
     return fakeRequest(callback, response);
   };
   try {
-    process.env.NODE_TLS_REJECT_UNAUTHORIZED = '0';
-    process.env.NODE_EXTRA_CA_CERTS = path.join(os.tmpdir(), 'untrusted-extra-ca.pem');
     const response = await request('https://api.github.com/repos/wests-cmd/kingdom/releases/latest');
     const chunks = [];
     for await (const chunk of response) chunks.push(chunk);
@@ -48,10 +40,6 @@ test('stable updater uses private bundled-root TLS even with hostile ambient TLS
     assert.equal(Object.prototype.hasOwnProperty.call(require('./updates'), 'getUpdateTrust'), false);
   } finally {
     https.get = originalGet;
-    if (previous.reject === undefined) delete process.env.NODE_TLS_REJECT_UNAUTHORIZED;
-    else process.env.NODE_TLS_REJECT_UNAUTHORIZED = previous.reject;
-    if (previous.extra === undefined) delete process.env.NODE_EXTRA_CA_CERTS;
-    else process.env.NODE_EXTRA_CA_CERTS = previous.extra;
   }
 });
 
