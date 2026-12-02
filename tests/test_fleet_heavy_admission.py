@@ -594,3 +594,65 @@ def test_legacy_light_lease_rejects_revoked_or_ungranted_worker(tmp_path):
         conn.commit()
     with pytest.raises(PermissionError, match="requested capability"):
         leases.issue_lease(task["id"], "worker-light", "compute")
+
+
+def test_remote_claim_requires_every_additional_declared_capability(tmp_path):
+    database, tasks, leases = make_environment(tmp_path / "additional-claim-capability.db")
+    register_worker(database, "worker-additional")
+    task = tasks.create("remote process task", {
+        "tool": "process.run@1.0.0",
+        "capability": "compute",
+        "required_capabilities": ["process.execute"],
+        "tool_parameters": {"argv": ["/bin/true"]},
+    })
+    # The primary compute grant alone is insufficient for a process tool.
+    lease = leases.issue_and_claim(
+        task["id"], "worker-additional", "compute", task["version"]
+    )
+    assert lease is None
+    assert tasks.repo.get(task["id"])["status"] == "queued"
+    with database.get_connection() as conn:
+        assert conn.execute("SELECT 1 FROM leases WHERE task_id=?", (task["id"],)).fetchone() is None
+        slot = conn.execute(
+            "SELECT state FROM resource_admissions WHERE resource_class='heavy'"
+        ).fetchone()
+    assert slot["state"] == "FREE"
+
+
+def test_remote_result_cannot_commit_after_additional_required_capability_is_removed(tmp_path):
+    database, tasks, leases = make_environment(tmp_path / "additional-result-capability.db")
+    register_worker(database, "worker-additional-result")
+    with database.get_connection() as conn:
+        conn.execute(
+            "UPDATE knights SET granted_capabilities_json=? WHERE id=?",
+            (json.dumps(["compute", "process.execute"]), "worker-additional-result"),
+        )
+        conn.commit()
+    task = tasks.create("remote process task", {
+        "tool": "process.run@1.0.0",
+        "capability": "compute",
+        "required_capabilities": ["process.execute"],
+        "tool_parameters": {"argv": ["/bin/true"]},
+    })
+    lease = leases.issue_and_claim(
+        task["id"], "worker-additional-result", "compute", task["version"]
+    )
+    assert lease is not None
+    claimed = tasks.repo.get(task["id"])
+
+    # Simulate owner removal after the signed worker lease was issued.
+    with database.get_connection() as conn:
+        conn.execute(
+            "UPDATE knights SET granted_capabilities_json=? WHERE id=?",
+            (json.dumps(["compute"]), "worker-additional-result"),
+        )
+        conn.commit()
+
+    with pytest.raises(PermissionError, match="every required task capability"):
+        leases.accept_result(
+            task["id"], "worker-additional-result", lease.lease_id,
+            lease.fencing_token, claimed["version"], result=verified_remote_result(),
+        )
+    assert tasks.repo.get(task["id"])["status"] == "leased"
+    slot, _events, _active = read_resource_slot(database.db_path)
+    assert slot["state"] == "HELD"
