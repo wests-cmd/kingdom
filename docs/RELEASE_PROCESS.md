@@ -4,15 +4,21 @@
 
 Published stable: [v1.2.11](https://github.com/wests-cmd/kingdom/releases/tag/v1.2.11). The v1.3.0 candidate is on [PR #200](https://github.com/wests-cmd/kingdom/pull/200). Native CI artifacts are opt-in test downloads, not stable releases.
 
-## Two-track delivery
+## Three distinct delivery channels
 
-1. Stable: latest published release only; pin download links and checksums to its exact verified asset inventory.
-2. Preview: immutable source SHA and native workflow run; expose artifacts only after the exact-source native test passes. Label the branch, version, SHA, platform, signing limits and expiry. Use a disposable environment or independent backed-up data. Never replace stable assets with a preview.
-3. Compare against the current stable baseline: reproduce the target improvement, confirm regressions and resource use, verify local startup without a mandatory passcode, check full integrated task/approval/receipt and recovery paths. Record real model and installed security gates separately. A CI success alone is not promotion evidence.
-4. Promote only when all required gates and independent trust-policy review pass. Prepare a new exact stable version and reviewed notes, merge through normal checks, run the existing exact-main native publication pipeline. Do not move existing tags or delete the rollback release.
-5. After publication verify actual release assets and checksums, reconcile the default README, docs/status and updater-facing metadata. Test installation, health and rollback before advertising new capabilities. Continue the next preview from the newly proven stable baseline.
+1. **Development:** the working branch and pull request are source under review, not a downloadable or supported installer channel.
+2. **Opt-in preview:** expose a downloadable candidate only after the exact current PR #200 source has completed backend, frontend, documentation, mobile and native checks. Verify the native run's source SHA, platform manifests, archive digests, per-file hashes and artifact expiry. Label every artifact as temporary, unsigned where applicable, and not a GitHub Release or stable-updater target. Use a separate disposable installation and data directory. Never replace stable assets.
+3. **Stable:** only the latest published, verified GitHub Release is the supported download and update source. The current stable baseline is v1.2.11.
 
-A preview CI artifact is not a permanent signed prerelease package and must not be advertised as one. The existing stable updater intentionally ignores prereleases. Keep the live-model and physical acceptance gates intact.
+The v1.3.0 preview uses the same application version as the planned release. The current updater in `backend/system/updater.py` reads only `/releases/latest` and offers an update only when the published stable version is strictly greater than the installed version. Therefore a 1.3.0 preview cannot be upgraded in place to a 1.3.0 stable release. Keep preview and stable in separate installations and data directories; back up compatible data and reinstall the stable package when promotion occurs. A durable preview channel would require its own explicit channel identity, version/asset validation, opt-in updater path and isolated app-data root. No such durable channel is published today.
+
+Compare each preview against the current stable baseline: reproduce the target improvement, confirm regressions and resource use, verify local startup without mandatory protection, and test the integrated task/approval/receipt and recovery paths. Record real model-size and installed-security gates separately. A CI success alone is not promotion evidence.
+
+Promote only when every required gate and independent protected-policy review passes. Prepare a new exact stable version and reviewed notes, merge through normal checks, and run the existing exact-main native publication pipeline. Never move existing tags or delete the rollback release.
+
+After publication, verify actual release assets and checksums; reconcile the default README, documentation, version metadata and updater-facing metadata. Test installation, health and rollback before advertising new capabilities. Continue the next preview from the newly proven stable baseline.
+
+A preview CI artifact is temporary test output, not a permanent signed prerelease package. The stable updater intentionally ignores prereleases. Keep live-model, physical installed and security acceptance gates intact.
 
 The canonical version is the literal `STATE['version']` in backend/state.py.
 Native CI resolves it once, validates the four package versions and three lockfile

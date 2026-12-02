@@ -61,3 +61,7 @@ There are eight broad areas with remaining acceptance work. A checkbox or percen
 Cloud providers, harnesses, payment accounts, signing services and hardware integrations are optional and require actual configuration. No live payment provider or universal autonomous repair is implied by a UI control. The unsigned native packages may be blocked by operating-system application-control policies; no bypass is supplied.
 
 [Latest published downloads](https://github.com/wests-cmd/kingdom/releases/latest) · [v1.2.7 release notes](releases/v1.2.7.md) · [v1.2.8 candidate notes](releases/v1.2.8.md)
+
+## Native Ollama tool-response boundary
+
+Native Ollama assistant tool calls are treated as untrusted provider data. The existing adapter validates the call structure and now also bounds call count, function-name/ID lengths, nesting depth, node count, per-call argument bytes and aggregate argument bytes before returning a completion. Invalid or oversized batches return one fixed protocol diagnostic and no partial call list. The adapter does not execute tools or grant capabilities; the existing ToolEngine and runtime policy remain authoritative.

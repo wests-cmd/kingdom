@@ -98,3 +98,9 @@ for activation. Next independent boundary: audit other UI catches that pass
 non-string API details directly to React, and add actual component regressions
 before extending the helper. Keep memory-pressure failures and unavailable mobile
 artifacts separate from this fixed validation-rendering defect.
+
+## Second-stage resource review — 2026-12-02
+
+The initial candidate bounded nesting and node count but did not bound one very large string, aggregate arguments across many calls, call count, or function-name/ID length. That left a response-amplification path despite the structural limits. The forward-port adds a 256 KiB per-call serialized argument cap, a 1 MiB aggregate argument cap, a 32-call cap, and 256-character name/ID caps. The iterative depth/node checks and fixed safe protocol diagnostic remain.
+
+The adapter returns data only. It does not invoke ToolEngine, approve a tool, create a capability, or execute a native call. The existing ToolEngine still requires the actor's granted capabilities and permissions, and chat-proposal handling remains owner-reviewed. Exact integrated CI is pending; the added byte/call-boundary tests are not marked passed here.

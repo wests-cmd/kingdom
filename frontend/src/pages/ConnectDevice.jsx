@@ -35,7 +35,7 @@ export default function ConnectDevice() {
       const result = await request('/mobile/pair', { code: normalizedCode, device_id: deviceId,
         device_name: name.trim(), device_public_key_hex: hex(await crypto.subtle.exportKey('raw', keys.publicKey)), signature: hex(signature) })
       setSession(result.session_token)
-      setMessage('Connection request sent. Approve this device in Kingdom → Nodes & Cluster → Pending Approvals. Keep this page open.')
+      setMessage('Connection request sent. Approve this device in Kingdom → Computers → Phone and browser companions (Nodes & Cluster in advanced mode). Keep this page open.')
       history.replaceState(null, '', '/#/connect')
       setCode('')
     } catch (error) { setMessage(error.name === 'NotSupportedError' ? 'This browser does not support secure device pairing. Update it and try again.' : error.message) }
@@ -44,7 +44,7 @@ export default function ConnectDevice() {
   const checkStatus = async () => {
     setBusy(true)
     try { const result = await request('/mobile/session/status', {}, session)
-      setMessage(`${result.device_name}: ${result.device_state}. This companion connection does not grant owner access or run tasks.`)
+      setMessage(`Session status verified for ${result.device_name}. Recorded device state: ${result.device_state}. A disconnected registry state is not a live-session failure. This companion connection does not grant owner access or run tasks.`)
     } catch (error) { setMessage(error.message) }
     finally { setBusy(false) }
   }

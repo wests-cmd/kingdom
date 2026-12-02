@@ -102,6 +102,11 @@ def request_body(profile, request, output_limit):
 
 MAX_TOOL_ARGUMENT_DEPTH = 64
 MAX_TOOL_ARGUMENT_NODES = 10_000
+MAX_TOOL_ARGUMENT_BYTES = 262_144
+MAX_TOOL_ARGUMENT_TOTAL_BYTES = 1_048_576
+MAX_TOOL_CALLS = 32
+MAX_TOOL_NAME_LENGTH = 256
+MAX_TOOL_CALL_ID_LENGTH = 256
 
 
 def _encode_bounded_tool_arguments(value):
@@ -111,6 +116,7 @@ def _encode_bounded_tool_arguments(value):
     stack = [(value, 0)]
     seen = set()
     nodes = 0
+    input_bytes = 0
     while stack:
         current, depth = stack.pop()
         nodes += 1
@@ -122,8 +128,11 @@ def _encode_bounded_tool_arguments(value):
                 raise ValueError('Tool arguments contain cycles or too many values')
             seen.add(identity)
             for key, child in current.items():
-                if not isinstance(key, str):
-                    raise ValueError('Tool argument object keys must be strings')
+                if not isinstance(key, str) or len(key) > MAX_TOOL_ARGUMENT_BYTES:
+                    raise ValueError('Tool argument object keys exceed limits')
+                input_bytes += len(key.encode('utf-8'))
+                if input_bytes > MAX_TOOL_ARGUMENT_BYTES:
+                    raise ValueError('Tool arguments exceed byte limits')
                 stack.append((child, depth + 1))
         elif isinstance(current, list):
             identity = id(current)
@@ -131,11 +140,20 @@ def _encode_bounded_tool_arguments(value):
                 raise ValueError('Tool arguments contain cycles or too many values')
             seen.add(identity)
             stack.extend((child, depth + 1) for child in current)
-        elif current is None or isinstance(current, (str, bool, int, float)):
+        elif isinstance(current, str):
+            if len(current) > MAX_TOOL_ARGUMENT_BYTES:
+                raise ValueError('Tool argument strings exceed limits')
+            input_bytes += len(current.encode('utf-8'))
+            if input_bytes > MAX_TOOL_ARGUMENT_BYTES:
+                raise ValueError('Tool arguments exceed byte limits')
+        elif current is None or isinstance(current, (bool, int, float)):
             continue
         else:
             raise ValueError('Tool arguments contain a non-JSON value')
-    return json.dumps(value, ensure_ascii=False, allow_nan=False)
+    encoded = json.dumps(value, ensure_ascii=False, allow_nan=False)
+    if len(encoded.encode('utf-8')) > MAX_TOOL_ARGUMENT_BYTES:
+        raise ValueError('Encoded tool arguments exceed byte limits')
+    return encoded
 
 
 def response_payload(profile, payload, request):
@@ -152,6 +170,8 @@ def response_payload(profile, payload, request):
         native_calls = []
     if not isinstance(native_calls, list):
         raise NativeChatProtocolError('Native Ollama returned invalid tool calls')
+    if len(native_calls) > MAX_TOOL_CALLS:
+        raise NativeChatProtocolError('Native Ollama returned too many tool calls')
     if native_calls and request.get('tool_choice') == 'none':
         raise NativeChatProtocolError('Native Ollama returned tool calls while tool_choice was none')
     if len(native_calls) > 1 and request.get('parallel_tool_calls') is False:
@@ -160,22 +180,32 @@ def response_payload(profile, payload, request):
         raise NativeChatProtocolError('Native Ollama tool response exhausted its output budget; no calls accepted')
     identifiers = {call.get('id') for m in request['messages'] for call in m.get('tool_calls', [])}
     calls = []
+    total_argument_bytes = 0
     for call in native_calls:
         if not isinstance(call, dict):
             raise NativeChatProtocolError('Native Ollama returned invalid tool calls')
         function = call.get('function', {})
-        if not isinstance(function, dict) or not isinstance(function.get('name'), str) or not function['name'] or not isinstance(function.get('arguments'), dict):
+        name = function.get('name') if isinstance(function, dict) else None
+        if (not isinstance(name, str) or not name or len(name) > MAX_TOOL_NAME_LENGTH
+                or any(ord(character) < 32 for character in name)
+                or not isinstance(function.get('arguments'), dict)):
             raise NativeChatProtocolError('Native Ollama returned invalid structured tool arguments')
         try:
             arguments = _encode_bounded_tool_arguments(function['arguments'])
+            total_argument_bytes += len(arguments.encode('utf-8'))
+            if total_argument_bytes > MAX_TOOL_ARGUMENT_TOTAL_BYTES:
+                raise ValueError('Tool argument batch exceeds byte limits')
         except (TypeError, ValueError, OverflowError, RecursionError):
             raise NativeChatProtocolError('Native Ollama returned invalid structured tool arguments') from None
         identifier = call.get('id') or 'call_' + uuid4().hex
-        if not isinstance(identifier, str) or identifier in identifiers:
+        if (not isinstance(identifier, str) or not identifier
+                or len(identifier) > MAX_TOOL_CALL_ID_LENGTH
+                or any(ord(character) < 32 for character in identifier)
+                or identifier in identifiers):
             raise NativeChatProtocolError('Native Ollama returned duplicate or invalid tool call IDs')
         identifiers.add(identifier)
         calls.append({'id': identifier, 'type': 'function', 'function': {
-            'name': function['name'], 'arguments': arguments}})
+            'name': name, 'arguments': arguments}})
     if calls:
         result['tool_calls'] = calls
     prompt_tokens, completion_tokens = payload.get('prompt_eval_count', 0), payload.get('eval_count', 0)

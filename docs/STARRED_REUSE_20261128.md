@@ -27,3 +27,5 @@ model and measured quality/resource results. The starred PrivateLM Flutter
 client duplicates current model setup/UI concerns and is a reference rather
 than an additional runtime. No cloud account, model download or live inference
 was enabled by this repair.
+
+The adapter's structural validation is also byte-bounded: at most 32 calls, 64 levels, 10,000 nodes per call, 256 KiB serialized arguments per call, and 1 MiB total arguments per response. Function names and call IDs are capped at 256 characters. These are transport limits, not execution grants; the existing capability/permission checks still decide whether any downstream invocation is authorized.

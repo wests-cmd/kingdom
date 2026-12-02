@@ -1,6 +1,7 @@
 import json
 import pytest
-from backend.models.ollama_chat import request_body, response_payload, NativeChatProtocolError
+from backend.models.ollama_chat import (request_body, response_payload, NativeChatProtocolError,
+    MAX_TOOL_ARGUMENT_BYTES, MAX_TOOL_ARGUMENT_TOTAL_BYTES, MAX_TOOL_CALLS)
 
 
 PROFILE = {'model': 'configured', 'num_ctx': 4096, 'ollama_think': False}
@@ -144,3 +145,61 @@ def test_tool_choice_none_removes_offered_tools_and_rejects_calls():
     body = {**request(), 'tool_choice': 'none'}
     assert 'tools' not in request_body(PROFILE, body, 64)
     with pytest.raises(RuntimeError): response_payload(PROFILE, response(), body)
+
+
+def test_tool_arguments_reject_single_value_over_byte_limit():
+    payload = response()
+    payload['message']['tool_calls'][0]['function']['arguments'] = {
+        'payload': 'x' * (MAX_TOOL_ARGUMENT_BYTES + 1)}
+    with pytest.raises(NativeChatProtocolError, match='invalid'):
+        response_payload(PROFILE, payload, request())
+
+
+def test_tool_arguments_reject_json_escape_expansion_over_byte_limit():
+    payload = response()
+    payload['message']['tool_calls'][0]['function']['arguments'] = {
+        'payload': '\x00' * 50_000}
+    with pytest.raises(NativeChatProtocolError, match='invalid'):
+        response_payload(PROFILE, payload, request())
+
+
+def test_tool_arguments_reject_aggregate_bytes_across_calls():
+    payload = response()
+    payload['message']['tool_calls'] = [
+        {'id': f'call-{index}', 'function': {
+            'name': 'run', 'arguments': {'payload': 'x' * 220_000}}}
+        for index in range(5)
+    ]
+    call_request = request()
+    call_request['parallel_tool_calls'] = True
+    with pytest.raises(NativeChatProtocolError, match='invalid'):
+        response_payload(PROFILE, payload, call_request())
+
+
+def test_native_tool_call_count_is_bounded():
+    payload = response()
+    payload['message']['tool_calls'] = [
+        {'id': f'call-{index}', 'function': {
+            'name': 'run', 'arguments': {}}}
+        for index in range(MAX_TOOL_CALLS + 1)
+    ]
+    call_request = request()
+    call_request['parallel_tool_calls'] = True
+    with pytest.raises(NativeChatProtocolError, match='too many'):
+        response_payload(PROFILE, payload, call_request)
+
+
+@pytest.mark.parametrize('field,value', [
+    ('name', 'n' * 257),
+    ('id', 'i' * 257),
+])
+def test_native_tool_names_and_ids_have_bounded_lengths(field, value):
+    payload = response()
+    call = payload['message']['tool_calls'][0]
+    if field == 'name':
+        call['function']['name'] = value
+    else:
+        call['id'] = value
+    with pytest.raises(NativeChatProtocolError, match='invalid'):
+        response_payload(PROFILE, payload, request())
+
