@@ -4,6 +4,7 @@ pyyaml
 pydantic
 websockets
 httpx
+pytest==9.1.1
 asyncio
 cryptography
 psutil
