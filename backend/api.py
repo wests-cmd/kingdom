@@ -1271,10 +1271,12 @@ def handle_cluster_rpc(request: RPCMessageRequest):
             # The durable lease manager enforces exact integer type and equality.
             fencing_token = payload.get("fencing_token")
             output = payload.get("output")
-            task = engine.tasks.get(task_id)
+            # Read the current durable task version; the cache is only a projection.
+            task = engine.tasks.repo.get(task_id)
             if not task or task["status"].lower() != "leased" or payload.get("lease_id") != task.get("lease_id"):
                 raise HTTPException(status_code=403, detail="Result must refer to the exact active task lease")
-            if not capability_authorizer.is_capability_granted(sender_id, task.get("metadata", {}).get("capability", "compute")):
+            required_capability = task.get("metadata", {}).get("capability", "compute")
+            if not capability_authorizer.is_capability_granted(sender_id, required_capability):
                 raise HTTPException(status_code=403, detail="Worker no longer holds the task capability")
 
             node = node_registry.get_node(executed_by)
@@ -1286,22 +1288,32 @@ def handle_cluster_rpc(request: RPCMessageRequest):
                 raise HTTPException(status_code=403, detail=f"Executing node '{executed_by}' is in restricted state: {state_val}.")
 
             try:
-                task_lease_manager.validate_lease_execution(task_id, executed_by, fencing_token)
-            except Exception as exc:
-                raise HTTPException(status_code=403, detail=f"Task lease fencing error: {str(exc)}")
+                if payload.get("status") == "failed":
+                    failed = engine.tasks.accept_leased_result(
+                        task_lease_manager, task_id, executed_by, payload.get("lease_id"),
+                        fencing_token, task["version"],
+                        error="Remote operation failed: " + str(payload.get("error", "No verified outcome"))[:500],
+                    )
+                    engine.events.publish("task.failed", failed)
+                    return {"status": "ok", "failed": failed}
 
-            if payload.get("status") == "failed":
-                failed = engine.tasks.fail(task_id, "Remote operation failed: " + str(payload.get("error", "No verified outcome"))[:500])
-                task_lease_manager.revoke_lease(task_id)
-                engine.events.publish("task.failed", failed)
-                return {"status": "ok", "failed": failed}
-            from backend.runtime.execution import verify_request_result
-            try:
-                verification = verify_request_result(task, output, allow_local_model=False)
-            except Exception as exc:
-                raise HTTPException(status_code=422, detail="Independent result verification failed") from exc
-            completed = engine.tasks.complete(task_id, result={"output": output, "executed_by": sender_id, "verification": verification})
-            task_lease_manager.revoke_lease(task_id)
+                from backend.runtime.execution import verify_request_result
+                try:
+                    verification = verify_request_result(task, output, allow_local_model=False)
+                except Exception as exc:
+                    raise HTTPException(status_code=422, detail="Independent result verification failed") from exc
+                completed = engine.tasks.accept_leased_result(
+                    task_lease_manager, task_id, executed_by, payload.get("lease_id"),
+                    fencing_token, task["version"],
+                    result={"output": output, "executed_by": sender_id, "verification": verification},
+                )
+            except PermissionError as exc:
+                raise HTTPException(
+                    status_code=403,
+                    detail="Task lease, node state, or capability changed before result acceptance",
+                ) from exc
+            except (TypeError, ValueError) as exc:
+                raise HTTPException(status_code=422, detail="Task result could not be durably accepted") from exc
             engine.memory.record_task(completed)
             engine.events.publish("task.completed", {"task_id": task_id, "executed_by": executed_by})
             return {"status": "ok", "completed": completed}

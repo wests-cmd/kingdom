@@ -13,7 +13,7 @@ from backend.cluster.task_leasing import TaskLeaseManager
 from backend.cluster.transport import RPCMessage
 from backend.runtime.tasks import TaskManager
 from backend.storage.db import Database
-from backend.storage.repository import TaskRepository
+from backend.storage.repository import KnightRepository, TaskRepository
 
 import backend.cluster.transport as transport_module
 import backend.storage.db as database_module
@@ -22,7 +22,7 @@ import backend.storage.db as database_module
 MISSING = object()
 
 
-def install_rpc_task(tmp_path, monkeypatch):
+def install_rpc_task(tmp_path, monkeypatch, metadata=None):
     database = Database(tmp_path / "task-result-fencing.db")
     monkeypatch.setattr(database_module, "db", database)
 
@@ -30,10 +30,21 @@ def install_rpc_task(tmp_path, monkeypatch):
     worker = KnightIdentity("KN-task-result-fencing", "Fencing test worker")
     node = SimpleNamespace(
         node_state=NodeState.CONNECTED.value,
+        granted_capabilities=["compute"],
         connection_metadata={},
         kingdom_id=commander.node_id,
         public_identity=worker.get_public_identity(),
     )
+    KnightRepository(database).save({
+        "id": worker.node_id,
+        "role": "knight",
+        "status": NodeState.CONNECTED.value,
+        "node_state": NodeState.CONNECTED.value,
+        "capabilities": ["compute"],
+        "granted_capabilities": ["compute"],
+        "health": "healthy",
+        "last_heartbeat": 1.0,
+    })
     registry = SimpleNamespace(
         get_node=lambda node_id: node if node_id == worker.node_id else None
     )
@@ -42,7 +53,10 @@ def install_rpc_task(tmp_path, monkeypatch):
     monkeypatch.setattr(transport_module, "node_registry", registry)
 
     tasks = TaskManager(TaskRepository(database))
-    task = tasks.create("A harmless leased fixture task", {"capability": "compute"})
+    task = tasks.create(
+        "A harmless leased fixture task",
+        {"capability": "compute", **(metadata or {})},
+    )
     leases = TaskLeaseManager(database=database)
     lease = leases.issue_and_claim(
         task["id"], worker.node_id, "compute", expected_version=task["version"]
@@ -107,6 +121,78 @@ def test_signed_task_result_rejects_missing_or_nonexact_fencing_token(
     assert rejected.value.status_code == 403
     assert tasks.repo.get(task["id"])["status"] == "leased"
     assert leases.validate_lease_execution(task["id"], worker.node_id, lease.fencing_token)
+
+
+
+def test_signed_task_result_with_exact_fencing_token_accepts_verified_tool_output(tmp_path, monkeypatch):
+    tool = "text.analyze@1.0.0"
+    metadata = {"tool": tool, "tool_parameters": {"text": "fixture"}}
+    commander, worker, tasks, leases, task, lease = install_rpc_task(tmp_path, monkeypatch, metadata)
+    from backend.runtime.execution import HANDLERS
+
+    output = {"kind": "native_tool", "tool": tool, "output": HANDLERS[tool]({"text": "fixture"})}
+    payload = {
+        "task_id": task["id"],
+        "executed_by": worker.node_id,
+        "lease_id": lease.lease_id,
+        "fencing_token": lease.fencing_token,
+        "status": "completed",
+        "output": output,
+    }
+    result = api.handle_cluster_rpc(
+        signed_result(commander, worker, payload, "exact-fence-success")
+    )
+
+    assert result["status"] == "ok"
+    assert result["completed"]["status"] == "completed"
+    assert result["completed"]["result"]["verification"]["state"] == "VERIFIED"
+    assert tasks.repo.get(task["id"])["status"] == "completed"
+    with pytest.raises(PermissionError):
+        leases.validate_lease_execution(task["id"], worker.node_id, lease.fencing_token)
+
+
+@pytest.mark.parametrize("interleaving", ["lease_revoke", "grant_revoke", "node_revoke", "emergency_stop"])
+def test_signed_task_result_cannot_win_after_concurrent_authority_change(
+    tmp_path, monkeypatch, interleaving
+):
+    commander, worker, tasks, leases, task, lease = install_rpc_task(tmp_path, monkeypatch)
+    payload = {
+        "task_id": task["id"],
+        "executed_by": worker.node_id,
+        "lease_id": lease.lease_id,
+        "fencing_token": lease.fencing_token,
+        "status": "failed",
+        "error": "This fixture result must be rejected after authority changes.",
+    }
+    request = signed_result(commander, worker, payload, f"authority-race-{interleaving}")
+    accept = leases.accept_result
+    database = leases.db
+
+    def change_authority_before_atomic_accept(*args, **kwargs):
+        if interleaving == "lease_revoke":
+            leases.revoke_lease(task["id"])
+        elif interleaving == "grant_revoke":
+            KnightRepository(database).update_granted_capabilities(worker.node_id, [])
+        elif interleaving == "node_revoke":
+            with database.get_connection() as conn:
+                conn.execute("BEGIN IMMEDIATE")
+                conn.execute(
+                    "UPDATE knights SET node_state='REVOKED',status='REVOKED',granted_capabilities_json='[]' WHERE id=?",
+                    (worker.node_id,),
+                )
+                conn.commit()
+        elif interleaving == "emergency_stop":
+            leases.emergency_stop("owner", "interleaved result acceptance test")
+        return accept(*args, **kwargs)
+
+    monkeypatch.setattr(leases, "accept_result", change_authority_before_atomic_accept)
+    with pytest.raises(HTTPException) as rejected:
+        api.handle_cluster_rpc(request)
+
+    assert rejected.value.status_code == 403
+    retained = tasks.repo.get(task["id"])
+    assert retained["status"] in {"leased", "RECOVERY_REQUIRED"}
+    assert retained["result"] is None
 
 
 def test_signed_task_result_with_exact_fencing_token_keeps_failure_receipt_path(

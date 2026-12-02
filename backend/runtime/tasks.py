@@ -293,6 +293,21 @@ class TaskManager:
         return deepcopy(task)
 
     @synchronized
+    def accept_leased_result(self, lease_manager, task_id: str, node_id: str, lease_id: str,
+                             fencing_token: int, expected_version: int, *, result=None, error=None) -> dict[str, Any]:
+        """Commit a signed worker outcome through the existing durable lease authority."""
+        accepted = lease_manager.accept_result(
+            task_id, node_id, lease_id, fencing_token, expected_version,
+            result=result, error=error,
+        )
+        self._tasks[task_id] = accepted
+        try:
+            self._queue.remove(task_id)
+        except ValueError:
+            pass
+        return deepcopy(accepted)
+
+    @synchronized
     def fail(self, task_id: str, error: str) -> dict[str, Any]:
         task = deepcopy(self._require_running(task_id))
         task.update(status="failed", error=error, completed_at=_timestamp())
