@@ -364,8 +364,12 @@ class KnightRepository:
                         metadata = json.loads(task["metadata_json"] or "{}")
                     except (TypeError, ValueError):
                         metadata = None
-                    required = metadata.get("capability", "compute") if isinstance(metadata, dict) else None
-                    if isinstance(required, str) and required not in removed:
+                    from backend.cluster.capabilities import task_required_capabilities
+                    required = task_required_capabilities(metadata)
+                    # A task may have one primary lease scope plus additional
+                    # conjunctive tool capabilities. Removing any requirement
+                    # must fence the task; malformed metadata fails closed.
+                    if required is not None and not (set(required) & removed):
                         continue
                     held = conn.execute(
                         """UPDATE tasks SET status='RECOVERY_REQUIRED',cancellation_requested=1,
