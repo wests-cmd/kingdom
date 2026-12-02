@@ -372,6 +372,11 @@ class KnightRepository:
                             "UPDATE leases SET revoked=1 WHERE task_id=? AND node_id=? AND revoked=0",
                             (task["id"], node_id),
                         )
+            if held_task_ids:
+                conn.execute(
+                    "UPDATE knights SET current_task=NULL,updated_at=? WHERE id=?",
+                    (now, node_id),
+                )
             saved = conn.execute("SELECT * FROM knights WHERE id=?", (node_id,)).fetchone()
             conn.commit()
             return self._row_to_dict(saved), held_task_ids
