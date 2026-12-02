@@ -1,5 +1,10 @@
 """Real SQLite admission races: no stale dispatcher can overwrite retained work."""
+import json
+import subprocess
+import sys
+import time
 from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
 
 import pytest
 
@@ -112,13 +117,102 @@ def test_local_execution_identity_is_per_attempt_and_rejects_stale_results(tmp_p
     assert completed["result"]["receipt"] == "current second attempt"
 
 def test_scheduler_sees_tasks_admitted_by_another_controller_process(tmp_path):
-    first, second = managers(tmp_path)
-    created = first.create("visible across schedulers", metadata())
+    database_path = tmp_path / "cross-process-admission.db"
+    repository_root = Path(__file__).resolve().parents[1]
+    script = """
+import json
+import sys
+import time
+from pathlib import Path
+from backend.runtime.tasks import TaskManager
+from backend.storage.db import Database
+from backend.storage.repository import TaskRepository
 
-    claimed = second.claim_next()
+database = Database(sys.argv[1])
+manager = TaskManager(TaskRepository(database))
+if sys.argv[2] == "create":
+    task = manager.create("visible across controller processes", {
+        "actor": "owner",
+        "tool": "text.analyze@1.0.0",
+        "tool_parameters": {"text": "approved"},
+    })
+    print(json.dumps({"task": task}))
+    raise SystemExit(0)
 
-    assert claimed is not None
+ready = Path(sys.argv[3])
+gate = Path(sys.argv[4])
+ready.write_text("ready", encoding="utf-8")
+deadline = time.monotonic() + 15
+while not gate.exists():
+    if time.monotonic() >= deadline:
+        raise TimeoutError("claim barrier was not released")
+    time.sleep(0.01)
+print(json.dumps({"task": manager.claim_next()}))
+"""
+
+    def run_create():
+        completed = subprocess.run(
+            [sys.executable, "-c", script, str(database_path), "create"],
+            cwd=repository_root,
+            capture_output=True,
+            text=True,
+            timeout=20,
+            check=False,
+        )
+        assert completed.returncode == 0, completed.stderr
+        return json.loads(completed.stdout.splitlines()[-1])["task"]
+
+    created = run_create()
+    gate = tmp_path / "release-claims"
+    processes = []
+    outcomes = []
+    try:
+        for index in range(2):
+            ready = tmp_path / f"claim-ready-{index}"
+            process = subprocess.Popen(
+                [sys.executable, "-c", script, str(database_path), "claim",
+                 str(ready), str(gate)],
+                cwd=repository_root,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                text=True,
+            )
+            processes.append(process)
+            deadline = time.monotonic() + 20
+            while not ready.exists():
+                if process.poll() is not None:
+                    stdout, stderr = process.communicate()
+                    raise AssertionError(
+                        f"Claim process exited before readiness: {stdout!r} {stderr!r}"
+                    )
+                if time.monotonic() >= deadline:
+                    raise AssertionError("Claim process did not become ready")
+                time.sleep(0.01)
+
+        # Both independent processes have opened the same WAL database and
+        # initialized their scheduler before either is allowed to claim.
+        gate.write_text("go", encoding="utf-8")
+        for process in processes:
+            stdout, stderr = process.communicate(timeout=20)
+            assert process.returncode == 0, stderr
+            outcomes.append(json.loads(stdout.splitlines()[-1])["task"])
+    finally:
+        if not gate.exists():
+            gate.write_text("abort", encoding="utf-8")
+        for process in processes:
+            if process.poll() is None:
+                process.kill()
+            if process.stdout is not None and process.stderr is not None:
+                process.communicate()
+
+    claims = [task for task in outcomes if task is not None]
+    assert len(claims) == 1
+    claimed = claims[0]
     assert claimed["id"] == created["id"]
     assert claimed["status"] == "running"
     assert claimed["execution_id"]
+
+    retained = TaskRepository(Database(database_path)).get(created["id"])
+    assert retained["status"] == "running"
+    assert retained["execution_id"] == claimed["execution_id"]
 
