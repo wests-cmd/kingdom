@@ -78,3 +78,10 @@ DT1's reported 3.7 GiB RAM, approximately 1.44 GiB available RAM, no usable VRAM
 ## Acceptance tests
 
 The associated test suite covers local-vs-remote claim races on one database, restart persistence, exact holder/fencing checks, approval reacquisition, verified local and remote process-stop release, ambiguous result recovery, lease/emergency-stop retention, external Model Matrix reservation, and explicit owner reconciliation. CI results are recorded on the associated pull request; this document alone is not deployment evidence.
+
+
+## Completion and failure semantics
+
+A heavy task may reach `completed` only through `TaskManager.complete` or the signed remote-result acceptance path. Direct status transitions to `completed` are rejected for heavy work so they cannot bypass the resource ledger. Automatic release requires an independently verified native-tool result, an integer process exit code, and no timeout; if an output-truncation field is present it must be explicitly false. The task terminal update, release evidence digest and slot release are committed together.
+
+A timeout, missing receipt, lease expiry, worker loss, or ambiguous result keeps the slot in `RECOVERY_REQUIRED`. It is not released by TTL. The owner reconciliation utility requires exact active-task identity plus a local evidence file; it marks affected tasks for recovery review, revokes their stale leases and records the evidence digest before releasing the slot.
