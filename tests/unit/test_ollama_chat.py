@@ -167,7 +167,7 @@ def test_tool_arguments_reject_aggregate_bytes_across_calls():
     payload = response()
     payload['message']['tool_calls'] = [
         {'id': f'call-{index}', 'function': {
-            'name': 'run', 'arguments': {'payload': 'x' * 220_000}}}
+            'name': 'run', 'arguments': {'payload': 'x' * (MAX_TOOL_ARGUMENT_TOTAL_BYTES // 5)}}}
         for index in range(5)
     ]
     call_request = request()
@@ -269,3 +269,12 @@ def test_request_history_rejects_deep_arguments_and_oversized_identifiers():
         body['messages'] = [{'role': 'assistant', 'content': '', 'tool_calls': [call]}]
         with pytest.raises(ValueError):
             request_body(PROFILE, body, 64)
+
+def test_request_history_rejects_oversized_json_argument_text_before_parsing():
+    body = request()
+    raw = '{"payload":"' + ('x' * (MAX_TOOL_ARGUMENT_BYTES + 1)) + '"}'
+    body['messages'] = [{'role': 'assistant', 'content': '', 'tool_calls': [
+        {'id': 'call-1', 'function': {'name': 'read_file', 'arguments': raw}}
+    ]}]
+    with pytest.raises(ValueError, match='input exceeds byte limits'):
+        request_body(PROFILE, body, 64)
