@@ -21,8 +21,9 @@ def is_heavy_task(metadata):
         return False
     tool = metadata.get("tool")
     capability = metadata.get("capability")
+    resource_class = metadata.get("resource_class")
     return (
-        metadata.get("resource_class") in HEAVY_RESOURCE_CLASSES
+        (isinstance(resource_class, str) and resource_class in HEAVY_RESOURCE_CLASSES)
         or capability == "process.execute"
         or metadata.get("allow_process") is True
         or (isinstance(tool, str) and (
@@ -205,6 +206,8 @@ def backfill_legacy_active_tasks(conn):
             metadata = json.loads(row["metadata_json"] or "{}")
         except (TypeError, ValueError):
             metadata = {"resource_class": "heavy"}
+        if not isinstance(metadata, dict):
+            metadata = {"resource_class": "heavy"}
         if is_heavy_task(metadata):
             active.append(row)
     if not active:
@@ -224,7 +227,7 @@ def backfill_legacy_active_tasks(conn):
         execution_id = "legacy-conflict"
         node_id = "migration"
         receipt = {"kind": "legacy_active_task_conflict",
-                   "task_ids": [task["id"] for task in active],
+                   "task_ids": [task["id"] for task in active[:100]], "task_count": len(active),
                    "automatic_release": False}
         reason = "upgrade found multiple active heavy tasks; owner reconciliation required"
     encoded = _receipt_json(receipt)
