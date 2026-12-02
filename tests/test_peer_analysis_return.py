@@ -23,6 +23,14 @@ def responsive_pair(offered):
     node = NodeInfo('worker', fingerprint=native_worker.identity.fingerprint,
         public_identity=native_worker.identity.get_public_identity(), granted_capabilities=['compute'],
         connection_metadata={'native_analysis_return': True})
+    # The atomic acceptance transaction reads the current grant from the
+    # controller's durable Knight repository, not this in-memory projection.
+    KnightRepository(database).save({
+        'id': 'worker', 'role': 'knight', 'node_state': 'CONNECTED',
+        'status': 'CONNECTED', 'capabilities': ['compute'],
+        'granted_capabilities': ['compute'], 'health': 'healthy',
+        'last_heartbeat': time.time(),
+    })
     calls = []
 
     async def exchange(peer, message):
@@ -44,8 +52,11 @@ def responsive_pair(offered):
         selected = tasks.get(payload['task_id'])
         leases.validate_lease_execution(selected['id'], 'worker', payload['fencing_token'])
         verified = verify_request_result(selected, payload['output'], allow_local_model=False)
-        completed = tasks.complete(selected['id'], {'output': payload['output'], 'verification': verified, 'executed_by': 'worker'})
-        leases.revoke_lease(selected['id'])
+        completed = tasks.accept_leased_result(
+            leases, selected['id'], 'worker', payload['lease_id'],
+            payload['fencing_token'], selected['version'],
+            result={'output': payload['output'], 'verification': verified, 'executed_by': 'worker'},
+        )
         return {'completed': completed}
 
     return database, controller, engine, leases, accept, calls, offer
