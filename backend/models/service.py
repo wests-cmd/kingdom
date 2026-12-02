@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+from contextlib import aclosing, asynccontextmanager
 from dataclasses import dataclass
 
 import httpx
@@ -36,10 +37,65 @@ class ModelService:
         ollama = await self.ollama.health()
         return {"default_provider": self.default_provider, "ollama": ollama, "openai_compatible": {"configured": bool(self.openai_url and self.openai_key)}, "usage": self.usage}
 
-    def require_legacy_local_ollama_headroom(self):
-        """Reuse profile admission for legacy Ollama routes without measuring remote hosts."""
+    def require_legacy_local_ollama_headroom(self, profile=None):
+        """Reject gross local pressure without treating controller RAM as remote evidence."""
         from backend.models.capacity import require_local_headroom
-        require_local_headroom({'endpoint': self.ollama.base_url, 'provider': 'ollama'})
+        require_local_headroom(profile or {'endpoint': self.ollama.base_url, 'provider': 'ollama'})
+
+    def _legacy_ollama_capacity_context(self, model):
+        """Build a transient admission profile from the existing saved endpoint inventory."""
+        from backend.models.profiles import ModelProfiles, normalize_model_endpoint
+        from backend.storage.db import db
+
+        endpoint = normalize_model_endpoint(self.ollama.base_url)
+        configured = ModelProfiles(db).list()
+        matching = [
+            profile for profile in configured
+            if normalize_model_endpoint(profile.get('endpoint')) == endpoint
+        ]
+        computer_ids = {
+            profile.get('computer_id') for profile in matching
+            if profile.get('computer_id')
+        }
+        computer_id = next(iter(computer_ids)) if len(computer_ids) == 1 else None
+        relevant = [
+            profile for profile in configured
+            if normalize_model_endpoint(profile.get('endpoint')) == endpoint
+            or (computer_id and profile.get('computer_id') == computer_id)
+        ]
+        signature = tuple(sorted(
+            (
+                str(profile['id']),
+                str(profile.get('updated_at', '')),
+                normalize_model_endpoint(profile.get('endpoint')),
+                profile.get('computer_id') or '',
+                profile.get('max_parallel', 1),
+            )
+            for profile in relevant
+        ))
+        candidate = {
+            'id': 'legacy-ollama',
+            'provider': 'ollama',
+            'endpoint': endpoint,
+            'model': model,
+            'max_parallel': 4 if matching else 1,
+        }
+        if computer_id:
+            candidate['computer_id'] = computer_id
+        return candidate, configured, signature
+
+    @asynccontextmanager
+    async def _legacy_ollama_capacity(self, model):
+        """Hold the shared process-wide endpoint/computer lease through provider completion."""
+        from backend.models.capacity import capacity
+
+        candidate, server_profiles, signature = self._legacy_ollama_capacity_context(model)
+        async with capacity.acquire([candidate], server_profiles=server_profiles):
+            current, _, current_signature = self._legacy_ollama_capacity_context(model)
+            if current != candidate or current_signature != signature:
+                raise ValueError('Model server capacity configuration changed while waiting; retry the request')
+            self.require_legacy_local_ollama_headroom(current)
+            yield
 
     async def generate(self, prompt, model=None, provider=None, profile=None, images=None):
         if not profile and not model and not provider:
@@ -54,8 +110,8 @@ class ModelService:
         provider = provider or self.default_provider
         model = model or self.router.route(prompt)
         if provider == "ollama":
-            self.require_legacy_local_ollama_headroom()
-            payload = await self.ollama.generate(model, prompt)
+            async with self._legacy_ollama_capacity(model):
+                payload = await self.ollama.generate(model, prompt)
             result = ModelResult("ollama", model, payload.get("response", ""), {"prompt_tokens": payload.get("prompt_eval_count", 0), "completion_tokens": payload.get("eval_count", 0)})
         elif provider == "openai_compatible":
             result = await self._generate_openai_compatible(model, prompt)
@@ -269,9 +325,10 @@ class ModelService:
         model = model or self.router.route(prompt)
         if provider != "ollama":
             raise RuntimeError("Streaming currently requires the Ollama provider")
-        self.require_legacy_local_ollama_headroom()
-        async for token in self.ollama.stream(model, prompt):
-            yield token
+        async with self._legacy_ollama_capacity(model):
+            async with aclosing(self.ollama.stream(model, prompt)) as provider_stream:
+                async for token in provider_stream:
+                    yield token
 
     async def _generate_openai_compatible(self, model, prompt):
         if not self.openai_url or not self.openai_key:
