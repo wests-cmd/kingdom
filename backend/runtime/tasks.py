@@ -27,11 +27,11 @@ VALID_TASK_TRANSITIONS = {
     "VALIDATING": ["WAITING_AUTHORIZATION", "WAITING_APPROVAL", "QUEUED", "BLOCKED", "CANCELLED"],
     "WAITING_AUTHORIZATION": ["AUTHORIZED", "BLOCKED", "CANCELLED"],
     "WAITING_APPROVAL": ["APPROVED", "DENIED", "QUEUED", "BLOCKED", "CANCELLED"],
-    "AUTHORIZED": ["QUEUED", "LEASED", "RUNNING", "CANCELLED"],
-    "QUEUED": ["WAITING_APPROVAL", "LEASED", "RUNNING", "CANCELLED", "EXPIRED"],
-    "LEASED": ["RUNNING", "CANCELLED", "EXPIRED", "RECOVERY_REQUIRED"],
-    "RUNNING": ["WAITING_APPROVAL", "VERIFYING", "SUCCEEDED", "COMPLETED", "FAILED", "QUEUED", "RECOVERY_REQUIRED", "CANCELLED"],
-    "VERIFYING": ["SUCCEEDED", "COMPLETED", "FAILED", "RECOVERY_REQUIRED"],
+    "AUTHORIZED": ["QUEUED", "CANCELLED"],
+    "QUEUED": ["WAITING_APPROVAL", "CANCELLED", "EXPIRED"],
+    "LEASED": ["CANCELLED", "EXPIRED", "RECOVERY_REQUIRED"],
+    "RUNNING": ["WAITING_APPROVAL", "VERIFYING", "RECOVERY_REQUIRED"],
+    "VERIFYING": ["RECOVERY_REQUIRED"],
     "SUCCEEDED": [],
     "COMPLETED": [],
     "FAILED": ["QUEUED", "RECOVERY_REQUIRED"],
@@ -216,6 +216,12 @@ class TaskManager:
 
         cur_status_upper = task["status"].upper()
         new_status_upper = new_status.upper()
+
+        if new_status_upper in {"RUNNING", "LEASED"}:
+            raise ValueError("Task execution states can only be entered through a durable claim operation")
+        if (cur_status_upper in {"RUNNING", "LEASED"}
+                and new_status_upper in {"QUEUED", "SUCCEEDED", "COMPLETED", "FAILED", "CANCELLED"}):
+            raise ValueError("Active task transitions must use execution-fenced completion/retry or recovery")
 
         if cur_status_upper != new_status_upper:
             allowed = VALID_TASK_TRANSITIONS.get(cur_status_upper, [])
