@@ -14,6 +14,20 @@ SUPPORTED_CAPABILITIES = [
     "ai_map_access"
 ]
 
+
+def task_required_capabilities(metadata):
+    """Return all conjunctive execution capabilities, or None if malformed."""
+    if not isinstance(metadata, dict):
+        return None
+    primary = metadata.get("capability", "compute")
+    additional = metadata.get("required_capabilities", [])
+    if not isinstance(primary, str) or not primary:
+        return None
+    if (not isinstance(additional, (list, tuple))
+            or any(not isinstance(value, str) or not value for value in additional)):
+        return None
+    return tuple(dict.fromkeys([primary, *additional]))
+
 class CapabilityAuthorizer:
     @staticmethod
     def approve_node_and_capabilities(node_id: str, granted_capabilities: List[str]) -> Optional[Dict[str, Any]]:
