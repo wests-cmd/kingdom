@@ -102,10 +102,12 @@ class TaskRepository:
     def list_all(self, status=None, limit=100):
         with self.db.get_connection() as conn:
             cursor = conn.cursor()
-            if limit is None:
+            if limit is None and status:
+                cursor.execute("SELECT * FROM tasks WHERE lower(status)=lower(?) ORDER BY created_at ASC", (status,))
+            elif limit is None:
                 cursor.execute("SELECT * FROM tasks ORDER BY created_at ASC")
             elif status:
-                cursor.execute("SELECT * FROM tasks WHERE status = ? ORDER BY updated_at DESC LIMIT ?", (status, limit))
+                cursor.execute("SELECT * FROM tasks WHERE lower(status)=lower(?) ORDER BY updated_at DESC LIMIT ?", (status, limit))
             else:
                 cursor.execute("SELECT * FROM tasks ORDER BY updated_at DESC LIMIT ?", (limit,))
             rows = cursor.fetchall()
