@@ -648,6 +648,35 @@ async def test_capacity_normalizes_hostname_case_and_default_port_aliases():
 
 
 @pytest.mark.asyncio
+@pytest.mark.asyncio
+async def test_capacity_normalizes_idna_and_trailing_dns_dot_aliases():
+    slots = ModelCapacity()
+    first = {'id': 'a', 'computer_id': 'worker-a',
+             'endpoint': 'https://BÜCHER.example.:443/v1', 'max_parallel': 1}
+    second = {'id': 'b', 'computer_id': 'worker-b',
+              'endpoint': 'https://xn--bcher-kva.example/v1', 'max_parallel': 1}
+    configured = [first, second]
+
+    async with slots.acquire([first], server_profiles=configured):
+        with pytest.raises(TimeoutError):
+            async with slots.acquire([second], wait_seconds=.05, server_profiles=configured):
+                pass
+
+
+@pytest.mark.asyncio
+async def test_capacity_normalizes_ipv6_literal_compression():
+    slots = ModelCapacity()
+    first = {'id': 'a', 'computer_id': 'worker-a',
+             'endpoint': 'https://[2001:0db8:0:0:0:0:0:1]:443/v1', 'max_parallel': 1}
+    second = {'id': 'b', 'computer_id': 'worker-b',
+              'endpoint': 'https://[2001:db8::1]/v1', 'max_parallel': 1}
+    configured = [first, second]
+
+    async with slots.acquire([first], server_profiles=configured):
+        with pytest.raises(TimeoutError):
+            async with slots.acquire([second], wait_seconds=.05, server_profiles=configured):
+                pass
+
 async def test_capacity_keeps_distinct_non_default_ports_separate():
     slots = ModelCapacity()
     first = {'id': 'a', 'computer_id': 'worker-a',
