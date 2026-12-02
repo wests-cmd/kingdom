@@ -356,6 +356,20 @@ async def test_same_endpoint_shares_capacity_across_different_computer_labels():
         assert all(row['max_parallel'] == 1 for row in rows)
 
 
+
+@pytest.mark.asyncio
+async def test_capacity_normalizes_localhost_and_ipv4_loopback_aliases():
+    slots = ModelCapacity()
+    local_name = {'id': 'local-name', 'endpoint': 'http://localhost:11434', 'max_parallel': 1}
+    local_ip = {'id': 'local-ip', 'endpoint': 'http://127.0.0.1:11434', 'max_parallel': 1}
+    configured = [local_name, local_ip]
+
+    async with slots.acquire([local_name], server_profiles=configured):
+        with pytest.raises(TimeoutError):
+            async with slots.acquire([local_ip], wait_seconds=.05, server_profiles=configured):
+                pass
+
+
 @pytest.mark.asyncio
 async def test_tool_calls_survive_authenticated_chat_sse(profiles):
     from backend.runtime.workspace_api import router
@@ -478,7 +492,7 @@ async def test_legacy_remote_ollama_stream_route_does_not_measure_controller_mem
     from types import SimpleNamespace
     from backend import api as api_module
     service = ModelService()
-    service.ollama.base_url = 'http://192.0.2.10:11434'
+    service.ollama.base_url = 'https://192.0.2.10:11434'
     def must_not_measure():
         raise AssertionError('Controller RAM is not remote Ollama host evidence')
     monkeypatch.setattr(psutil, 'virtual_memory', must_not_measure)
@@ -565,6 +579,43 @@ async def test_legacy_generate_shares_capacity_with_configured_profile_generatio
     assert (await legacy)['text'] == 'READY'
     assert (await configured)['text'] == 'READY'
     assert profile_started.is_set()
+    assert all(row['active'] == 0 for row in capacity_module.capacity.status(profiles.list()))
+
+
+
+@pytest.mark.asyncio
+async def test_legacy_ollama_capacity_rejects_profile_change_while_waiting(profiles, monkeypatch):
+    endpoint = 'http://127.0.0.1:11434'
+    save(profiles, 'configured', endpoint, computer_id='worker-a', max_parallel=1)
+    first_service, second_service = ModelService(), ModelService()
+    first_service.ollama.base_url = endpoint
+    second_service.ollama.base_url = endpoint
+    first_started = asyncio.Event()
+    release_first = asyncio.Event()
+    second_calls = []
+
+    async def held_first(model, prompt, stream=False):
+        first_started.set()
+        await release_first.wait()
+        return {'response': 'READY', 'prompt_eval_count': 1, 'eval_count': 1}
+
+    async def forbidden_second(model, prompt, stream=False):
+        second_calls.append((model, prompt))
+        return {'response': 'SHOULD_NOT_RUN', 'prompt_eval_count': 1, 'eval_count': 1}
+
+    monkeypatch.setattr(first_service.ollama, 'generate', held_first)
+    monkeypatch.setattr(second_service.ollama, 'generate', forbidden_second)
+    first = asyncio.create_task(first_service.generate('first', model='tiny', provider='ollama'))
+    await first_started.wait()
+    second = asyncio.create_task(second_service.generate('second', model='tiny', provider='ollama'))
+    await asyncio.sleep(.1)
+
+    save(profiles, 'configured', endpoint, computer_id='worker-a', max_parallel=2)
+    release_first.set()
+    assert (await first)['text'] == 'READY'
+    with pytest.raises(ValueError, match='capacity configuration changed'):
+        await second
+    assert second_calls == []
     assert all(row['active'] == 0 for row in capacity_module.capacity.status(profiles.list()))
 
 
