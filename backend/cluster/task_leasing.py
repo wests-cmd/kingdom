@@ -94,8 +94,8 @@ class TaskLeaseManager:
             seq = conn.execute("SELECT coalesce(max(fencing_token),0)+1 FROM leases WHERE task_id=?", (task_id,)).fetchone()[0]
             lease = TaskLease(task_id=task_id, assigned_node_id=assigned_node_id, fencing_token=seq,
                               capability_scope=capability_scope, expires_at=time.time()+self.default_ttl)
-            updated = conn.execute("UPDATE tasks SET status='leased',assigned_knight=?,lease_id=?,fencing_token=?,attempt=attempt+1,version=version+1,started_at=?,updated_at=? WHERE id=? AND lower(status)='queued' AND version=?",
-                                   (assigned_node_id, lease.lease_id, seq, str(time.time()), time.time(), task_id, expected_version))
+            updated = conn.execute("UPDATE tasks SET status='leased',execution_id=?,assigned_knight=?,lease_id=?,fencing_token=?,attempt=attempt+1,version=version+1,started_at=?,completed_at=NULL,result_json=NULL,error=NULL,cancellation_requested=0,updated_at=? WHERE id=? AND lower(status)='queued' AND version=?",
+                                   (lease.lease_id, assigned_node_id, lease.lease_id, seq, str(time.time()), time.time(), task_id, expected_version))
             if updated.rowcount != 1:
                 return None
             conn.execute("UPDATE leases SET revoked=1 WHERE task_id=?", (task_id,))
@@ -169,6 +169,7 @@ class TaskLeaseManager:
             task = repository._row_to_dict(task_row)
             if (task.get("status", "").lower() != "leased"
                     or task.get("version") != expected_version
+                    or task.get("execution_id") != lease_id
                     or task.get("lease_id") != lease_id
                     or task.get("assigned_knight") != node_id
                     or task.get("fencing_token") != fencing_token):
