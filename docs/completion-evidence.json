@@ -800,12 +800,13 @@
         {
           "source_sha": "d9a4856d3296a0b96a46acc54a753ad7986a95a4",
           "evidence_url": "https://github.com/wests-cmd/kingdom/actions/runs/46787923761",
-          "verifier": "GitHub Actions hosted CI; this is source-level and hosted packaging evidence, not a human security review or physical acceptance",
+          "verifier": "GitHub Actions hosted CI; SHA-256 from the Actions API build-manifest artifact; not a human security review or physical acceptance",
           "platform": "Linux x86_64 backend/frontend CI; Linux, Windows and Intel macOS native runners; Android debug and iOS Simulator",
           "command": "Backend Tests & Distributed E2E run 46787923761 (Python 3.12 pytest and frontend/desktop/mobile contract tests); native run 46787923561; mobile run 46787923613; documentation navigation run 46787923541.",
           "expected": "Direct task and harness submissions keep one durable scoped idempotency key through ambiguous retries; browser submission routes reject external/protocol-relative destinations before sending; changed intent conflicts.",
-          "actual": "Exact PR #200 head d9a4856d3296a0b96a46acc54a753ad7986a95a4 passed backend CI: 2,490 passed, 5 skipped, 1 warning. Native suites: Linux and Intel macOS 2,490 passed, 5 skipped; Windows 2,457 passed, 24 skipped. Android debug and iOS Simulator validation passed; signed IPA/APK jobs were skipped. Docs navigation and live download-inventory validation passed. The integrated retry path includes SDK per-instance opaque keys, caller-persisted keys for process-restart retries, browser per-tab storage, and the #252 same-origin route allowlist. Cross-tab and installed multi-host acceptance remain unverified.",
-          "observed_at": "2026-12-02T01:47:46Z"
+          "actual": "Exact PR #200 head d9a4856d3296a0b96a46acc54a753ad7986a95a4 passed backend CI: 2,490 passed, 5 skipped, 1 warning. Native suites: Linux and Intel macOS 2,490 passed, 5 skipped; Windows 2,457 passed, 24 skipped. Android debug and iOS Simulator validation passed; signed IPA/APK jobs were skipped. Docs navigation and live download-inventory validation passed. The integrated retry path includes SDK per-instance opaque keys, caller-persisted keys for process-restart retries, browser per-tab storage, and the #252 same-origin route allowlist. Cross-tab and installed multi-host acceptance remain unverified. Build-manifest artifact 15562025587 from native run 46787923561 has SHA-256 6c7943b462e9420a01c7653403e2f8f819a709dd22c6e1516c7186cdfa456ff5.",
+          "observed_at": "2026-12-02T01:47:46Z",
+          "sha256": "6c7943b462e9420a01c7653403e2f8f819a709dd22c6e1516c7186cdfa456ff5"
         }
       ]
     },
@@ -888,12 +889,13 @@
         {
           "source_sha": "d9a4856d3296a0b96a46acc54a753ad7986a95a4",
           "evidence_url": "https://github.com/wests-cmd/kingdom/actions/runs/46787923761",
-          "verifier": "GitHub Actions hosted CI; this is source-level and hosted packaging evidence, not a human security review or physical acceptance",
+          "verifier": "GitHub Actions hosted CI; SHA-256 from the Actions API build-manifest artifact; not a human security review or physical acceptance",
           "platform": "Linux x86_64 backend/frontend CI; Linux, Windows and Intel macOS native runners; Android debug and iOS Simulator",
           "command": "Backend Tests & Distributed E2E run 46787923761 (Python 3.12 pytest and frontend/desktop/mobile contract tests); native run 46787923561; mobile run 46787923613; documentation navigation run 46787923541.",
           "expected": "Automatic model, named-pool and planner routing share one fail-closed hosting-consent policy; profile revision is revalidated after capacity admission; model transport remains explicit-TLS, no-proxy and no-redirect.",
-          "actual": "Exact PR #200 head d9a4856d3296a0b96a46acc54a753ad7986a95a4 passed the same full hosted CI matrix. Source uses automatic_profile_eligible for automatic and named-pool routing, and planner_routing applies the same predicate before availability probes. Remote hosting=auto and remote self-hosted labels are excluded from automatic routing; remote Cloud requires explicit owner hosting=cloud; a computer_id label is not device authentication. Profile revision fencing covers pool_group and auto_select. The full backend suite passed 2,490 tests; no real small/medium/large model weights, remote HTTPS SSRF/DNS-rebinding proof, paired-host attestation or physical multi-computer inference was performed.",
-          "observed_at": "2026-12-02T01:47:46Z"
+          "actual": "Exact PR #200 head d9a4856d3296a0b96a46acc54a753ad7986a95a4 passed the same full hosted CI matrix. Source uses automatic_profile_eligible for automatic and named-pool routing, and planner_routing applies the same predicate before availability probes. Remote hosting=auto and remote self-hosted labels are excluded from automatic routing; remote Cloud requires explicit owner hosting=cloud; a computer_id label is not device authentication. Profile revision fencing covers pool_group and auto_select. The full backend suite passed 2,490 tests; no real small/medium/large model weights, remote HTTPS SSRF/DNS-rebinding proof, paired-host attestation or physical multi-computer inference was performed. Build-manifest artifact 15562025587 from native run 46787923561 has SHA-256 6c7943b462e9420a01c7653403e2f8f819a709dd22c6e1516c7186cdfa456ff5.",
+          "observed_at": "2026-12-02T01:47:46Z",
+          "sha256": "6c7943b462e9420a01c7653403e2f8f819a709dd22c6e1516c7186cdfa456ff5"
         }
       ]
     },

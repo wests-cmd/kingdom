@@ -173,3 +173,7 @@ The initial candidate did not reserve the HTTP streaming slot before the route r
 The legacy direct endpoint now reserves every matching computer-group label as well as the normalized endpoint. This preserves the existing regression where one endpoint is configured under different labels while ensuring the direct legacy path also shares capacity with other endpoints in every matching group. Conflicting hosting classifications fail closed. The profile-backed and legacy paths still use one ModelCapacity authority; no second scheduler was introduced.
 
 Focused regressions added: cross-service legacy generate/stream serialization; shared legacy/profile admission; localhost/127.0.0.1 aliasing; configuration mutation while waiting; cancellation and provider close; local-pressure recovery; remote no-controller-memory; pre-header HTTP capacity timeout; stream lease held before response and released after body; and cleanup when the body never starts. Exact integrated CI is pending; these tests are not marked passed here.
+
+## Evidence-ledger validation correction — 2026-12-02
+
+The first forward-port CI attempt failed before tests because the new COHERENCE-01 and COHERENCE-04 records omitted the required SHA-256. Both now reference the exact PR #200 build-manifest artifact 15562025587 from native run 46787923561, digest 6c7943b462e9420a01c7653403e2f8f819a709dd22c6e1516c7186cdfa456ff5. The original attempt is recorded as a schema failure only; it provides no test evidence. Exact corrected-head CI remains pending.
