@@ -44,7 +44,7 @@ def responsive_pair(offered):
         selected = tasks.get(payload['task_id'])
         leases.validate_lease_execution(selected['id'], 'worker', payload['fencing_token'])
         verified = verify_request_result(selected, payload['output'], allow_local_model=False)
-        completed = tasks.complete(selected['id'], {'output': payload['output'], 'verification': verified, 'executed_by': 'worker'})
+        completed = tasks.complete(selected['id'], {'output': payload['output'], 'verification': verified, 'executed_by': 'worker'}, execution_id=selected['execution_id'])
         leases.revoke_lease(selected['id'])
         return {'completed': completed}
 

@@ -26,6 +26,8 @@ from backend.cluster.pairing import pairing_manager
 from backend.cluster.capabilities import capability_authorizer
 from backend.cluster.capability_router import CapabilityRouter
 from backend.storage.db import Database
+from backend.storage.repository import KnightRepository, TaskRepository
+from backend.runtime.tasks import TaskManager
 from backend.cluster.task_leasing import TaskLeaseManager
 from backend.cluster.partition_resilience import PartitionEngine, RevocationPropagator
 from backend.security.credential_broker import CredentialBroker
@@ -39,7 +41,9 @@ def test_full_operational_chain_e2e(tmp_path):
     Simulates a complete task execution lifecycle through all Kingdom subsystems.
     """
     runtime = RuntimeEngine()
-    runtime.tasks.clear()
+    database = Database(tmp_path / "runtime.db")
+    runtime.tasks = TaskManager(TaskRepository(database))
+    runtime.lease_manager = TaskLeaseManager(database=database)
 
     # 1. Register Commander & Knight Identities
     commander = KingdomIdentity.get_or_create()
@@ -50,16 +54,35 @@ def test_full_operational_chain_e2e(tmp_path):
         "id": knight_coder.node_id,
         "role": NodeRole.CODER,
         "node_state": NodeState.CONNECTED.value,
-        "capabilities": ["coder.execute", "model.inference"],
-        "granted_capabilities": ["coder.execute", "model.inference"],
+        "capabilities": ["coder.execute", "model.inference", "compute"],
+        "granted_capabilities": ["coder.execute", "model.inference", "compute"],
         "hardware_profile": {"cpu_cores": 16, "vram_mb": 16384},
         "public_identity": knight_coder.get_public_identity(),
         "is_local": True
     })
+    
+    # The controller's task and lease authorities must share one durable store.
+    KnightRepository(database).save({
+        "id": knight_coder.node_id,
+        "role": "knight",
+        "status": NodeState.CONNECTED.value,
+        "node_state": NodeState.CONNECTED.value,
+        "capabilities": ["compute", "coder.execute", "model.inference"],
+        "granted_capabilities": ["compute", "coder.execute", "model.inference"],
+        "health": "healthy",
+        "last_heartbeat": time.time(),
+        "public_identity": knight_coder.get_public_identity(),
+        "fingerprint": knight_coder.fingerprint,
+        "kingdom_id": commander.node_id,
+        "is_local": False,
+    })
 
     # 3. User submits task intent
     user_prompt = "Run diagnostic analysis on codebase and optimize performance."
-    task = runtime.submit_task(user_prompt, metadata={"actor": "user_admin", "capability": "compute", "tool": "text.analyze@1.0.0"})
+    task = runtime.submit_task(user_prompt, metadata={
+        "actor": "user_admin", "capability": "compute", "tool": "text.analyze@1.0.0",
+        "execution_target": "remote", "assigned_knight": knight_coder.node_id,
+    })
     assert task["id"] is not None
     assert task["status"] == "queued"
 
@@ -68,10 +91,9 @@ def test_full_operational_chain_e2e(tmp_path):
     selected_node = router.select_best_node("coder.execute", min_vram_mb=8192)
     assert selected_node["node_id"] == knight_coder.node_id
 
-    # 5. Task Lease Manager issues monotonic fencing token
-    lease_mgr = TaskLeaseManager(database=Database(tmp_path / "leases.db"))
-    lease = lease_mgr.issue_lease(task["id"], knight_coder.node_id, "coder.execute")
-    assert lease.fencing_token == 1
+    # 5. Task and lease authority share the same durable SQLite database.
+    lease_mgr = runtime.lease_manager
+    assert lease_mgr.db.db_path == database.db_path
 
     # 6. Governance & Zero-Trust Authorization Check
     runtime.security.nodes.register_node("user_admin", capabilities=["coder.execute", "model.inference", "compute"])
@@ -96,14 +118,28 @@ def test_full_operational_chain_e2e(tmp_path):
     checkpoint_mgr.save_checkpoint(contract)
 
     # 8. Execution Sandbox & Outcome aggregation
-    claimed_task = runtime.tasks.claim_next()
+    claimed_task = runtime.tasks.claim_remote_atomically(
+        task["id"], knight_coder.node_id, "compute", lease_mgr
+    )
     assert claimed_task["id"] == task["id"]
+    lease = lease_mgr.leases[task["id"]]
+    assert lease.fencing_token == 1
+    assert claimed_task["execution_id"] == lease.lease_id
     execution_result = execute_request(claimed_task, {"compute"})
     verification = verify_request_result(claimed_task, execution_result)
     assert execution_result["output"]["words"] == 8
     assert verification["state"] == "VERIFIED"
-    completed_task = runtime.tasks.complete(task["id"], execution_result)
+    accepted_result = {
+        **execution_result,
+        "verification": verification,
+        "executed_by": knight_coder.node_id,
+    }
+    completed_task = runtime.tasks.accept_leased_result(
+        lease_mgr, task["id"], knight_coder.node_id, lease.lease_id,
+        lease.fencing_token, claimed_task["version"], result=accepted_result,
+    )
     assert completed_task["status"] == "completed"
+    assert completed_task["execution_id"] == lease.lease_id
 
     # 9. Memory & Experience recording
     recorded_mem = runtime.memory.add(

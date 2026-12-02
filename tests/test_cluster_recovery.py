@@ -78,7 +78,13 @@ def test_pre_dispatch_offload_fallback_clears_both_targets_without_escaping_grou
     RuntimeEngine.recover_remote_tasks(runtime)
     saved = tasks.get(task["id"])
     if group_id:
-        assert saved == task
+        # Repository reads include the durable schema fields that the admission
+        # response omits; compare the invariant fields, not response shape.
+        assert saved["id"] == task["id"]
+        assert saved["status"] == "queued"
+        assert saved["execution_id"] is None
+        assert saved["metadata"] == task["metadata"]
+        assert saved["assigned_knight"] == task["assigned_knight"]
         assert tasks.claim_next() is None
         assert not events
     else:

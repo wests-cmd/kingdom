@@ -218,3 +218,75 @@ def test_signed_task_result_with_exact_fencing_token_keeps_failure_receipt_path(
     assert tasks.repo.get(task["id"])["status"] == "failed"
     with pytest.raises(PermissionError):
         leases.validate_lease_execution(task["id"], worker.node_id, lease.fencing_token)
+
+def test_local_task_result_requires_exact_active_execution_identity(tmp_path):
+    database = Database(tmp_path / "local-task-identity.db")
+    tasks = TaskManager(TaskRepository(database))
+    task = tasks.create("A local identity fixture", {"max_attempts": 2})
+    first = tasks.claim_next()
+    assert first["id"] == task["id"]
+    assert first["execution_id"]
+
+    for supplied in (None, "", "another-execution"):
+        with pytest.raises(ValueError, match="execution identity"):
+            tasks.complete(task["id"], {"output": "must not commit"}, execution_id=supplied)
+        assert tasks.repo.get(task["id"])["status"] == "running"
+
+    requeued = tasks.retry_or_fail(
+        task["id"], "retry the exact operation", execution_id=first["execution_id"]
+    )
+    assert requeued["status"] == "queued"
+    assert requeued["execution_id"] is None
+
+    second = tasks.claim_next()
+    assert second["id"] == task["id"]
+    assert second["execution_id"] and second["execution_id"] != first["execution_id"]
+    with pytest.raises(ValueError, match="execution identity"):
+        tasks.complete(task["id"], {"output": "stale first attempt"}, execution_id=first["execution_id"])
+    assert tasks.repo.get(task["id"])["status"] == "running"
+    completed = tasks.complete(
+        task["id"], {"output": "current attempt"},
+        execution_id=second["execution_id"],
+    )
+    assert completed["status"] == "completed"
+    assert completed["result"] == {"output": "current attempt"}
+
+
+def test_local_terminal_result_fails_closed_when_durable_execution_identity_is_missing(tmp_path):
+    database = Database(tmp_path / "missing-task-identity.db")
+    tasks = TaskManager(TaskRepository(database))
+    task = tasks.create("A task with a damaged active identity")
+    claimed = tasks.claim_next()
+    assert claimed["id"] == task["id"]
+    with database.get_connection() as conn:
+        conn.execute("UPDATE tasks SET execution_id=NULL WHERE id=?", (task["id"],))
+        conn.commit()
+
+    with pytest.raises(ValueError, match="execution identity is missing"):
+        tasks.complete(task["id"], {"output": "must not commit"}, execution_id=claimed["execution_id"])
+    retained = tasks.repo.get(task["id"])
+    assert retained["status"] == "running"
+    assert retained["result"] is None
+
+def test_transition_task_cannot_bypass_claim_or_execution_fenced_terminal_writes(tmp_path):
+    database = Database(tmp_path / "transition-fencing.db")
+    tasks = TaskManager(TaskRepository(database))
+    task = tasks.create("A task that must use the claim API")
+
+    for active_state in ("RUNNING", "LEASED"):
+        with pytest.raises(ValueError, match="durable claim operation"):
+            tasks.transition_task(task["id"], active_state)
+        assert tasks.repo.get(task["id"])["status"] == "queued"
+
+    claimed = tasks.claim_next()
+    assert claimed["id"] == task["id"]
+    for target in ("QUEUED", "COMPLETED", "SUCCEEDED", "FAILED", "CANCELLED"):
+        with pytest.raises(ValueError, match="execution-fenced"):
+            tasks.transition_task(task["id"], target)
+        assert tasks.repo.get(task["id"])["status"] == "running"
+
+    completed = tasks.complete(
+        task["id"], {"output": "accepted"},
+        execution_id=claimed["execution_id"],
+    )
+    assert completed["status"] == "completed"

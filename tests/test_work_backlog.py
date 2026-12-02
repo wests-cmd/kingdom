@@ -179,7 +179,7 @@ def test_actual_native_acceptance_receipt_can_complete_once(setup):
         outcome = {'kind': 'native_tool', 'tool': tool, 'output': output, **receipt(child, output)}
         result = {'plan': {'task_id': task['id'], 'subtasks': [{'prompt': task['prompt'], 'knight': 'coder'}]},
                   'results': [{'knight': 'coder', 'status': 'completed', 'verification': {'state': 'VERIFIED'}, 'outcome': outcome}]}
-        engine.tasks.complete(task['id'], result)
+        engine.tasks.complete(task['id'], result, execution_id=task['execution_id'])
         state['steps'][step] = {'task_id': task['id']}
     engine.missions.save(state)
     register(queue); activate(queue)
@@ -261,7 +261,8 @@ def pure_checkpoint(setup):
     output = read_file(metadata['tool_parameters'])
     outcome = {'kind': 'native_tool', 'tool': metadata['tool'], 'output': output, **receipt(child, output)}
     engine.tasks.complete(task['id'], {'plan': {'task_id': task['id'], 'subtasks': [{'prompt': task['prompt'], 'knight': 'coder'}]},
-        'results': [{'knight': 'coder', 'status': 'completed', 'verification': {'state': 'VERIFIED'}, 'outcome': outcome}]})
+        'results': [{'knight': 'coder', 'status': 'completed', 'verification': {'state': 'VERIFIED'}, 'outcome': outcome}]},
+        execution_id=task['execution_id'])
     state['steps']['read'] = {'task_id': task['id']}; engine.missions.save(state)
     item = register(queue)
     item.update(lease='b' * 32, lease_owner=queue._owner_proof(), status='running')

@@ -2,12 +2,18 @@ from tests.auth_support import owner_client
 import asyncio
 import tempfile
 import unittest
+from pathlib import Path
 
 from fastapi.testclient import TestClient
 
 from backend.main import app
 from backend.memory.service import MemoryService
 from backend.runtime.engine import RuntimeEngine
+from backend.runtime.missions import MissionService
+from backend.runtime.policy import ExecutionPolicy
+from backend.runtime.tasks import TaskManager
+from backend.storage.db import Database
+from backend.storage.repository import TaskRepository
 from backend.state import STATE
 
 
@@ -23,8 +29,19 @@ async def wait_for_task_completion(engine: RuntimeEngine, task_id: str, timeout:
 
 class RuntimeCoreTests(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
+        self._tempdir = tempfile.TemporaryDirectory()
+        database = Database(Path(self._tempdir.name) / "runtime.db")
         self.engine = RuntimeEngine()
-        self.engine.tasks.clear()
+        # Runtime task tests must not consume queued work retained by other
+        # tests or a developer's persistent database.
+        self.engine.tasks = TaskManager(TaskRepository(database))
+        self.engine.execution_policy = ExecutionPolicy(database)
+        self.engine.missions = MissionService(self.engine, database)
+
+    async def asyncTearDown(self):
+        if self.engine.scheduler.running:
+            await self.engine.stop(persist=False)
+        self._tempdir.cleanup()
 
     async def test_lifecycle_and_task_completion_emit_events(self):
         engine = self.engine
@@ -72,12 +89,16 @@ class RuntimeCoreTests(unittest.IsolatedAsyncioTestCase):
         task = engine.submit_task("retry this", {"max_attempts": 2})
         running = engine.tasks.claim_next()
 
-        requeued = engine.tasks.retry_or_fail(running["id"], "temporary failure")
+        requeued = engine.tasks.retry_or_fail(
+            running["id"], "temporary failure", execution_id=running["execution_id"]
+        )
         self.assertEqual(requeued["status"], "queued")
         self.assertEqual(requeued["attempt"], 1)
 
         running = engine.tasks.claim_next()
-        failed = engine.tasks.retry_or_fail(running["id"], "permanent failure")
+        failed = engine.tasks.retry_or_fail(
+            running["id"], "permanent failure", execution_id=running["execution_id"]
+        )
         self.assertEqual(failed["status"], "failed")
         self.assertEqual(failed["attempt"], 2)
 
