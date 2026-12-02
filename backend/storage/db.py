@@ -2,6 +2,7 @@ import sqlite3
 import json
 import time
 from pathlib import Path
+from uuid import uuid4
 
 DEFAULT_DB_PATH = Path("data/kingdom.db")
 
@@ -206,6 +207,79 @@ class Database:
                 "(resource_class, state, fencing_token, updated_at) VALUES ('heavy', 'FREE', 0, ?)",
                 (time.time(),),
             )
+
+            # A schema upgrade must not free-run alongside legacy heavy work.
+            # Conservatively adopt any pre-existing active heavy tasks into a
+            # recovery hold before the scheduler can claim new work.
+            from backend.storage.resource_admission import task_requires_heavy
+            active_rows = cursor.execute(
+                """SELECT id, assigned_knight, execution_id, metadata_json, status
+                   FROM tasks WHERE lower(status) IN ('running','leased','verifying','recovery_required')"""
+            ).fetchall()
+            active_heavy = []
+            for active in active_rows:
+                metadata = json.loads(active["metadata_json"] or "{}")
+                if task_requires_heavy(metadata):
+                    active_heavy.append(active)
+            slot = cursor.execute(
+                "SELECT * FROM resource_admissions WHERE resource_class='heavy'"
+            ).fetchone()
+            if active_heavy and slot and slot["state"] == "FREE":
+                if len(active_heavy) == 1:
+                    active = active_heavy[0]
+                    holder = active["execution_id"] or ("legacy:" + active["id"])
+                    hold_task_id = active["id"]
+                    hold_node = active["assigned_knight"] or "legacy-controller"
+                    detail = "legacy_active_heavy_task_requires_owner_recovery"
+                else:
+                    # One slot cannot represent several already-running jobs.
+                    # Keep a synthetic recovery hold until the owner accounts
+                    # for every listed task; never silently pick one to release.
+                    hold_task_id = "legacy-active-heavy-set"
+                    holder = "legacy-active-heavy-set"
+                    hold_node = "legacy-controller"
+                    detail = json.dumps([
+                        {"task_id": row["id"], "status": row["status"],
+                         "node_id": row["assigned_knight"], "execution_id": row["execution_id"]}
+                        for row in active_heavy
+                    ], sort_keys=True, separators=(",", ":"))
+                token = int(slot["fencing_token"]) + 1
+                now = time.time()
+                cursor.execute(
+                    """UPDATE resource_admissions SET task_id=?,node_id=?,holder_token=?,
+                       fencing_token=?,state='RECOVERY_REQUIRED',acquired_at=?,updated_at=?,
+                       release_reason=? WHERE resource_class='heavy' AND state='FREE'""",
+                    (hold_task_id, hold_node, holder, token, now, now, detail[:300]),
+                )
+                cursor.execute(
+                    """INSERT INTO resource_admission_events
+                       (event_id,resource_class,task_id,node_id,holder_token,fencing_token,
+                        event_type,reason,evidence_sha256,created_at)
+                       VALUES (?,?,?,?,?,?,?,?,NULL,?)""",
+                    (uuid4().hex, "heavy", hold_task_id, hold_node, holder, token,
+                     "LEGACY_RECOVERY_HOLD", detail[:300], now),
+                )
+            elif active_heavy and slot and slot["state"] in ("HELD", "WAITING_APPROVAL", "RECOVERY_REQUIRED"):
+                if any(row["id"] != slot["task_id"] for row in active_heavy):
+                    details = json.dumps([
+                        {"task_id": row["id"], "status": row["status"],
+                         "node_id": row["assigned_knight"], "execution_id": row["execution_id"]}
+                        for row in active_heavy
+                    ], sort_keys=True, separators=(",", ":"))
+                    cursor.execute(
+                        """UPDATE resource_admissions SET state='RECOVERY_REQUIRED',updated_at=?,
+                           release_reason=? WHERE resource_class='heavy'""",
+                        (time.time(), ("legacy_active_heavy_conflict:" + details)[:300]),
+                    )
+                    cursor.execute(
+                        """INSERT INTO resource_admission_events
+                           (event_id,resource_class,task_id,node_id,holder_token,fencing_token,
+                            event_type,reason,evidence_sha256,created_at)
+                           VALUES (?,?,?,?,?,?,?,?,NULL,?)""",
+                        (uuid4().hex, "heavy", slot["task_id"], slot["node_id"], slot["holder_token"],
+                         slot["fencing_token"], "LEGACY_RECOVERY_CONFLICT",
+                         ("legacy_active_heavy_conflict:" + details)[:300], time.time()),
+                    )
 
             conn.commit()
 
