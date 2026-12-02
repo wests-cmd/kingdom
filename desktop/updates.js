@@ -141,18 +141,24 @@ function handoffScript(pid, installer, executable, digest, latest, receipt) {
     `Remove-Item -LiteralPath ${quote(installer)} -ErrorAction SilentlyContinue\n` +
     `} catch { Save-Receipt @{success=$false;version=${quote(latest)};diagnostic=$_.Exception.Message;message='The upgrade could not finish. Your data is retained. Retry the update.'} } finally { if(-not (Get-Process -Id ${pid} -ErrorAction SilentlyContinue) -and (Test-Path -LiteralPath ${quote(executable)})){ $reopened=Start-Process -FilePath ${quote(executable)} -PassThru; $record=Get-Content -LiteralPath ${quote(receipt)} -Raw | ConvertFrom-Json; $record | Add-Member -NotePropertyName reopenedPID -NotePropertyValue $reopened.Id -Force; Save-Receipt $record } }\n`;
 }
-// PowerShell exits without executing an encoded command when Windows starts it
-// with Node's DETACHED_PROCESS flag. A short-lived bootstrap uses Windows'
- // Start-Process instead, which gives the hidden helper a working process context.
-function launchHandoff(script, receipt) {
-  const quote = value => "\x27" + value.replace(/\x27/g, "\x27\x27") + "\x27";
+// Windows does not execute PowerShell's encoded command reliably when Node
+// starts it with DETACHED_PROCESS. Use cmd.exe's built-in START to detach the
+// hidden helper, then let the short-lived command interpreter exit. The only
+// command text passed through cmd.exe is fixed flags plus base64; installer and
+// receipt paths remain inside the encoded PowerShell script.
+function launchHandoff(script) {
   const encoded = Buffer.from(script, 'utf16le').toString('base64');
-  const bootstrap = "$ErrorActionPreference='Stop'; Start-Process -FilePath powershell.exe -WindowStyle Hidden -RedirectStandardOutput " + quote(receipt + ".out.log") + " -RedirectStandardError " + quote(receipt + ".err.log") + " -ArgumentList @('-NoProfile','-NonInteractive','-EncodedCommand','" + encoded + "')";
+  const command = 'start "" powershell.exe -NoProfile -NonInteractive -WindowStyle Hidden -EncodedCommand ' + encoded;
   return new Promise((resolve, reject) => {
-    const child = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(bootstrap, 'utf16le').toString('base64')], { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
-    child.stdout.resume(); child.stderr.resume();
+    const child = spawn('cmd.exe', ['/d', '/s', '/c', command], {
+      windowsHide: true,
+      windowsVerbatimArguments: true,
+      stdio: 'ignore'
+    });
     child.once('error', reject);
-    child.once('exit', code => { child.stdout.destroy(); child.stderr.destroy(); code === 0 ? resolve() : reject(new Error('Could not start the update helper')); });
+    child.once('exit', code => {
+      code === 0 ? resolve() : reject(new Error('Could not start the update helper'));
+    });
   });
 }
 class DesktopUpdates {
@@ -214,7 +220,7 @@ class DesktopUpdates {
     try {
     await verifyFile(this.ready.file, this.ready.update);
     const script = handoffScript(process.pid, this.ready.file, this.app.getPath('exe'), this.ready.update.sha256, this.ready.update.latest, path.join(this.directory, 'result.json'));
-    await launchHandoff(script, path.join(this.directory, 'result.json')); this.app.quit(); return { restarting: true };
+    await launchHandoff(script); this.app.quit(); return { restarting: true };
     } catch (error) { this.installing = false; throw error; }
   }
 }
