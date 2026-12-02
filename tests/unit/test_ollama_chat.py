@@ -278,3 +278,11 @@ def test_request_history_rejects_oversized_json_argument_text_before_parsing():
     ]}]
     with pytest.raises(ValueError, match='input exceeds byte limits'):
         request_body(PROFILE, body, 64)
+
+def test_request_history_rejects_tool_calls_on_non_assistant_messages():
+    body = request()
+    body['messages'] = [{'role': 'user', 'content': 'Do this', 'tool_calls': [
+        {'id': 'call-1', 'function': {'name': 'read_file', 'arguments': {}}}
+    ]}]
+    with pytest.raises(ValueError, match='assistant messages'):
+        request_body(PROFILE, body, 64)
