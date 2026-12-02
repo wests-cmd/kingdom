@@ -246,6 +246,12 @@ class TaskManager:
 
         resource_options = {}
         from backend.storage.resource_admission import task_requires_heavy
+        if (task_requires_heavy(task.get("metadata", {}))
+                and new_status_upper in {"COMPLETED", "SUCCEEDED"}
+                and cur_status_upper in {"RUNNING", "LEASED", "VERIFYING"}):
+            raise ValueError(
+                "Heavy tasks must complete through TaskManager.complete with verified process-stop evidence"
+            )
         if task_requires_heavy(task.get("metadata", {})):
             slot = self.repo.resource_slot_status()
             slot_matches = bool(

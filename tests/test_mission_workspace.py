@@ -161,19 +161,33 @@ def test_repair_retains_failed_evidence_and_keeps_command_fixed(database,monkeyp
     from backend.storage.repository import TaskRepository
     monkeypatch.setenv('KINGDOM_WORKSPACE',str(tmp_path/'workspace'))
     tasks=TaskManager(TaskRepository(database))
-    def finish(ident,result):
+    def finish(ident,result=None):
         claimed = tasks.claim_next()
-        assert claimed['id']==ident
-        tasks.complete(ident,result,execution_id=claimed.get('execution_id'))
+        assert claimed and claimed['id']==ident
+        task = tasks.get(ident)
+        if task.get('metadata',{}).get('tool') == 'process.run@1.0.0':
+            from backend.runtime.execution import execute_request, verify_request_result
+            from backend.swarm.manager import execution_request
+            child = execution_request(claimed, claimed['prompt'])
+            outcome = execute_request(child, ['process.execute'])
+            verification = verify_request_result(child, outcome)
+            result = {
+                'plan': {'task_id': ident, 'subtasks': [{'prompt': claimed['prompt'], 'knight': 'coder'}]},
+                'results': [{'knight': 'coder', 'status': 'completed',
+                             'verification': verification, 'outcome': outcome}],
+            }
+        tasks.complete(ident, result or {}, execution_id=claimed.get('execution_id'))
     engine=SimpleNamespace(execution_policy=ExecutionPolicy(database),events=SimpleNamespace(publish=lambda *args:None),tasks=tasks,
                            submit_task=lambda prompt,meta:tasks.create(prompt,meta))
     engine.execution_policy.set(4)
     service=MissionService(engine,database)
     candidate=MissionPlan(title='Repair utility',objective='Correct addition',deliverables=['tested utility'],steps=[
         {'id':'source','title':'Write implementation','kind':'write_file','path':'app.py','instructions':'def add(a,b): return a-b','acceptance':'Source recorded'},
-        {'id':'test','title':'Run fixed tests','kind':'command','argv':['python','fixed_tests.py'],'depends_on':['source'],'repair_source':'source','acceptance':'Unchanged tests pass'}])
+        {'id':'test','title':'Run fixed tests','kind':'command','argv':[sys.executable,'fixed_tests.py'],'depends_on':['source'],'repair_source':'source','acceptance':'Unchanged tests pass'}])
     state=service.create(candidate);service.approve(state['id'],1)
     written=write_file({'path':'app.py','content':'def add(a,b): return a-b'})
+    workspace_path('fixed_tests.py').write_text(
+        'from app import add\nassert add(2,3)==5\n', encoding='utf-8')
     source=tasks.create('source',{});finish(source['id'],{'results':[{'verification':{'state':'VERIFIED'},'outcome':{'output':written}}]})
     failed=tasks.create('tests',{});finish(failed['id'],{'results':[{'verification':{'state':'VERIFIED'},'outcome':{'output':{'exit_code':1,'output':'assert 2 + 3 == 5 failed'}}}]})
     state=service.get(state['id']);state['steps']={'source':{'task_id':source['id']},'test':{'task_id':failed['id']}};service.save(state)
@@ -187,7 +201,7 @@ def test_repair_retains_failed_evidence_and_keeps_command_fixed(database,monkeyp
     finish(write_id,{'results':[{'verification':{'state':'VERIFIED'},'outcome':{'output':written}}]})
     state=service.advance(state['id']);retest=state['repair']['task_id']
     assert tasks.get(retest)['metadata']['tool_parameters']['argv']==['python','fixed_tests.py']
-    finish(retest,{'results':[{'verification':{'state':'VERIFIED'},'outcome':{'output':{'exit_code':0}}}]})
+    finish(retest,None)
     service.advance(state['id'])
     assert service.advance(state['id'])['status']=='completed'
     assert tasks.get(failed['id'])['result']['results'][0]['outcome']['output']['exit_code']==1

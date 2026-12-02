@@ -407,7 +407,7 @@ def test_owner_reconciliation_rejects_incomplete_active_task_evidence(tmp_path):
     slot, _events, _active = read_resource_slot(database.db_path)
     evidence_path = tmp_path / "incomplete.json"
     evidence_path.write_text(json.dumps({"stopped_task_ids": [first["id"]]}), encoding="utf-8")
-    with pytest.raises(ValueError, match="exactly every active heavy task"):
+    with pytest.raises(ValueError, match="exactly match every active heavy task"):
         owner_reconcile_heavy_slot(
             database.db_path, slot["task_id"], slot["holder_token"],
             evidence_path, "incomplete evidence",
@@ -434,3 +434,19 @@ def test_owner_cancellation_releases_only_preexecution_approval_hold(tmp_path):
     assert cancelled["status"] == "cancelled"
     assert released["state"] == "FREE"
     assert any(event["event_type"] == "RELEASED" for event in events)
+
+
+
+def test_heavy_task_cannot_bypass_verified_completion_via_transition_task(tmp_path):
+    database, tasks, _leases = make_environment(tmp_path / "transition-bypass.db")
+    task = tasks.create("heavy process", heavy_metadata())
+    claimed = tasks.claim_next()
+    assert claimed and claimed["id"] == task["id"]
+    with pytest.raises(ValueError, match="TaskManager.complete"):
+        tasks.transition_task(task["id"], "completed", {"result": {"status": "unverified"}})
+    assert tasks.get(task["id"])["status"].lower() == "running"
+    held = tasks.retry_or_fail(task["id"], "simulated ambiguous result",
+                               execution_id=claimed["execution_id"])
+    assert held["status"] == "RECOVERY_REQUIRED"
+    slot, _events, _active = read_resource_slot(database.db_path)
+    assert slot["state"] == "RECOVERY_REQUIRED"

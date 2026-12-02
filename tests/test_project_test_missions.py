@@ -52,7 +52,7 @@ def execute(engine):
     verification = verify_request_result(child, outcome)
     result = {'plan': {'task_id': task['id'], 'subtasks': [{'prompt': task['prompt'], 'knight': 'coder'}]},
               'results': [{'knight': 'coder', 'status': 'completed', 'verification': verification, 'outcome': outcome}]}
-    engine.tasks.transition_task(task['id'], 'completed', {'result': result})
+    engine.tasks.complete(task['id'], result, execution_id=task.get('execution_id'))
     return engine.tasks.get(task['id'])
 
 
