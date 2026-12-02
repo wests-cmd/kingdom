@@ -573,3 +573,62 @@ def test_local_pressure_guard_covers_normalized_loopback_literals(monkeypatch, e
         require_local_headroom({'provider': 'ollama', 'endpoint': endpoint, 'hosting': 'local'})
     assert failure.value.code == 'model_resource_pressure'
 
+def _write_cgroup_file(path, value):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(str(value), encoding='ascii')
+
+
+def test_visible_cgroup_memory_prefers_finite_v2_and_caps_available(monkeypatch, tmp_path):
+    v2, v1 = tmp_path / 'cgroup-v2', tmp_path / 'cgroup-v1'
+    _write_cgroup_file(v2 / 'memory.max', 8 * 2**30)
+    _write_cgroup_file(v2 / 'memory.current', 6 * 2**30)
+    _write_cgroup_file(v1 / 'memory.limit_in_bytes', 4 * 2**30)
+    _write_cgroup_file(v1 / 'memory.usage_in_bytes', 3 * 2**30)
+    monkeypatch.setattr(capacity_module, 'CGROUP_ROOT', v2)
+    monkeypatch.setattr(capacity_module, 'CGROUP_V1_MEMORY_ROOT', v1)
+    monkeypatch.setattr(capacity_module, 'visible_cgroup_memory', _ORIGINAL_VISIBLE_CGROUP_MEMORY)
+    assert capacity_module.visible_cgroup_memory() == (8 * 2**30, 2 * 2**30)
+
+
+def test_visible_cgroup_memory_falls_back_to_finite_v1_when_v2_is_unlimited(monkeypatch, tmp_path):
+    v2, v1 = tmp_path / 'cgroup-v2', tmp_path / 'cgroup-v1'
+    _write_cgroup_file(v2 / 'memory.max', 'max')
+    _write_cgroup_file(v1 / 'memory.limit_in_bytes', 4 * 2**30)
+    _write_cgroup_file(v1 / 'memory.usage_in_bytes', 3 * 2**30)
+    monkeypatch.setattr(capacity_module, 'CGROUP_ROOT', v2)
+    monkeypatch.setattr(capacity_module, 'CGROUP_V1_MEMORY_ROOT', v1)
+    monkeypatch.setattr(capacity_module, 'visible_cgroup_memory', _ORIGINAL_VISIBLE_CGROUP_MEMORY)
+    assert capacity_module.visible_cgroup_memory() == (4 * 2**30, 1 * 2**30)
+
+
+def test_finite_cgroup_v2_without_usage_fails_closed_even_if_v1_exists(monkeypatch, tmp_path):
+    v2, v1 = tmp_path / 'cgroup-v2', tmp_path / 'cgroup-v1'
+    _write_cgroup_file(v2 / 'memory.max', 8 * 2**30)
+    _write_cgroup_file(v1 / 'memory.limit_in_bytes', 4 * 2**30)
+    _write_cgroup_file(v1 / 'memory.usage_in_bytes', 3 * 2**30)
+    monkeypatch.setattr(capacity_module, 'CGROUP_ROOT', v2)
+    monkeypatch.setattr(capacity_module, 'CGROUP_V1_MEMORY_ROOT', v1)
+    monkeypatch.setattr(capacity_module, 'visible_cgroup_memory', _ORIGINAL_VISIBLE_CGROUP_MEMORY)
+    with pytest.raises(ValueError, match='v2 memory usage is unavailable'):
+        capacity_module.visible_cgroup_memory()
+
+
+def test_visible_cgroup_memory_uses_v1_when_v2_is_absent_and_ignores_unlimited(monkeypatch, tmp_path):
+    v2, v1 = tmp_path / 'cgroup-v2', tmp_path / 'cgroup-v1'
+    _write_cgroup_file(v1 / 'memory.limit_in_bytes', capacity_module.CGROUP_UNLIMITED_V1)
+    _write_cgroup_file(v1 / 'memory.usage_in_bytes', 2 * 2**30)
+    monkeypatch.setattr(capacity_module, 'CGROUP_ROOT', v2)
+    monkeypatch.setattr(capacity_module, 'CGROUP_V1_MEMORY_ROOT', v1)
+    monkeypatch.setattr(capacity_module, 'visible_cgroup_memory', _ORIGINAL_VISIBLE_CGROUP_MEMORY)
+    assert capacity_module.visible_cgroup_memory() is None
+
+
+@pytest.mark.parametrize('value', ['', '-1', 'not-a-number', '9' * 21, str(2**63)])
+def test_invalid_finite_cgroup_counters_fail_closed(monkeypatch, tmp_path, value):
+    v2, v1 = tmp_path / 'cgroup-v2', tmp_path / 'cgroup-v1'
+    _write_cgroup_file(v2 / 'memory.max', value)
+    monkeypatch.setattr(capacity_module, 'CGROUP_ROOT', v2)
+    monkeypatch.setattr(capacity_module, 'CGROUP_V1_MEMORY_ROOT', v1)
+    monkeypatch.setattr(capacity_module, 'visible_cgroup_memory', _ORIGINAL_VISIBLE_CGROUP_MEMORY)
+    with pytest.raises(ValueError, match='Invalid cgroup memory counter'):
+        capacity_module.visible_cgroup_memory()
