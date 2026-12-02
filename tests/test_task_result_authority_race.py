@@ -176,6 +176,7 @@ def test_capability_change_only_holds_tasks_that_require_the_removed_capability(
     monkeypatch.setattr(event_bus, "publish", lambda *_args, **_kwargs: None)
 
     tasks = TaskManager(TaskRepository(database))
+    leases = TaskLeaseManager(database=database)
     compute_task = tasks.create("Compute fixture", {"capability": "compute"})
     compute_lease = leases.issue_and_claim(
         compute_task["id"], worker.node_id, "compute", expected_version=compute_task["version"]
