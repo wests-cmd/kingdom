@@ -166,6 +166,7 @@ class RuntimeEngine:
             "scheduler_running": self.scheduler.running,
             "scheduler_health": self.scheduler.health(),
             "tasks": self.tasks.counts(),
+            "resource_admission": __import__("backend.storage.resource_admission", fromlist=["get_heavy_slot_status"]).get_heavy_slot_status(self.tasks.repo.db),
             "autonomy_level": self.execution_policy.get()["level"],
         }
 
@@ -311,6 +312,7 @@ class RuntimeEngine:
         task = self.tasks.claim_next()
         if task is None:
             return
+        effect_started = False
         try:
             # Audit/event publication belongs inside the claimed task's failure
             # envelope. If the event bus fails after the DB claim, we must
@@ -320,12 +322,21 @@ class RuntimeEngine:
             auth_res = self.authorize_task(task)
             if not auth_res["authorized"] and auth_res.get("approval_id"):
                 waiting = self.tasks.transition_task(task["id"], "WAITING_APPROVAL",
-                    {"metadata": {**task["metadata"], "approval_id": auth_res["approval_id"]}})
+                    {"metadata": {**task["metadata"], "approval_id": auth_res["approval_id"]}},
+                    resource_action={
+                        "kind": "release", "execution_id": task.get("execution_id"),
+                        "node_id": "controller", "reason": "owner approval required before effect",
+                        "receipt": {"kind": "no_effect_started", "task_id": task["id"],
+                                    "execution_id": task.get("execution_id"), "node_id": "controller",
+                                    "process_stopped": True, "no_effect_started": True,
+                                    "accepted_at": time.time()},
+                    })
                 self.events.publish("task.waiting_approval", waiting)
                 return
             if not auth_res["authorized"]:
                 raise PermissionError(f"Security policy denied task execution: {auth_res['reason']}")
 
+            effect_started = True
             result = await self.swarm.execute(task)
             if not result.get("results") or any(r.get("verification", {}).get("state") != "VERIFIED" for r in result["results"]):
                 raise RuntimeError("Independent execution evidence is required for completion")
@@ -339,7 +350,8 @@ class RuntimeEngine:
                 return  # Never requeue stopped work after its old execution returns.
             try:
                 recovered = self.tasks.retry_or_fail(
-                    task["id"], str(exc), execution_id=task.get("execution_id")
+                    task["id"], str(exc), execution_id=task.get("execution_id"),
+                    safe_to_retry=not effect_started
                 )
             except ValueError:
                 # A later attempt, approval transition or recovery now owns the
@@ -363,8 +375,11 @@ class RuntimeEngine:
                 actor_id = task.get("metadata", {}).get("actor", "system")
                 self.dlq.push(task_id=task["id"], actor=actor_id, operation=f"Execute task {task['id']}",
                               failure_reason=str(exc), retry_count=recovered.get("retries", 0), metadata=task.get("metadata", {}))
-            event_type = "task.requeued" if recovered["status"] == "queued" else "task.failed"
-            self.events.publish(event_type, recovered)
+            if recovered["status"] == "RECOVERY_REQUIRED":
+                self.events.publish("task.recovery_required", recovered)
+            else:
+                event_type = "task.requeued" if recovered["status"] == "queued" else "task.failed"
+                self.events.publish(event_type, recovered)
 
     def authorize_task(self, task, *, execution_node=None, execution_capability=None):
         """Same exact owner approval boundary for local execution and remote dispatch."""
