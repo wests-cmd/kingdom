@@ -183,6 +183,14 @@ jobs:
         run: python scripts/build_native_backend.py
       - name: Exercise native backend from clean directory
         run: python scripts/smoke_native_backend.py '${{ matrix.backend }}' evidence/backend.json
+      - name: Verify electron-builder tar.gz target against the patched tar API
+        if: matrix.platform == 'linux'
+        # Keep the compatibility-only archive separate from release installers.
+        run: |
+          rm -rf -- desktop/dist-tar-compat
+          npm --prefix desktop run build -- --linux tar.gz --x64 --publish never --config.directories.output=dist-tar-compat
+          test -n "$(find desktop/dist-tar-compat -maxdepth 1 -type f -name '*.tar.gz' -print -quit)"
+          rm -rf -- desktop/dist-tar-compat
       - name: Package native desktop installers
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: 'false'
@@ -192,11 +200,6 @@ jobs:
           npm --prefix desktop run build -- --x64 --publish never
       - name: Exercise actual native installer setup and dashboard
         run: python scripts/smoke_native_installer.py '${{ matrix.platform }}'
-      - name: Verify electron-builder tar.gz target against the patched tar API
-        if: matrix.platform == 'linux'
-        run: |
-          npm --prefix desktop run build -- --linux tar.gz --x64 --publish never
-          test -n "$(find desktop/dist -maxdepth 1 -type f -name '*.tar.gz' -print -quit)"
       - name: Preserve installer failure diagnostics
         if: failure()
         uses: actions/upload-artifact@v4
