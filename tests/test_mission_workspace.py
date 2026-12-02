@@ -162,8 +162,9 @@ def test_repair_retains_failed_evidence_and_keeps_command_fixed(database,monkeyp
     monkeypatch.setenv('KINGDOM_WORKSPACE',str(tmp_path/'workspace'))
     tasks=TaskManager(TaskRepository(database))
     def finish(ident,result):
-        assert tasks.claim_next()['id']==ident
-        tasks.complete(ident,result)
+        claimed = tasks.claim_next()
+        assert claimed['id']==ident
+        tasks.complete(ident,result,execution_id=claimed.get('execution_id'))
     engine=SimpleNamespace(execution_policy=ExecutionPolicy(database),events=SimpleNamespace(publish=lambda *args:None),tasks=tasks,
                            submit_task=lambda prompt,meta:tasks.create(prompt,meta))
     engine.execution_policy.set(4)
