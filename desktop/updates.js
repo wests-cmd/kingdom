@@ -153,12 +153,10 @@ function launchHandoff(script) {
     const child = spawn('cmd.exe', ['/d', '/s', '/c', command], {
       windowsHide: true,
       windowsVerbatimArguments: true,
-      stdio: ['ignore', 'pipe', 'pipe']
+      stdio: 'ignore'
     });
-    child.stdout.resume(); child.stderr.resume();
     child.once('error', reject);
     child.once('exit', code => {
-      child.stdout.destroy(); child.stderr.destroy();
       code === 0 ? resolve() : reject(new Error('Could not start the update helper'));
     });
   });
