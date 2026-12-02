@@ -3,6 +3,7 @@ import time
 from uuid import uuid4
 from backend.storage.db import db
 from backend.storage.resource_admission import (
+    ensure_heavy_recovery_hold,
     release_heavy_slot,
     reserve_heavy_slot,
     resource_slot_matches,
@@ -193,6 +194,13 @@ class TaskRepository:
     def resource_slot_matches(self, task_id, holder_token):
         with self.db.get_connection() as conn:
             return resource_slot_matches(conn, task_id, holder_token)
+
+    def ensure_resource_recovery(self, task_id, node_id, holder_token, reason):
+        with self.db.get_connection() as conn:
+            conn.execute("BEGIN IMMEDIATE")
+            ensure_heavy_recovery_hold(conn, task_id, node_id, holder_token, reason)
+            conn.commit()
+        return True
 
     def _row_to_dict(self, row):
         keys = row.keys()
