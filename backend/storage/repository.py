@@ -344,8 +344,12 @@ class KnightRepository:
             if removed:
                 active = conn.execute(
                     """SELECT id,metadata_json,version FROM tasks
-                       WHERE assigned_knight=? AND lower(status) IN ('leased','running','verifying')""",
-                    (node_id,),
+                       WHERE lower(status) IN ('leased','running','verifying')
+                         AND (assigned_knight=? OR EXISTS (
+                           SELECT 1 FROM leases
+                           WHERE leases.task_id=tasks.id AND leases.node_id=? AND leases.revoked=0
+                         ))""",
+                    (node_id, node_id),
                 ).fetchall()
                 for task in active:
                     try:
