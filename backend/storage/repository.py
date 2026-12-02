@@ -2,13 +2,24 @@ import json
 import time
 from uuid import uuid4
 from backend.storage.db import db
+from backend.storage.resource_admission import (
+    ensure_heavy_recovery_hold,
+    release_heavy_slot,
+    reserve_heavy_slot,
+    resource_slot_matches,
+    set_heavy_slot_state,
+    task_requires_heavy,
+)
 
 class TaskRepository:
 
     def __init__(self, database=None):
         self.db = database or db
 
-    def save(self, task, expected_version=None, *, create_only=False):
+    def save(self, task, expected_version=None, *, create_only=False,
+             resource_slot_state=None, resource_slot_reason=None,
+             resource_release_evidence=None, resource_release_reason=None,
+             resource_holder_token=None):
         """Insert new tasks without overwriting retained execution state.
 
         Legacy updates retain their version check; admission uses the atomic
@@ -16,6 +27,8 @@ class TaskRepository:
         """
         if create_only and expected_version is not None:
             raise ValueError("Creation cannot specify an expected version")
+        if create_only and any((resource_slot_state, resource_release_evidence)):
+            raise ValueError("A new task cannot mutate an existing resource reservation")
         task_id = task["id"]
         now = time.time()
         input_json = json.dumps(task.get("input", {}))
@@ -88,6 +101,19 @@ class TaskRepository:
             cursor.execute(insert_sql + update_sql, (*values, expected_version, expected_version))
             if cursor.rowcount != 1:
                 raise ValueError("Task state changed concurrently; stale write rejected")
+            holder = resource_holder_token or task.get("execution_id")
+            if resource_slot_state:
+                if not holder or not set_heavy_slot_state(
+                    conn, task_id, holder, resource_slot_state,
+                    resource_slot_reason or "task_state_transition",
+                ):
+                    raise ValueError("Heavy resource reservation changed; state transition rejected")
+            if resource_release_evidence is not None:
+                if not holder or not release_heavy_slot(
+                    conn, task_id, holder, resource_release_evidence,
+                    resource_release_reason or "verified_process_stop",
+                ):
+                    raise ValueError("Heavy resource reservation changed; release rejected")
             conn.commit()
 
     def get(self, task_id):
@@ -114,10 +140,28 @@ class TaskRepository:
             return [self._row_to_dict(r) for r in rows]
 
     def claim(self, task_id, expected_version, *, status="running", assigned_knight=None, lease_id=None, fencing_token=0):
-        """Claim one queued version and issue a fresh execution identity for this attempt."""
+        """Claim one queued version and atomically reserve the fleet heavy slot when required."""
         execution_id = lease_id or str(uuid4())
         with self.db.get_connection() as conn:
             conn.execute("BEGIN IMMEDIATE")
+            if conn.execute("SELECT 1 FROM runtime_state WHERE key='runtime_emergency_stop'").fetchone():
+                conn.rollback()
+                return None
+            current = conn.execute(
+                "SELECT metadata_json FROM tasks WHERE id=? AND lower(status)='queued' AND version=?",
+                (task_id, expected_version),
+            ).fetchone()
+            if current is None:
+                conn.rollback()
+                return None
+            metadata = json.loads(current["metadata_json"]) if current["metadata_json"] else {}
+            if task_requires_heavy(metadata):
+                slot_token = reserve_heavy_slot(
+                    conn, task_id, assigned_knight or "controller-local", execution_id
+                )
+                if slot_token is None:
+                    conn.rollback()
+                    return None
             updated = conn.execute("""UPDATE tasks SET status=?, execution_id=?, started_at=?, completed_at=NULL,
                 result_json=NULL, error=NULL, cancellation_requested=0, attempt=attempt+1,
                 version=version+1, assigned_knight=?, lease_id=?, fencing_token=?, updated_at=?
@@ -131,6 +175,32 @@ class TaskRepository:
             row = conn.execute("SELECT * FROM tasks WHERE id=?", (task_id,)).fetchone()
             conn.commit()
             return self._row_to_dict(row)
+
+    def resource_slot_for_task(self, task_id):
+        with self.db.get_connection() as conn:
+            row = conn.execute(
+                "SELECT * FROM resource_admissions WHERE resource_class='heavy' AND task_id=?",
+                (task_id,),
+            ).fetchone()
+            return dict(row) if row else None
+
+    def resource_slot_status(self):
+        with self.db.get_connection() as conn:
+            row = conn.execute(
+                "SELECT * FROM resource_admissions WHERE resource_class='heavy'"
+            ).fetchone()
+            return dict(row) if row else None
+
+    def resource_slot_matches(self, task_id, holder_token):
+        with self.db.get_connection() as conn:
+            return resource_slot_matches(conn, task_id, holder_token)
+
+    def ensure_resource_recovery(self, task_id, node_id, holder_token, reason):
+        with self.db.get_connection() as conn:
+            conn.execute("BEGIN IMMEDIATE")
+            ensure_heavy_recovery_hold(conn, task_id, node_id, holder_token, reason)
+            conn.commit()
+        return True
 
     def _row_to_dict(self, row):
         keys = row.keys()

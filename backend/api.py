@@ -1300,6 +1300,9 @@ def handle_cluster_rpc(request: RPCMessageRequest):
                         fencing_token, task["version"],
                         error="Remote operation failed: " + str(payload.get("error", "No verified outcome"))[:500],
                     )
+                    if str(failed.get("status", "")).lower() == "recovery_required":
+                        engine.events.publish("task.recovery_required", failed)
+                        return {"status": "ok", "recovery_required": failed}
                     engine.events.publish("task.failed", failed)
                     return {"status": "ok", "failed": failed}
 
@@ -1320,6 +1323,9 @@ def handle_cluster_rpc(request: RPCMessageRequest):
                 ) from exc
             except (TypeError, ValueError) as exc:
                 raise HTTPException(status_code=422, detail="Task result could not be durably accepted") from exc
+            if str(completed.get("status", "")).lower() == "recovery_required":
+                engine.events.publish("task.recovery_required", completed)
+                return {"status": "ok", "recovery_required": completed}
             engine.memory.record_task(completed)
             engine.events.publish("task.completed", {"task_id": task_id, "executed_by": executed_by})
             return {"status": "ok", "completed": completed}

@@ -93,9 +93,9 @@ class TaskManager:
         for task in queued:
             self._tasks[task["id"]] = task
 
-    def _save_versioned(self, task: dict[str, Any], expected_version: int) -> None:
+    def _save_versioned(self, task: dict[str, Any], expected_version: int, **resource_options) -> None:
         try:
-            self.repo.save(task, expected_version=expected_version)
+            self.repo.save(task, expected_version=expected_version, **resource_options)
         except ValueError:
             # A concurrent lease, revocation, recovery or retry owns the newer
             # durable version. Refresh the projection before propagating conflict.
@@ -244,7 +244,90 @@ class TaskManager:
         if new_status_upper in {"QUEUED", "WAITING_APPROVAL"} and not (updates and "execution_id" in updates):
             changed["execution_id"] = None
 
-        self._save_versioned(changed, task["version"])
+        resource_options = {}
+        from backend.storage.resource_admission import task_requires_heavy
+        if (task_requires_heavy(task.get("metadata", {}))
+                and new_status_upper in {"COMPLETED", "SUCCEEDED"}
+                and cur_status_upper in {"RUNNING", "LEASED", "VERIFYING"}):
+            raise ValueError(
+                "Heavy tasks must complete through TaskManager.complete with verified process-stop evidence"
+            )
+        if task_requires_heavy(task.get("metadata", {})):
+            slot = self.repo.resource_slot_status()
+            slot_matches = bool(
+                slot and slot.get("task_id") == task_id
+                and slot.get("holder_token") == task.get("execution_id")
+                and slot.get("state") in {"HELD", "WAITING_APPROVAL", "RECOVERY_REQUIRED"}
+            )
+            if new_status_upper == "WAITING_APPROVAL":
+                if cur_status_upper in {"RUNNING", "LEASED"}:
+                    if slot_matches:
+                        resource_options = {
+                            "resource_slot_state": "WAITING_APPROVAL",
+                            "resource_slot_reason": "exact_owner_approval_required_before_execution",
+                            "resource_holder_token": task.get("execution_id"),
+                        }
+                    else:
+                        self.repo.ensure_resource_recovery(
+                            task_id, task.get("assigned_knight") or "controller-local",
+                            task.get("execution_id") or ("legacy:" + task_id),
+                            "heavy_task_missing_slot_before_approval",
+                        )
+                        changed["status"] = "RECOVERY_REQUIRED"
+                        changed["execution_id"] = task.get("execution_id")
+                        new_status_upper = "RECOVERY_REQUIRED"
+                # A queued task can wait for approval before any slot is acquired.
+            elif new_status_upper in {"RECOVERY_REQUIRED", "FAILED"} and cur_status_upper in {"RUNNING", "LEASED", "VERIFYING"}:
+                self.repo.ensure_resource_recovery(
+                    task_id, task.get("assigned_knight") or "controller-local",
+                    task.get("execution_id") or ("legacy:" + task_id),
+                    "heavy_task_transition_without_verified_process_stop",
+                )
+                slot = self.repo.resource_slot_status()
+                if slot and slot.get("task_id") == task_id:
+                    resource_options = {
+                        "resource_slot_state": "RECOVERY_REQUIRED",
+                        "resource_slot_reason": "task_transition_requires_independent_recovery",
+                        "resource_holder_token": slot.get("holder_token"),
+                    }
+                changed["status"] = "RECOVERY_REQUIRED"
+                changed["completed_at"] = None
+                changed["execution_id"] = task.get("execution_id")
+                new_status_upper = "RECOVERY_REQUIRED"
+            elif new_status_upper == "CANCELLED":
+                slot = self.repo.resource_slot_status()
+                if slot and slot.get("task_id") == task_id and slot.get("state") == "WAITING_APPROVAL":
+                    resource_options = {
+                        "resource_release_evidence": {
+                            "kind": "owner_cancelled_before_execution",
+                            "task_id": task_id,
+                            "actor": "owner",
+                            "approval_id": task.get("metadata", {}).get("approval_id"),
+                        },
+                        "resource_release_reason": "owner_cancelled_before_execution",
+                        "resource_holder_token": slot.get("holder_token"),
+                    }
+                elif slot and slot.get("state") in {"HELD", "RECOVERY_REQUIRED"}:
+                    self.repo.ensure_resource_recovery(
+                        task_id, task.get("assigned_knight") or "controller-local",
+                        task.get("execution_id") or ("legacy:" + task_id),
+                        "cancelled_heavy_task_has_unresolved_process_state",
+                    )
+                    changed["status"] = "RECOVERY_REQUIRED"
+                    changed["completed_at"] = None
+                    changed["execution_id"] = task.get("execution_id")
+                    new_status_upper = "RECOVERY_REQUIRED"
+                    slot = self.repo.resource_slot_status()
+                    if slot and slot.get("task_id") == task_id:
+                        resource_options = {
+                            "resource_slot_state": "RECOVERY_REQUIRED",
+                            "resource_slot_reason": "cancelled_task_has_unresolved_process_state",
+                            "resource_holder_token": slot.get("holder_token"),
+                        }
+            elif new_status_upper == "QUEUED" and cur_status_upper in {"FAILED", "RECOVERY_REQUIRED", "EXPIRED"}:
+                if slot and slot.get("state") != "FREE":
+                    raise ValueError("Heavy task cannot be retried until its controller resource hold is reconciled")
+        self._save_versioned(changed, task["version"], **resource_options)
         self._tasks[task_id] = changed
         try:
             self._queue.remove(task_id)
@@ -300,6 +383,9 @@ class TaskManager:
         task = self.get(task_id)
         if not task or task["status"].lower() != "queued":
             return None
+        from backend.storage.resource_admission import task_requires_heavy
+        if task_requires_heavy(task.get("metadata", {})):
+            raise ValueError("Heavy remote tasks require atomic claim through claim_remote_atomically")
         claimed = self.repo.claim(task_id, task["version"], status="leased", assigned_knight=node_id,
                                   lease_id=lease.lease_id, fencing_token=lease.fencing_token)
         if claimed:
@@ -329,7 +415,19 @@ class TaskManager:
         expected_version = task.get("version", 1)
         task.update(status="completed", result=result, completed_at=_timestamp())
         task["version"] = expected_version + 1
-        self._save_versioned(task, expected_version)
+        from backend.storage.resource_admission import task_requires_heavy, verified_process_stop_evidence
+        if task_requires_heavy(task.get("metadata", {})):
+            evidence = verified_process_stop_evidence(result)
+            if evidence is None:
+                raise ValueError("Heavy task completion requires independently verified process-exit evidence")
+            self._save_versioned(
+                task, expected_version,
+                resource_release_evidence={"task_id": task_id, **evidence},
+                resource_release_reason="verified_local_process_exit",
+                resource_holder_token=task.get("execution_id"),
+            )
+        else:
+            self._save_versioned(task, expected_version)
         self._tasks[task_id] = task
         try:
             self._queue.remove(task_id)
@@ -360,9 +458,28 @@ class TaskManager:
     def fail(self, task_id: str, error: str, *, execution_id: str | None = None) -> dict[str, Any]:
         task = deepcopy(self._require_running(task_id, execution_id))
         expected_version = task.get("version", 1)
-        task.update(status="failed", error=error, completed_at=_timestamp())
-        task["version"] = expected_version + 1
-        self._save_versioned(task, expected_version)
+        from backend.storage.resource_admission import task_requires_heavy
+        if task_requires_heavy(task.get("metadata", {})):
+            self.repo.ensure_resource_recovery(
+                task_id, task.get("assigned_knight") or "controller-local",
+                task.get("execution_id") or ("legacy:" + task_id),
+                "heavy_task_failed_without_process_stop_evidence",
+            )
+            slot = self.repo.resource_slot_status()
+            task.update(status="RECOVERY_REQUIRED", error=error, completed_at=None)
+            task["version"] = expected_version + 1
+            options = {}
+            if slot and slot.get("task_id") == task_id:
+                options = {
+                    "resource_slot_state": "RECOVERY_REQUIRED",
+                    "resource_slot_reason": "heavy_task_failed_without_process_stop_evidence",
+                    "resource_holder_token": slot.get("holder_token"),
+                }
+            self._save_versioned(task, expected_version, **options)
+        else:
+            task.update(status="failed", error=error, completed_at=_timestamp())
+            task["version"] = expected_version + 1
+            self._save_versioned(task, expected_version)
         self._tasks[task_id] = task
         try:
             self._queue.remove(task_id)
@@ -374,14 +491,33 @@ class TaskManager:
     def retry_or_fail(self, task_id: str, error: str, *, execution_id: str | None = None) -> dict[str, Any]:
         task = deepcopy(self._require_running(task_id, execution_id))
         expected_version = task.get("version", 1)
-        if task["attempt"] < task["max_attempts"]:
+        from backend.storage.resource_admission import task_requires_heavy
+        if task_requires_heavy(task.get("metadata", {})):
+            self.repo.ensure_resource_recovery(
+                task_id, task.get("assigned_knight") or "controller-local",
+                task.get("execution_id") or ("legacy:" + task_id),
+                "heavy_execution_outcome_ambiguous_no_automatic_retry",
+            )
+            slot = self.repo.resource_slot_status()
+            task.update(status="RECOVERY_REQUIRED", error=error, completed_at=None)
+            task["version"] = expected_version + 1
+            options = {}
+            if slot and slot.get("task_id") == task_id:
+                options = {
+                    "resource_slot_state": "RECOVERY_REQUIRED",
+                    "resource_slot_reason": "heavy_execution_outcome_ambiguous_no_automatic_retry",
+                    "resource_holder_token": slot.get("holder_token"),
+                }
+            self._save_versioned(task, expected_version, **options)
+        elif task["attempt"] < task["max_attempts"]:
             task.update(status="queued", error=error, started_at=None,
                         completed_at=None, result=None, execution_id=None)
             task["version"] = expected_version + 1
+            self._save_versioned(task, expected_version)
         else:
             task.update(status="failed", error=error, completed_at=_timestamp())
             task["version"] = expected_version + 1
-        self._save_versioned(task, expected_version)
+            self._save_versioned(task, expected_version)
         self._tasks[task_id] = task
         try:
             self._queue.remove(task_id)
@@ -404,7 +540,24 @@ class TaskManager:
         task.update(status="cancelled", cancellation_requested=True, completed_at=_timestamp(),
                     execution_id=None)
         task["version"] = expected_version + 1
-        self._save_versioned(task, expected_version)
+        resource_options = {}
+        from backend.storage.resource_admission import task_requires_heavy
+        if task_requires_heavy(task.get("metadata", {})):
+            slot = self.repo.resource_slot_for_task(task_id)
+            if slot and slot.get("state") == "WAITING_APPROVAL":
+                resource_options = {
+                    "resource_release_evidence": {
+                        "kind": "owner_cancelled_before_execution",
+                        "task_id": task_id,
+                        "actor": "owner",
+                        "approval_id": task.get("metadata", {}).get("approval_id"),
+                    },
+                    "resource_release_reason": "owner_cancelled_before_execution",
+                    "resource_holder_token": slot.get("holder_token"),
+                }
+            elif slot:
+                raise ValueError("Heavy task has unresolved process state; owner recovery is required before cancellation")
+        self._save_versioned(task, expected_version, **resource_options)
         self._tasks[task_id] = task
         try:
             self._queue.remove(task_id)
@@ -417,7 +570,7 @@ class TaskManager:
         self.load_persisted_tasks()
         return {status: sum(str(task.get("status", "")).lower() == status
                             for task in self._tasks.values())
-                for status in ("queued", "running", "completed", "failed", "cancelled")}
+                for status in ("queued", "running", "completed", "failed", "cancelled", "recovery_required")}
 
     def _require_running(self, task_id: str, execution_id: str | None = None) -> dict[str, Any]:
         task = self.repo.get(task_id)

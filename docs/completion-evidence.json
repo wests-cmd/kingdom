@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "as_of": "2026-12-01",
+  "as_of": "2026-12-02",
   "release_classification": "source-candidate",
   "description": "Open source-level workstreams and independent installed security gates. No row is certified solely by source tests.",
   "items": [
@@ -927,13 +927,13 @@
       ],
       "evidence": [],
       "source_checkpoint": {
-        "source_sha": "99a08a6ec9fe338c797e709312dbf43443df22b2",
-        "platform": "Integrated Kingdom #200 source; hosted backend/native/mobile CI pending",
-        "command": "python -m pytest; focused tests/test_model_offloading.py; native full pytest and installer smoke; mobile npm audit/test/build and Android debug/iOS Simulator smoke",
-        "expected": "Legacy Ollama direct generate and stream share the existing ModelCapacity key with saved-profile inference, hold capacity for the full operation, recheck endpoint/profile/host/concurrency after waits, fail closed on ambiguous or disabled profiles, require a matching explicit hosting=cloud profile for remote endpoints, reject remote auto/local/unconfigured endpoints before provider use, map saturation to structured 503, and release on success/cancellation/unstarted streams.",
-        "actual": "The integrated code from #251 is now in #200 with 17 focused regression cases: cross-Service generation/stream contention, stream cancellation, profile changes while waiting, local pressure, loopback cloud classification, conflicting endpoint profiles, remote HTTPS, disabled profiles, HTTP 503 mapping, remote plaintext HTTP rejection, and explicit remote-cloud consent. The legacy path reuses automatic_hosting_allowed, preserving raw consent metadata rather than converting auto to effective cloud. Remote auto/local/unconfigured endpoints fail before provider use; a matching hosting=cloud profile is required. Source is integrated but exact-head CI is pending; no test pass is claimed.",
-        "remaining": "Run full exact-head CI and inspect logs/test counts; validate no regression for stable v1.2.11 profile upgrades; add real-process cross-Service contention/restart tests if current fixtures do not cover process boundaries; verify capacity release on cancellation and unstarted HTTP streams. The slot remains process-wide only, not a durable fleet lease or remote-host attestation. Physical multi-computer inference remains unverified.",
-        "rollback": "No PR merge, stable release, tag, asset, updater target, model download, paid call or device access. The separate #251 draft branch is retained."
+        "source_sha": "3653393a5f8666d87eb6e537376f65998413c9cd",
+        "platform": "Source-only candidate on stacked PR #272; no exact-head CI, local suite, installed or physical hardware evidence",
+        "command": "NOT RUN: python -m pytest tests/test_fleet_heavy_admission.py; full integrated backend/frontend/docs/mobile/native CI; physical Laptop 2 + DT1 multi-host tests",
+        "expected": "Bounded shared CPU/RAM/disk/network budget; one durable global heavy-job admission across local and remote execution through the single authoritative controller database (not per-node or process-local slots; confirm every worker including DT1 uses it); reconnect/resync, durable checkpoints and actual multi-host fault recovery. See issue #240.",
+        "actual": "Candidate adds one durable resource_admissions heavy slot in the controller SQLite database. Local claims reserve inside TaskRepository.claim; remote claims reserve inside TaskLeaseManager.issue_and_claim; the direct Model Matrix CLI uses reserve_external_heavy_job. Classification covers process.run, harness.run, build.run, process.execute and model_lab_job_id; malformed declarations fail closed. Heavy completion requires verified process-stop evidence; ambiguous failure, lease expiry and emergency stop retain a recovery hold. Lease creation and result acceptance recheck every declared task capability inside the controller transaction and require the lease scope to match the primary task capability. Regression coverage was added for local/remote thread and process contention, restart, failure, approval, emergency stop, direct CLI reservation, and primary/additional capability revocation, but these tests have NOT been executed.",
+        "remaining": "The direct Model Matrix CLI accepts --admission-db; rejecting network paths/symlinks does not prove the file is the live Laptop 2 controller database. Bind this path to the active controller authority or use an authenticated controller API before claiming fleet-wide CLI admission. Run exact integrated CI and inspect test counts/logs. Forward-port owner revocation so heavy resource slots enter RECOVERY_REQUIRED in the same transaction. Physical Laptop 2/DT1 admission, reconnect, process-stop and multi-host partition tests remain unverified. A bounded whole-product CPU/RAM/disk/network budget and durable checkpoint/resume are not established by this single heavy slot.",
+        "rollback": "No merge, release, model download, paid call, hardware access, worker policy change or live database mutation. Retain PR #200 stable/release state and require independent review plus exact integrated CI."
       }
     },
     {

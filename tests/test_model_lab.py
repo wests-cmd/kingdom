@@ -137,6 +137,11 @@ async def test_real_runtime_requires_exact_approval_before_preparation_process(t
     await engine._process_next_task()
     task = engine.tasks.get(state['preparation_task_id'])
     assert task['status'] == 'WAITING_APPROVAL'
+    # Model Lab preparation must reserve the same controller-wide heavy slot
+    # before the exact process approval is granted.
+    slot = engine.tasks.repo.resource_slot_status()
+    assert slot['state'] == 'WAITING_APPROVAL'
+    assert slot['task_id'] == task['id']
     assert not (tmp_path / 'workspace/models/candidate').exists()
     approval = task['metadata']['approval_id']
     engine.security.approvals.approve(approval, approver='owner')
@@ -144,6 +149,9 @@ async def test_real_runtime_requires_exact_approval_before_preparation_process(t
     await engine._process_next_task()
     task = engine.tasks.get(task['id'])
     assert task['status'] == 'completed'
+    slot = engine.tasks.repo.resource_slot_status()
+    assert slot['state'] == 'FREE'
+    assert slot['task_id'] is None
     assert engine.security.approvals.get_request(approval)['status'] == 'consumed'
     assert service.refresh(state['id'])['status'] == 'awaiting_evaluation'
 

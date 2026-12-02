@@ -8,6 +8,13 @@ from threading import RLock
 from typing import Optional
 from pydantic import BaseModel, Field
 from backend.storage.db import db
+from backend.storage.resource_admission import (
+    release_heavy_slot,
+    reserve_heavy_slot,
+    set_heavy_slot_state,
+    task_requires_heavy,
+    verified_process_stop_evidence,
+)
 
 class TaskLease(BaseModel):
     lease_id: str = Field(default_factory=lambda: f"lease_{secrets.token_hex(12)}")
@@ -61,6 +68,20 @@ class TaskLeaseManager:
             conn.execute("BEGIN IMMEDIATE")
             if self.stopped(conn):
                 raise PermissionError('Owner emergency stop is latched')
+            from backend.cluster.capabilities import CapabilityAuthorizer, task_required_capabilities
+            task_row = conn.execute("SELECT metadata_json FROM tasks WHERE id=?", (task_id,)).fetchone()
+            if task_row is None:
+                raise ValueError("Task no longer exists")
+            metadata = json.loads(task_row["metadata_json"] or "{}")
+            required_capability = metadata.get("capability", "compute") if isinstance(metadata, dict) else None
+            required_capabilities = task_required_capabilities(metadata)
+            if (required_capabilities is None or required_capability != capability_scope
+                    or not all(CapabilityAuthorizer.is_capability_granted_in_transaction(
+                        conn, assigned_node_id, required
+                    ) for required in required_capabilities)):
+                raise PermissionError("Worker no longer holds every required task capability")
+            if task_requires_heavy(metadata):
+                raise ValueError("Heavy tasks must use atomic issue_and_claim admission")
             if self._node_busy(conn, assigned_node_id, task_id):
                 raise ValueError("Node already has an active task lease")
             seq = conn.execute("SELECT coalesce(max(fencing_token), 0)+1 FROM leases WHERE task_id=?", (task_id,)).fetchone()[0]
@@ -88,15 +109,44 @@ class TaskLeaseManager:
         with self._lock, self.db.get_connection() as conn:
             conn.execute("BEGIN IMMEDIATE")
             if self.stopped(conn):
+                conn.rollback()
                 return None
+            # Authorization and capability removal share this controller DB.
+            # Recheck every live grant inside the same BEGIN IMMEDIATE transaction
+            # that reserves capacity, creates the lease and claims the task.
+            from backend.cluster.capabilities import CapabilityAuthorizer, task_required_capabilities
             if self._node_busy(conn, assigned_node_id, task_id):
+                conn.rollback()
+                return None
+            task_row = conn.execute(
+                "SELECT status, version, metadata_json FROM tasks WHERE id=?",
+                (task_id,),
+            ).fetchone()
+            if (task_row is None or str(task_row["status"]).lower() != "queued"
+                    or task_row["version"] != expected_version):
+                conn.rollback()
+                return None
+            metadata = json.loads(task_row["metadata_json"] or "{}")
+            required_capability = metadata.get("capability", "compute") if isinstance(metadata, dict) else None
+            required_capabilities = task_required_capabilities(metadata)
+            if (required_capabilities is None or required_capability != capability_scope
+                    or not all(CapabilityAuthorizer.is_capability_granted_in_transaction(
+                        conn, assigned_node_id, required
+                    ) for required in required_capabilities)):
+                conn.rollback()
                 return None
             seq = conn.execute("SELECT coalesce(max(fencing_token),0)+1 FROM leases WHERE task_id=?", (task_id,)).fetchone()[0]
             lease = TaskLease(task_id=task_id, assigned_node_id=assigned_node_id, fencing_token=seq,
                               capability_scope=capability_scope, expires_at=time.time()+self.default_ttl)
+            if task_requires_heavy(metadata):
+                slot_token = reserve_heavy_slot(conn, task_id, assigned_node_id, lease.lease_id)
+                if slot_token is None:
+                    conn.rollback()
+                    return None
             updated = conn.execute("UPDATE tasks SET status='leased',execution_id=?,assigned_knight=?,lease_id=?,fencing_token=?,attempt=attempt+1,version=version+1,started_at=?,completed_at=NULL,result_json=NULL,error=NULL,cancellation_requested=0,updated_at=? WHERE id=? AND lower(status)='queued' AND version=?",
                                    (lease.lease_id, assigned_node_id, lease.lease_id, seq, str(time.time()), time.time(), task_id, expected_version))
             if updated.rowcount != 1:
+                conn.rollback()
                 return None
             conn.execute("UPDATE leases SET revoked=1 WHERE task_id=?", (task_id,))
             conn.execute("INSERT INTO leases(lease_id,task_id,node_id,fencing_token,capability_scope,issued_at,expires_at,revoked) VALUES(?,?,?,?,?,?,?,0)",
@@ -176,8 +226,10 @@ class TaskLeaseManager:
                 raise PermissionError("Task state or lease changed before result acceptance")
 
             capability = task.get("metadata", {}).get("capability", "compute")
-            if not isinstance(capability, str) or not capability:
-                raise PermissionError("Task capability is invalid")
+            from backend.cluster.capabilities import task_required_capabilities
+            required_capabilities = task_required_capabilities(task.get("metadata", {}))
+            if (required_capabilities is None or capability not in required_capabilities):
+                raise PermissionError("Task capability requirements are invalid")
             lease_row = conn.execute(
                 "SELECT * FROM leases WHERE task_id=? ORDER BY fencing_token DESC LIMIT 1",
                 (task_id,),
@@ -193,18 +245,42 @@ class TaskLeaseManager:
                     or lease_row["fencing_token"] != fencing_token
                     or lease_row["capability_scope"] != capability):
                 raise PermissionError("Task result does not match the current lease scope")
-            if not CapabilityAuthorizer.is_capability_granted_in_transaction(conn, node_id, capability):
-                raise PermissionError("Worker no longer holds the task capability")
+            if not all(CapabilityAuthorizer.is_capability_granted_in_transaction(
+                conn, node_id, required
+            ) for required in required_capabilities):
+                raise PermissionError("Worker no longer holds every required task capability")
 
             now = time.time()
-            status = "completed" if result is not None else "failed"
-            completed_at = datetime.now(timezone.utc).isoformat()
+            heavy = task_requires_heavy(task.get("metadata", {}))
+            process_evidence = verified_process_stop_evidence(result) if result is not None else None
+            if heavy and result is not None and process_evidence:
+                if not release_heavy_slot(conn, task_id, lease_id, process_evidence, "verified_remote_process_exit"):
+                    raise PermissionError("Heavy resource slot changed before verified result acceptance")
+                status = "completed"
+                accepted_error = None
+                completed_at = datetime.now(timezone.utc).isoformat()
+            elif heavy:
+                if not set_heavy_slot_state(
+                    conn, task_id, lease_id, "RECOVERY_REQUIRED",
+                    "remote_result_without_verified_process_stop_evidence",
+                ):
+                    raise PermissionError("Heavy resource slot changed before recovery hold")
+                status = "RECOVERY_REQUIRED"
+                accepted_error = (
+                    "Heavy worker result lacks independent process-stop evidence; owner recovery is required. "
+                    + (error_text or "No verified process-exit receipt was supplied.")
+                )[:500]
+                completed_at = None
+            else:
+                status = "completed" if result is not None else "failed"
+                accepted_error = error_text
+                completed_at = datetime.now(timezone.utc).isoformat()
             updated = conn.execute(
                 """UPDATE tasks SET status=?,result_json=?,error=?,completed_at=?,
                    version=version+1,updated_at=?
                    WHERE id=? AND lower(status)='leased' AND version=?
                      AND lease_id=? AND fencing_token=? AND assigned_knight=?""",
-                (status, result_json, error_text, completed_at, now, task_id,
+                (status, result_json, accepted_error, completed_at, now, task_id,
                  expected_version, lease_id, fencing_token, node_id),
             )
             if updated.rowcount != 1:
@@ -255,6 +331,13 @@ class TaskLeaseManager:
             held = conn.execute("UPDATE tasks SET status='RECOVERY_REQUIRED',cancellation_requested=1,"
                 "error='Owner emergency stop; independent recovery review required',version=version+1,updated_at=? "
                 "WHERE lower(status) IN ('leased','running','verifying')", (record['stopped_at'],)).rowcount
+            slot = conn.execute(
+                "SELECT task_id,holder_token FROM resource_admissions WHERE resource_class='heavy' AND state='HELD'"
+            ).fetchone()
+            if slot:
+                set_heavy_slot_state(
+                    conn, slot["task_id"], slot["holder_token"], "RECOVERY_REQUIRED", "owner_emergency_stop"
+                )
             conn.commit()
         for lease in self.leases.values(): lease.revoked = True
         return {**record, 'revoked_leases': revoked, 'held_tasks': held}
