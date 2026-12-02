@@ -803,27 +803,53 @@ async def generate(request: ModelRequest):
         return await engine.models.generate(request.prompt, request.model, request.provider)
     except AgentRejection as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except TimeoutError as exc:
+        raise HTTPException(status_code=503, detail="The model computer is busy; retry when it is available") from exc
     except RuntimeError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
+
 
 @router.post("/models/stream")
 async def stream(request: ModelRequest):
     from backend.runtime.agent_activity import AgentRejection
+    from starlette.background import BackgroundTask
+
     provider = request.provider or engine.models.default_provider
     if provider != "ollama":
         raise HTTPException(status_code=503, detail="Streaming currently requires the Ollama provider")
-    # Preflight before StreamingResponse sends headers; later stream errors cannot
-    # be converted into a structured HTTP rejection.
+    admission = engine.models.legacy_ollama_admission()
     try:
-        engine.models.require_legacy_local_ollama_headroom()
+        await admission.__aenter__()
     except AgentRejection as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except TimeoutError as exc:
+        raise HTTPException(status_code=503, detail="The model computer is busy; retry when it is available") from exc
+
+    released = False
+
+    async def release_admission():
+        nonlocal released
+        if not released:
+            released = True
+            await admission.__aexit__(None, None, None)
 
     async def events():
-        async for token in engine.models.stream(request.prompt, request.model, provider):
-            yield f"data: {token}\n\n"
+        try:
+            async for token in engine.models._stream_admitted(request.prompt, request.model, provider):
+                yield f"data: {token}\n\n"
+        finally:
+            await release_admission()
 
-    return StreamingResponse(events(), media_type="text/event-stream")
+    try:
+        return StreamingResponse(
+            events(),
+            media_type="text/event-stream",
+            background=BackgroundTask(release_admission),
+        )
+    except BaseException:
+        await release_admission()
+        raise
+
 
 @router.get("/memory")
 def memory_entries(limit: int = Query(default=100, ge=1, le=500)):
