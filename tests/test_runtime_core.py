@@ -38,7 +38,12 @@ class RuntimeCoreTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(completed["result"]["results"][0]["outcome"]["output"]["words"], 4)
         self.assertEqual(completed["result"]["results"][0]["verification"]["state"], "VERIFIED")
         self.assertTrue(engine.status()["running"])
-        self.assertEqual(engine.events.history(10)[-1]["type"], "task.completed")
+        completion_events = [
+            event for event in engine.events.history(200)
+            if event.get("type") == "task.completed" and event.get("task_id") == task["id"]
+        ]
+        self.assertEqual(len(completion_events), 1)
+        self.assertEqual(completion_events[0]["data"].get("id"), task["id"])
         await engine.stop()
         self.assertFalse(engine.status()["running"])
 
