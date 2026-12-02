@@ -599,6 +599,13 @@ def test_legacy_light_lease_rejects_revoked_or_ungranted_worker(tmp_path):
 def test_remote_claim_requires_every_additional_declared_capability(tmp_path):
     database, tasks, leases = make_environment(tmp_path / "additional-claim-capability.db")
     register_worker(database, "worker-additional")
+    with database.get_connection() as conn:
+        # Primary compute is granted; only the additional process capability is absent.
+        conn.execute(
+            "UPDATE knights SET granted_capabilities_json=? WHERE id=?",
+            (json.dumps(["compute"]), "worker-additional"),
+        )
+        conn.commit()
     task = tasks.create("remote process task", {
         "tool": "process.run@1.0.0",
         "capability": "compute",
