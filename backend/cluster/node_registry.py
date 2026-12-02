@@ -295,23 +295,41 @@ class NodeRegistry:
         return updated
 
     def update_granted_capabilities(self, node_id: str, granted_capabilities: List[str]) -> Optional[Dict[str, Any]]:
-        """Change grants only while the persisted identity remains approved."""
+        valid_granted = [cap for cap in granted_capabilities if isinstance(cap, str)]
+        held_task_ids = []
         if hasattr(self.repo, "update_granted_capabilities"):
-            return self.repo.update_granted_capabilities(node_id, granted_capabilities)
-        node = self.repo.get(node_id)
-        if not node:
+            result = self.repo.update_granted_capabilities(node_id, valid_granted)
+            if isinstance(result, tuple) and len(result) == 2:
+                updated, held_task_ids = result
+            else:
+                updated = result
+        else:
+            # Keep the existing in-memory repository adapter used by isolated
+            # tests and embedders. It has no durable task/lease tables to fence.
+            updated = self.repo.get(node_id)
+            if not updated:
+                return None
+            allowed = {
+                NodeState.APPROVED.value, NodeState.CONNECTED.value,
+                NodeState.DISCONNECTED.value, NodeState.RECONNECTING.value,
+            }
+            if updated.get("node_state") not in allowed:
+                raise ValueError("Capabilities can only be changed for an approved node")
+            updated["granted_capabilities"] = list(valid_granted)
+            updated["updated_at"] = time.time()
+            if self.repo.save(updated) is False:
+                raise ValueError("Node state changed while capabilities were being updated")
+        if not updated:
             return None
-        allowed = {
-            NodeState.APPROVED.value, NodeState.CONNECTED.value,
-            NodeState.DISCONNECTED.value, NodeState.RECONNECTING.value,
-        }
-        if node.get("node_state") not in allowed:
-            raise ValueError("Capabilities can only be changed for an approved node")
-        node["granted_capabilities"] = list(granted_capabilities)
-        node["updated_at"] = time.time()
-        if self.repo.save(node) is False:
-            raise ValueError("Node state changed while capabilities were being updated")
-        return node
+        for task_id in held_task_ids:
+            event_bus.publish(
+                "task.recovery_required",
+                {"task_id": task_id, "node_id": node_id,
+                 "reason": "Worker capability was removed during execution"},
+                source="node_registry",
+                task_id=task_id,
+            )
+        return updated
 
     def update_node_status(self, node_id: str, new_status: Union[NodeState, str], reason: str = "") -> Optional[Dict[str, Any]]:
         state_val = new_status if isinstance(new_status, NodeState) else NodeState(new_status)
@@ -332,13 +350,17 @@ class NodeRegistry:
             state.value: {candidate.value for candidate in allowed}
             for state, allowed in VALID_TRANSITIONS.items()
         }
+        held_task_ids = []
         if hasattr(self.repo, "transition_state"):
             transition = self.repo.transition_state(
                 node_id, state_val.value, transitions, admin_override
             )
             if transition is None:
                 return None
-            node, current_state_str = transition
+            if isinstance(transition, tuple) and len(transition) == 3:
+                node, current_state_str, held_task_ids = transition
+            else:
+                node, current_state_str = transition
         else:
             # Preserve the in-memory repository adapter used by isolated tests.
             node = self.repo.get(node_id)
@@ -380,6 +402,14 @@ class NodeRegistry:
             source="node_registry",
             persist=persist_event,
         )
+        for task_id in held_task_ids:
+            event_bus.publish(
+                "task.recovery_required",
+                {"task_id": task_id, "node_id": node_id,
+                 "reason": "Worker authorization was restricted during execution"},
+                source="node_registry",
+                task_id=task_id,
+            )
         return node
 
     def get_node(self, node_id: str) -> Optional[NodeInfo]:

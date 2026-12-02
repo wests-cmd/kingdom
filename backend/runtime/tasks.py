@@ -417,7 +417,7 @@ class TaskManager:
         self.load_persisted_tasks()
         return {status: sum(str(task.get("status", "")).lower() == status
                             for task in self._tasks.values())
-                for status in ("queued", "running", "completed", "failed", "cancelled")}
+                for status in ("queued", "running", "completed", "failed", "cancelled", "recovery_required")}
 
     def _require_running(self, task_id: str, execution_id: str | None = None) -> dict[str, Any]:
         task = self.repo.get(task_id)

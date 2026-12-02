@@ -318,29 +318,91 @@ class KnightRepository:
             return self._row_to_dict(saved)
 
     def update_granted_capabilities(self, node_id, granted_capabilities):
-        """Update grants only for an identity that remains approved at commit time."""
+        """Update grants and fence in-flight tasks that lose a required capability."""
         allowed = {"APPROVED", "CONNECTED", "DISCONNECTED", "RECONNECTING"}
-        grants_json = json.dumps(list(granted_capabilities))
+        grants = list(granted_capabilities)
+        grants_json = json.dumps(grants)
+        held_task_ids = []
         with self.db.get_connection() as conn:
             conn.execute("BEGIN IMMEDIATE")
-            row = conn.execute("SELECT node_state FROM knights WHERE id=?", (node_id,)).fetchone()
+            row = conn.execute(
+                "SELECT node_state,granted_capabilities_json FROM knights WHERE id=?",
+                (node_id,),
+            ).fetchone()
             if row is None:
                 conn.commit()
-                return None
+                return None, held_task_ids
             if row["node_state"] not in allowed:
                 conn.rollback()
                 raise ValueError("Capabilities can only be changed for an approved node")
+            try:
+                previous = json.loads(row["granted_capabilities_json"] or "[]")
+                if not isinstance(previous, list) or any(not isinstance(value, str) for value in previous):
+                    raise ValueError("Malformed persisted worker grants")
+            except (TypeError, ValueError):
+                previous = None
+            removed = (
+                {value for value in previous if isinstance(value, str)} - {
+                    value for value in grants if isinstance(value, str)
+                }
+                if previous is not None else None
+            )
+            now = time.time()
             updated = conn.execute("""UPDATE knights SET granted_capabilities_json=?,updated_at=?
                 WHERE id=? AND node_state IN ('APPROVED','CONNECTED','DISCONNECTED','RECONNECTING')""",
-                (grants_json, time.time(), node_id))
+                (grants_json, now, node_id))
             if updated.rowcount != 1:
                 conn.rollback()
                 raise ValueError("Node state changed while capabilities were being updated")
+            # Corrupt prior grants cannot establish that any in-flight task remains authorized.
+            # Treat unknown prior authority as a restrictive change and fence every active task.
+            if previous is None or removed:
+                active = conn.execute(
+                    """SELECT id,metadata_json,version FROM tasks
+                       WHERE lower(status) IN ('leased','running','verifying')
+                         AND (assigned_knight=? OR EXISTS (
+                           SELECT 1 FROM leases
+                           WHERE leases.task_id=tasks.id AND leases.node_id=? AND leases.revoked=0
+                         ))""",
+                    (node_id, node_id),
+                ).fetchall()
+                for task in active:
+                    try:
+                        metadata = json.loads(task["metadata_json"] or "{}")
+                    except (TypeError, ValueError):
+                        metadata = None
+                    from backend.cluster.capabilities import task_required_capabilities
+                    required = task_required_capabilities(metadata)
+                    # A task may have one primary lease scope plus additional
+                    # conjunctive tool capabilities. Removing any requirement
+                    # must fence the task; malformed metadata fails closed.
+                    if previous is not None and required is not None and not (set(required) & removed):
+                        continue
+                    held = conn.execute(
+                        """UPDATE tasks SET status='RECOVERY_REQUIRED',cancellation_requested=1,
+                           error='Worker capability changed during execution; independent recovery review required',
+                           version=version+1,updated_at=?
+                           WHERE id=? AND version=? AND lower(status) IN ('leased','running','verifying')""",
+                        (now, task["id"], task["version"]),
+                    )
+                    if held.rowcount == 1:
+                        held_task_ids.append(task["id"])
+                        conn.execute(
+                            "UPDATE leases SET revoked=1 WHERE task_id=? AND node_id=? AND revoked=0",
+                            (task["id"], node_id),
+                        )
+            if held_task_ids:
+                conn.execute(
+                    "UPDATE knights SET current_task=NULL,updated_at=? WHERE id=?",
+                    (now, node_id),
+                )
             saved = conn.execute("SELECT * FROM knights WHERE id=?", (node_id,)).fetchone()
             conn.commit()
-            return self._row_to_dict(saved)
+            return self._row_to_dict(saved), held_task_ids
+
     def transition_state(self, node_id, new_state, valid_transitions, admin_override=False):
-        """Atomically transition a Knight without replaying a stale full-row snapshot."""
+        """Atomically transition a Knight and fence its in-flight execution authority."""
+        held_task_ids = []
         with self.db.get_connection() as conn:
             conn.execute("BEGIN IMMEDIATE")
             row = conn.execute("SELECT node_state FROM knights WHERE id=?", (node_id,)).fetchone()
@@ -366,23 +428,47 @@ class KnightRepository:
                     f"Invalid node state transition from '{current_state}' to '{new_state}'."
                 )
 
+            restricted = new_state in {"REVOKED", "QUARANTINED", "REJECTED"}
             assignments = ["node_state=?", "status=?", "updated_at=?"]
             values = [new_state, new_state, time.time()]
             if new_state in {"REVOKED", "QUARANTINED"}:
                 assignments.append("health='unhealthy'")
-            if new_state in {"REVOKED", "QUARANTINED", "REJECTED"}:
-                assignments.append("granted_capabilities_json='[]'")
+            if restricted:
+                assignments.extend(["granted_capabilities_json='[]'", "current_task=NULL"])
             updated = conn.execute(
-                f"UPDATE knights SET {', '.join(assignments)} "
-                "WHERE id=? AND node_state IS ?",
+                f"UPDATE knights SET {', '.join(assignments)} WHERE id=? AND node_state IS ?",
                 (*values, node_id, stored_state),
             )
             if updated.rowcount != 1:
                 conn.rollback()
                 return None
+
+            if restricted:
+                now = time.time()
+                active = conn.execute(
+                    """SELECT id,version FROM tasks
+                       WHERE lower(status) IN ('leased','running','verifying')
+                         AND (assigned_knight=? OR EXISTS (
+                           SELECT 1 FROM leases
+                           WHERE leases.task_id=tasks.id AND leases.node_id=? AND leases.revoked=0
+                         ))""",
+                    (node_id, node_id),
+                ).fetchall()
+                for task in active:
+                    held = conn.execute(
+                        """UPDATE tasks SET status='RECOVERY_REQUIRED',cancellation_requested=1,
+                           error='Worker authorization was restricted; independent recovery review required',
+                           version=version+1,updated_at=?
+                           WHERE id=? AND version=? AND lower(status) IN ('leased','running','verifying')""",
+                        (now, task["id"], task["version"]),
+                    )
+                    if held.rowcount == 1:
+                        held_task_ids.append(task["id"])
+                conn.execute("UPDATE leases SET revoked=1 WHERE node_id=? AND revoked=0", (node_id,))
+
             saved = conn.execute("SELECT * FROM knights WHERE id=?", (node_id,)).fetchone()
             conn.commit()
-            return self._row_to_dict(saved), current_state
+            return self._row_to_dict(saved), current_state, held_task_ids
 
     def refresh_heartbeat(
         self, node_id, *, now, health, load_metrics=None,
