@@ -191,3 +191,37 @@ def test_workflow_uses_setup_identity_and_retains_failclosed_publish_gates():
     assert 'diff -u release_staging/SHA256SUMS release_download/SHA256SUMS' in script
     assert 'sha256sum -c SHA256SUMS' in script
     assert '--draft=false --prerelease=false --latest' in script
+
+    native_lock = next(
+        step for step in jobs['native-build']['steps']
+        if step.get('uses') == 'actions/download-artifact@v4'
+        and step.get('with', {}).get('name') == 'kingdom-desktop-lock-refresh'
+    )
+    assert native_lock['with']['path'] == 'desktop'
+
+
+def test_ci_desktop_packaging_consumes_the_audited_lock_refresh():
+    import yaml
+    workflow = yaml.safe_load((REPO / '.github/workflows/ci.yml').read_text())
+    jobs = workflow['jobs']
+    assert 'refresh-desktop-lockfile' in jobs['build-desktop-release']['needs']
+    refresh_steps = jobs['refresh-desktop-lockfile']['steps']
+    assert any(
+        'npm audit --audit-level=moderate --json' in step.get('run', '')
+        for step in refresh_steps
+    )
+    upload = next(
+        step for step in refresh_steps
+        if step.get('uses') == 'actions/upload-artifact@v4'
+    )
+    assert 'kingdom-desktop-lock-refresh' == upload['with']['name']
+    build_steps = jobs['build-desktop-release']['steps']
+    download = next(
+        step for step in build_steps
+        if step.get('uses') == 'actions/download-artifact@v4'
+        and step.get('with', {}).get('name') == 'kingdom-desktop-lock-refresh'
+    )
+    assert download['with']['path'] == 'desktop'
+    package = next(step for step in build_steps if 'cd desktop' in step.get('run', ''))
+    assert 'npm ci' in package['run']
+    assert 'npm audit --audit-level=moderate' in package['run']

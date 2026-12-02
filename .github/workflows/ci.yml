@@ -64,12 +64,48 @@ jobs:
       - name: Verify safe presentation and mobile connection contracts
         run: node --test frontend/tests/*.test.js apps/mobile/mobile-client.test.js desktop/*.test.js
 
+  refresh-desktop-lockfile:
+    name: Resolve and audit desktop dependency lock
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Resolve package lock without lifecycle scripts
+        working-directory: desktop
+        run: npm install --package-lock-only --ignore-scripts --no-audit --no-fund
+      - name: Apply only compatible fixes and require a clean audit
+        working-directory: desktop
+        shell: bash
+        run: |
+          set +e
+          npm audit fix --package-lock-only --ignore-scripts --no-fund
+          fix_status=$?
+          set -e
+          npm audit --audit-level=moderate --json > desktop-audit.json
+          printf 'npm_audit_fix_exit=%s\\n' "$fix_status" > desktop-lock-refresh.txt
+          sha256sum package-lock.json >> desktop-lock-refresh.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: kingdom-desktop-lock-refresh
+          path: |
+            desktop/package-lock.json
+            desktop/desktop-audit.json
+            desktop/desktop-lock-refresh.txt
+          if-no-files-found: error
+
   build-desktop-release:
     name: Package Desktop Release
     runs-on: ubuntu-latest
-    needs: [test-backend, build-frontend, audit-docker-preinstall]
+    needs: [test-backend, build-frontend, audit-docker-preinstall, refresh-desktop-lockfile]
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: kingdom-desktop-lock-refresh
+          path: desktop
       - name: Set up Node.js 24 & Python 3.12
         uses: actions/setup-node@v4
         with:
@@ -97,6 +133,7 @@ jobs:
         run: |
           cd desktop
           npm ci
+          npm audit --audit-level=moderate
           n=0
           until [ $n -ge 3 ]; do
             npm run build && break
