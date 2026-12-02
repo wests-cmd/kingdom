@@ -108,6 +108,55 @@ def set_heavy_slot_state(conn, task_id: str, holder_token: str, state: str, reas
     return True
 
 
+def ensure_heavy_recovery_hold(conn, task_id: str, node_id: str, holder_token: str, reason: str):
+    """Keep the singleton slot held when a heavy execution outcome is ambiguous."""
+    if not all(isinstance(value, str) and value.strip() for value in (task_id, node_id, holder_token)):
+        raise ValueError("Recovery hold requires exact task, node and execution identities")
+    slot = conn.execute(
+        "SELECT * FROM resource_admissions WHERE resource_class=?",
+        (HEAVY_RESOURCE_CLASS,),
+    ).fetchone()
+    if slot is None:
+        raise RuntimeError("Controller heavy-admission schema is not initialized")
+    now = time.time()
+    if slot["state"] == "FREE":
+        token = int(slot["fencing_token"]) + 1
+        changed = conn.execute(
+            """UPDATE resource_admissions SET task_id=?,node_id=?,holder_token=?,fencing_token=?,
+               state='RECOVERY_REQUIRED',acquired_at=?,updated_at=?,release_reason=?
+               WHERE resource_class=? AND state='FREE' AND fencing_token=?""",
+            (task_id, node_id, holder_token, token, now, now, str(reason)[:300],
+             HEAVY_RESOURCE_CLASS, slot["fencing_token"]),
+        )
+        if changed.rowcount != 1:
+            raise RuntimeError("Could not establish fail-closed heavy recovery hold")
+        _record_event(conn, task_id=task_id, node_id=node_id, holder_token=holder_token,
+                      fencing_token=token, event_type="RECOVERY_REQUIRED", reason=reason)
+        return True
+    if slot["task_id"] == task_id and slot["holder_token"] == holder_token:
+        if slot["state"] != "RECOVERY_REQUIRED":
+            return set_heavy_slot_state(conn, task_id, holder_token, "RECOVERY_REQUIRED", reason)
+        _record_event(conn, task_id=task_id, node_id=slot["node_id"], holder_token=holder_token,
+                      fencing_token=slot["fencing_token"], event_type="RECOVERY_RECONFIRMED", reason=reason)
+        return True
+    # A second active heavy task indicates legacy or concurrent corruption.
+    # Do not replace the current holder; quarantine the single slot and record
+    # the conflicting task identity for explicit owner reconciliation.
+    if slot["state"] != "RECOVERY_REQUIRED":
+        set_heavy_slot_state(
+            conn, slot["task_id"], slot["holder_token"], "RECOVERY_REQUIRED",
+            "heavy_admission_conflict_with:" + task_id,
+        )
+        slot = conn.execute(
+            "SELECT * FROM resource_admissions WHERE resource_class=?",
+            (HEAVY_RESOURCE_CLASS,),
+        ).fetchone()
+    _record_event(conn, task_id=task_id, node_id=node_id, holder_token=holder_token,
+                  fencing_token=slot["fencing_token"], event_type="ADMISSION_CONFLICT",
+                  reason="slot_held_by:" + str(slot["task_id"]))
+    return True
+
+
 def release_heavy_slot(conn, task_id: str, holder_token: str, evidence: dict, reason: str):
     """Release only the exact current holder and persist a digest of its evidence."""
     if not isinstance(evidence, dict) or not evidence:
