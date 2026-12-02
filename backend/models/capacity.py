@@ -1,8 +1,10 @@
 """Process-wide inference slots, shared by requests and ModelService instances."""
 import asyncio
 from contextlib import asynccontextmanager
+from ipaddress import ip_address
 from pathlib import Path
 from threading import Lock
+from urllib.parse import urlsplit, urlunsplit
 from time import monotonic
 
 
@@ -112,15 +114,48 @@ class ModelCapacity:
         self._turn = 0
 
     @staticmethod
+    def _endpoint_key(profile):
+        """Canonicalize syntactic URL aliases for one configured model endpoint.
+
+        Host case, IDNA spelling, trailing DNS dots, literal IP compression and
+        default ports do not create extra capacity buckets. Paths and non-default
+        ports remain distinct. This is not DNS resolution or remote-host identity.
+        """
+        from backend.models.profiles import normalize_model_endpoint
+        endpoint = normalize_model_endpoint(profile['endpoint'])
+        parts = urlsplit(endpoint)
+        hostname = parts.hostname
+        if not isinstance(hostname, str) or not hostname:
+            raise ValueError('Invalid model endpoint hostname')
+        try:
+            address = ip_address(hostname)
+            hostname = address.compressed
+            if address.version == 6:
+                hostname = f'[{hostname}]'
+        except ValueError:
+            if ':' in hostname:
+                hostname = f'[{hostname.casefold()}]'
+            else:
+                try:
+                    hostname = hostname.rstrip('.').encode('idna').decode('ascii').casefold()
+                except UnicodeError:
+                    raise ValueError('Invalid model endpoint hostname') from None
+        scheme = parts.scheme.casefold()
+        port = parts.port
+        default_port = 443 if scheme == 'https' else 80
+        authority = hostname if port in (None, default_port) else f'{hostname}:{port}'
+        canonical = urlunsplit((scheme, authority, parts.path.rstrip('/'), '', ''))
+        return 'endpoint:' + canonical
+
+    @staticmethod
     def _keys(profile):
-        """Reserve the normalized endpoint and every owner-defined capacity group.
+        """Reserve the canonical endpoint and every owner-defined capacity group.
 
         Capacity labels coordinate slots only. They are never peer identity,
         attestation, authentication or authority.
         """
-        from backend.models.profiles import normalize_model_endpoint
-        endpoint = normalize_model_endpoint(profile['endpoint'])
-        keys = ['endpoint:' + endpoint]
+        endpoint_key = ModelCapacity._endpoint_key(profile)
+        keys = [endpoint_key]
         raw_ids = profile.get('_capacity_computer_ids')
         if raw_ids is None:
             computer_id = profile.get('computer_id')

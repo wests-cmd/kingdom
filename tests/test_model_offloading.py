@@ -633,6 +633,34 @@ async def test_capacity_normalizes_localhost_and_ipv4_loopback_aliases():
 
 
 @pytest.mark.asyncio
+async def test_capacity_normalizes_hostname_case_and_default_port_aliases():
+    slots = ModelCapacity()
+    first = {'id': 'a', 'computer_id': 'worker-a',
+             'endpoint': 'https://MODEL.EXAMPLE:443/v1/', 'max_parallel': 1}
+    second = {'id': 'b', 'computer_id': 'worker-b',
+              'endpoint': 'https://model.example/v1', 'max_parallel': 1}
+    configured = [first, second]
+
+    async with slots.acquire([first], server_profiles=configured):
+        with pytest.raises(TimeoutError):
+            async with slots.acquire([second], wait_seconds=.05, server_profiles=configured):
+                pass
+
+
+@pytest.mark.asyncio
+async def test_capacity_keeps_distinct_non_default_ports_separate():
+    slots = ModelCapacity()
+    first = {'id': 'a', 'computer_id': 'worker-a',
+             'endpoint': 'https://model.example:8443/v1', 'max_parallel': 1}
+    second = {'id': 'b', 'computer_id': 'worker-b',
+              'endpoint': 'https://model.example:9443/v1', 'max_parallel': 1}
+    configured = [first, second]
+
+    async with slots.acquire([first], server_profiles=configured):
+        async with slots.acquire([second], wait_seconds=.05, server_profiles=configured):
+            assert len(slots.status(configured)) == 2
+
+@pytest.mark.asyncio
 async def test_legacy_generate_and_stream_share_endpoint_capacity_across_service_instances(profiles, monkeypatch):
     endpoint = 'http://127.0.0.1:11434'
     save(profiles, 'worker-a', endpoint, computer_id='worker-a', max_parallel=1)
@@ -663,11 +691,14 @@ async def test_legacy_generate_and_stream_share_endpoint_capacity_across_service
     first = asyncio.create_task(first_service.generate('first', model='tiny', provider='ollama'))
     await generate_started.wait()
 
+    second_started = asyncio.Event()
+
     async def consume_second():
+        second_started.set()
         return [token async for token in second_service.stream('second', model='tiny', provider='ollama')]
 
     second = asyncio.create_task(consume_second())
-    await asyncio.sleep(.1)
+    await second_started.wait()
     assert not stream_started.is_set()
 
     release_generate.set()
@@ -700,8 +731,14 @@ async def test_legacy_generate_shares_capacity_with_configured_profile_generatio
     monkeypatch.setattr(profile_service, '_generate_connection', profile_connection)
     legacy = asyncio.create_task(legacy_service.generate('legacy', model='tiny', provider='ollama'))
     await legacy_started.wait()
-    configured = asyncio.create_task(profile_service.generate('profile', profile='configured'))
-    await asyncio.sleep(.1)
+    configured_started = asyncio.Event()
+
+    async def run_configured():
+        configured_started.set()
+        return await profile_service.generate('profile', profile='configured')
+
+    configured = asyncio.create_task(run_configured())
+    await configured_started.wait()
     assert not profile_started.is_set()
 
     release_legacy.set()
@@ -735,8 +772,14 @@ async def test_legacy_ollama_capacity_rejects_profile_change_while_waiting(profi
     monkeypatch.setattr(second_service.ollama, 'generate', forbidden_second)
     first = asyncio.create_task(first_service.generate('first', model='tiny', provider='ollama'))
     await first_started.wait()
-    second = asyncio.create_task(second_service.generate('second', model='tiny', provider='ollama'))
-    await asyncio.sleep(.1)
+    second_started = asyncio.Event()
+
+    async def run_second():
+        second_started.set()
+        return await second_service.generate('second', model='tiny', provider='ollama')
+
+    second = asyncio.create_task(run_second())
+    await second_started.wait()
 
     save(profiles, 'configured', endpoint, computer_id='worker-a', max_parallel=2)
     release_first.set()

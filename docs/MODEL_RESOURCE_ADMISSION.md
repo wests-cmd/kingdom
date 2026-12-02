@@ -26,3 +26,7 @@ These leases are **in-process only**. They do not coordinate separate Kingdom pr
 The legacy /models/stream route enters the same capacity context before returning StreamingResponse. Capacity timeout, local memory pressure, or inconsistent saved hosting metadata is translated to HTTP 503 before SSE headers are sent. The provider generator and slot remain owned by one async context; completion, cancellation and disconnect close the provider and release every endpoint/computer key. A response background cleanup also releases the lease if the body iterator never starts. Cleanup is idempotent across the body-finally and background paths.
 
 For a direct legacy endpoint matching several saved profiles, the transient admission reserves the normalized endpoint and every configured computer-group label for that endpoint. Conflicting hosting classifications fail closed. These labels are still scheduling metadata, not remote identity or attestation.
+
+## Capacity endpoint identity
+
+The shared capacity key canonicalizes syntactic URL aliases (host case, IDNA spelling, trailing DNS dot, literal IP compression and default ports) while preserving the configured path and non-default port. This prevents equivalent URL spellings from bypassing an endpoint's configured concurrency limit. It does not resolve DNS aliases, attest a remote host, or coordinate separate Kingdom processes.
