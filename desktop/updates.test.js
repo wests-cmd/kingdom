@@ -132,7 +132,10 @@ test('Windows helper survives its launcher and rejects a missing installer', {sk
    const timeout=setTimeout(()=>{child.kill();reject(new Error('Launcher did not release helper'))},10000);
    child.once('error',reject);child.once('exit',code=>{clearTimeout(timeout);code===0?resolve():reject(new Error('Launcher failed'))});
   });
-  for(let attempt=0;attempt<50&&!fs.existsSync(receipt);attempt++)await new Promise(resolve=>setTimeout(resolve,100));
+  // Cold hosted Windows runners can take longer to start detached PowerShell.
+  // Wait for the helper's atomic receipt rather than racing the first read.
+  for(let attempt=0;attempt<200&&!fs.existsSync(receipt);attempt++)await new Promise(resolve=>setTimeout(resolve,100));
+  assert.equal(fs.existsSync(receipt),true,'Detached Windows helper did not write its result receipt within 20 seconds');
   const result=JSON.parse(fs.readFileSync(receipt,'utf8').replace(/^\uFEFF/,''));
   assert.equal(result.success,false);
   assert.equal(result.reopenedPID,undefined);
