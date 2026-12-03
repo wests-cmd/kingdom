@@ -292,8 +292,9 @@ def test_model_tls_ignores_ambient_ca_but_accepts_owner_configured_private_ca(tm
     server = ThreadingHTTPServer(('127.0.0.1', 0), Handler)
     # Use an explicit TLS server context and enforce the protocol floor
     # before exposing SSLKEYLOGFILE to the client under test.
-    tls = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
-    tls.minimum_version = ssl.TLSVersion.TLSv1_2
+    tls = ssl.create_default_context(ssl.Purpose.CLIENT_AUTH)
+    # Keep the fixture server on the platform's secure TLS defaults.
+    tls.minimum_version = max(tls.minimum_version, ssl.TLSVersion.TLSv1_2)
     tls.keylog_filename = None
     assert tls.protocol == ssl.PROTOCOL_TLS_SERVER
     assert tls.minimum_version == ssl.TLSVersion.TLSv1_2
