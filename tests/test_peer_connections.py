@@ -171,7 +171,10 @@ class ConnectionsTests(unittest.IsolatedAsyncioTestCase):
             nodes['three'].connection_metadata['membership_expires_at'] = 1
             release.set()
             await asyncio.sleep(.02)
-            self.assertEqual(calls, ['one', 'two'])
+            # Peer analysis starts concurrently; completion order is intentionally unspecified.
+            # The security property is that only the two still-authorized peers start.
+            self.assertCountEqual(calls, ['one', 'two'])
+            self.assertNotIn('three', calls)
         finally:
             await runner.stop()
 
