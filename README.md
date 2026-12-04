@@ -25,7 +25,7 @@ The native workflow [47202340788](https://github.com/wests-cmd/kingdom/actions/r
 
 Artifact source PR head: `3e2539bb7c6cac708b70f04d2a0110a05ab92899`.
 Artifact merge-build base: `5e5061ccbb2c0ef940a904fb401597754fb1953f`.
-Manifest merge-build commit: `ce52231d0681712c26c1ae57279f3d2b91d4fe8c`.
+Manifest merge-build commit: `9ddbc66fbdc0170a9b8490466cf8eea54c25e1f4`.
 Artifact retention ends January 2, 2027 (UTC).
 
 | Computer | Temporary CI artifact | ZIP SHA-256 |
