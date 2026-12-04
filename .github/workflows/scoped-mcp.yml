@@ -1,0 +1,23 @@
+name: Kingdom scoped MCP connector
+on:
+  pull_request:
+    paths:
+      - 'backend/integrations/scoped_mcp.py'
+      - 'backend/api.py'
+      - 'tests/test_scoped_mcp.py'
+      - '.github/workflows/scoped-mcp.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  connector:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m unittest tests.test_scoped_mcp -v
+      - run: python -m compileall -q backend/integrations/scoped_mcp.py backend/api.py
