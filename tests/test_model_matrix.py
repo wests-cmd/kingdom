@@ -87,3 +87,23 @@ def test_live_model_lab_rejects_untracked_source_files_before_import(monkeypatch
 
     assert commands[1][-1] == "--untracked-files=all"
     assert imported == []
+
+
+
+def test_live_model_matrix_is_disabled_before_repository_import_or_provider_access(monkeypatch):
+    import sys
+    import scripts.model_matrix as lab
+
+    monkeypatch.setattr(sys, "argv", [
+        "model_matrix.py", "run", "--tier", "small", "--model", "fixture:installed",
+        "--confirm-idle-local-lab", "--output", "../small.json",
+    ])
+    monkeypatch.setattr(
+        lab, "source_revision",
+        lambda: pytest.fail("disabled live execution must stop before repository imports"),
+    )
+
+    with pytest.raises(SystemExit) as error:
+        lab.main()
+
+    assert error.value.code == 2
