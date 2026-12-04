@@ -114,6 +114,12 @@ def main():
     check=sub.add_parser("verify")
     check.add_argument("reports",type=Path,nargs=3)
     args=parser.parse_args()
+    if args.command == "run":
+        parser.error(
+            "Live model execution is disabled until the CLI obtains a reservation from the authenticated "
+            "Laptop 2 controller. A caller-selected SQLite path is not proof of controller identity; "
+            "do not run against a copied, stale, or alternate database."
+        )
     commit,version=source_revision()
     from backend.models.model_matrix import CASES, SUITE, TIERS, verify_reports
     if args.command=="verify":
