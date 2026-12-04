@@ -32,7 +32,7 @@ const server=await createServer({root:fileURLToPath(new URL('..',import.meta.url
  transform(code,id){
   if(!id.replaceAll('\\','/').endsWith('/src/components/UnifiedConversation.jsx'))return
   return code.replace(/from\s+(['"])([^'"]+)\1/g,(match,_quote,source)=>{
-   const target=source==='react'?'react':source==='../api'?'api':source==='../hooks/useLiveData'?'data':childImports.has(source)?'empty':null
+   const target=source==='react'?'react':source==='../api'?'api':source==='../hooks/useLiveData'?'data':source==='../hooks/useRetryableSubmission'?'retryable':childImports.has(source)?'empty':null
    return target?`from 'virtual:conversation-validation-${target}'`:match
   })
  },
@@ -41,6 +41,10 @@ const server=await createServer({root:fileURLToPath(new URL('..',import.meta.url
   if(id===prefix+'react')return `export default globalThis.${context}.React; export const useState=(initial)=>globalThis.${context}.useState(initial); export const useEffect=()=>{};`
   if(id===prefix+'api')return `export default globalThis.${context}.api;`
   if(id===prefix+'data')return `export default (url)=>globalThis.${context}.data(url);`
+  // This suite calls the component function directly with fixture hooks. The
+  // retry hook has its own tests; isolate it here instead of invoking React useRef
+  // without a renderer/dispatcher.
+  if(id===prefix+'retryable')return `export default ()=> (path,body)=>globalThis.${context}.api.post(path,body);`
   if(id===prefix+'empty')return 'export default ()=>null;'
  }
 }],server:{middlewareMode:true,hmr:false,watch:null},appType:'custom'})

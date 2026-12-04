@@ -1,6 +1,7 @@
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 from backend.security.http_auth import require_owner
+from backend.runtime.direct_admission import AdmissionConflict, AdmissionKey, DirectAdmission
 from backend.runtime.harnesses import HarnessConfig, HarnessService
 
 router = APIRouter(prefix='/harnesses', dependencies=[Depends(require_owner)])
@@ -23,6 +24,7 @@ def service():
 class JobRequest(BaseModel):
     prompt: str = Field(min_length=1, max_length=4000)
     cwd: str = Field(default='.', max_length=300)
+    idempotency_key: AdmissionKey | None = None
 
 @router.get('')
 def profiles():
@@ -34,6 +36,13 @@ def save(ident: str, request: HarnessConfig):
     except ValueError as error: raise HTTPException(400, str(error)) from error
 
 @router.post('/{ident}/jobs', status_code=201)
-def submit(ident: str, request: JobRequest):
-    try: return service().submit(ident, request.prompt, request.cwd)
+def submit(ident: str, request: JobRequest, principal=Depends(require_owner)):
+    try:
+        if request.idempotency_key is None:
+            return service().submit(ident, request.prompt, request.cwd)
+        admission = DirectAdmission.bind(principal.identity_id, "harness",
+                                         request.idempotency_key, harness=ident,
+                                         prompt=request.prompt, cwd=request.cwd)
+        return service().submit(ident, request.prompt, request.cwd, admission=admission)
+    except AdmissionConflict as error: raise HTTPException(409, str(error)) from error
     except ValueError as error: raise HTTPException(400, str(error)) from error

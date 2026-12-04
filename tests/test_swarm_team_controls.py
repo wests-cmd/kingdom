@@ -54,7 +54,23 @@ def test_capability_removal_is_read_back_and_blocks_execution(tmp_path,monkeypat
     node.granted_capabilities=['compute']
     node.connection_metadata={'load_metrics':{'cpu_percent':1,'memory_percent':1,'power':{'source':'ac','battery_percent':100,'charging':True}}}
     persisted=[]
-    registry=SimpleNamespace(list_nodes=lambda:[node],get_node=lambda ident:node if ident==node.node_id else None,repo=SimpleNamespace(save=lambda value:persisted.append(value)))
+    def update_granted_capabilities(ident, granted):
+        target = node if ident == node.node_id else None
+        if target is None:
+            return None
+        if target.node_state not in {"APPROVED", "CONNECTED", "DISCONNECTED", "RECONNECTING"}:
+            raise ValueError("Capabilities can only be changed for an approved node")
+        target.granted_capabilities = list(granted)
+        saved = target.to_dict()
+        persisted.append(saved)
+        return saved
+
+    registry=SimpleNamespace(
+        list_nodes=lambda:[node],
+        get_node=lambda ident:node if ident==node.node_id else None,
+        update_granted_capabilities=update_granted_capabilities,
+        repo=SimpleNamespace(save=lambda value:persisted.append(value)),
+    )
     monkeypatch.setattr(capabilities,'node_registry',registry)
     monkeypatch.setattr(capabilities,'event_bus',SimpleNamespace(publish=lambda *args,**kwargs:None))
     assert capabilities.CapabilityAuthorizer.is_capability_granted(node.node_id,'compute')

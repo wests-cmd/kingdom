@@ -414,8 +414,9 @@ def test_verified_mission_dependency_across_two_worker_processes(commander_proce
                 remote='timeout 90s env '+shlex.quote('PYTHONPATH='+config['source'])+' '+shlex.join(remote_args)
                 worker_command=['ssh','-i',config['identity_file'],'-o','BatchMode=yes','-o','ConnectTimeout=10',
                     '-o','ExitOnForwardFailure=yes','-R','127.0.0.1:18190:127.0.0.1:8090',config['target'],remote]
-            proc=subprocess.Popen(worker_command,
-                stdout=subprocess.DEVNULL,stderr=subprocess.PIPE)
+            # Persist diagnostics to files; an unread anonymous stderr pipe can
+            # fill on Windows and stop the worker before its next heartbeat.
+            proc=_logged_process(worker_command, _DIAGNOSTICS[0], f'mission-worker-{index}')
             workers.append(proc)
             deadline=time.time()+15
             while True:
@@ -434,7 +435,9 @@ def test_verified_mission_dependency_across_two_worker_processes(commander_proce
             time.sleep(.2)
         request=urllib.request.Request(f'{COMMANDER_URL}/runtime/policy',data=json.dumps({'level':5}).encode(),method='PUT',
             headers={'Authorization':'Bearer '+OWNER_CODE,'Content-Type':'application/json'})
-        with urllib.request.urlopen(request,timeout=5) as response:assert response.status==200
+        # Route through the timeout hook so a policy-path stall captures the
+        # Commander and worker stacks instead of reporting only a socket timeout.
+        with _open_http(request, timeout=5) as response:assert response.status==200
         plan={'title':'Verified two-computer dependency','objective':'Analyze supplied text, then analyze the verified first result on a second worker.',
               'deliverables':['Two independently verified results on different workers'], 'steps':[
             {'id':'first','title':'First computer analysis','kind':'text_check','computer_id':'mission-worker-1',
@@ -487,3 +490,113 @@ def test_commander_diagnostic_trigger_captures_real_child_threads(commander_proc
     assert 'dump_on_request' in text
     assert 'uvicorn' in text
     assert OWNER_CODE not in text
+
+def test_sdk_direct_retry_recovers_a_committed_task_after_real_http_response_loss(commander_process):
+    """The SDK and isolated Commander run in separate processes over loopback HTTP."""
+    import httpx
+    from sdk.kingdom_sdk import KingdomSDK
+
+    class LoseFirstCommittedTaskResponse(httpx.BaseTransport):
+        def __init__(self):
+            self.inner = httpx.HTTPTransport()
+            self.dropped = False
+
+        def handle_request(self, request):
+            response = self.inner.handle_request(request)
+            if request.method == "POST" and request.url.path == "/tasks" and not self.dropped:
+                self.dropped = True
+                assert response.status_code == 201
+                # Drain the real server response to prove the SQLite-backed
+                # admission completed before simulating a lost client response.
+                response.read()
+                response.close()
+                raise httpx.ReadError("simulated response loss after commit", request=request)
+            return response
+
+        def close(self):
+            self.inner.close()
+
+    transport = LoseFirstCommittedTaskResponse()
+    sdk = KingdomSDK(COMMANDER_URL, owner_token=OWNER_CODE, transport=transport)
+    prompt = "SDK direct retry real process fixture"
+    metadata = {"test_case": "sdk-direct-admission-replay"}
+    try:
+        with pytest.raises(httpx.ReadError, match="response loss after commit"):
+            sdk.submit_task(prompt, metadata)
+        assert transport.dropped is True
+
+        retained = sdk.submit_task(prompt, metadata)
+        assert isinstance(retained.get("id"), str) and retained["id"]
+        fetched = sdk.get_task(retained["id"])
+        assert fetched["prompt"] == prompt
+
+        listed = sdk.client.get("/tasks")
+        listed.raise_for_status()
+        matching = [task for task in listed.json() if task.get("prompt") == prompt]
+        assert [task["id"] for task in matching] == [retained["id"]]
+    finally:
+        sdk.close()
+
+
+def test_sdk_harness_retry_recovers_a_committed_job_after_real_http_response_loss(commander_process):
+    """The harness endpoint uses the same durable direct-admission key across real HTTP response loss."""
+    import httpx
+    from sdk.kingdom_sdk import KingdomSDK
+
+    class LoseFirstCommittedHarnessResponse(httpx.BaseTransport):
+        def __init__(self):
+            self.inner = httpx.HTTPTransport()
+            self.dropped = False
+
+        def handle_request(self, request):
+            response = self.inner.handle_request(request)
+            if request.method == "POST" and request.url.path == "/harnesses/python/jobs" and not self.dropped:
+                self.dropped = True
+                assert response.status_code == 201
+                response.read()
+                response.close()
+                raise httpx.ReadError("simulated harness response loss after commit", request=request)
+            return response
+
+        def close(self):
+            self.inner.close()
+
+    prompt = "SDK harness direct retry real process fixture"
+    cwd = "projects/sdk-harness-retry"
+    profile = {
+        "name": "SDK harness retry fixture",
+        "kind": "custom-cli",
+        "argv": [sys.executable, "-c", "print('approved harness fixture')", "{prompt}"],
+        "environment": {},
+        "timeout_seconds": 600,
+        "output_protocol": "text",
+    }
+    with httpx.Client(base_url=COMMANDER_URL, headers={"Authorization": "Bearer " + OWNER_CODE},
+                      timeout=5, follow_redirects=False, trust_env=False) as owner:
+        saved = owner.put("/harnesses/python", json=profile)
+        assert saved.status_code == 200, saved.text
+
+    transport = LoseFirstCommittedHarnessResponse()
+    sdk = KingdomSDK(COMMANDER_URL, owner_token=OWNER_CODE, transport=transport)
+    try:
+        with pytest.raises(httpx.ReadError, match="harness response loss after commit"):
+            sdk.submit_harness_job("python", prompt, cwd=cwd)
+        assert transport.dropped is True
+
+        retained = sdk.submit_harness_job("python", prompt, cwd=cwd)
+        assert isinstance(retained.get("id"), str) and retained["id"]
+        fetched = sdk.get_task(retained["id"])
+        assert fetched["prompt"] == prompt
+        assert fetched["metadata"]["harness_id"] == "python"
+        assert fetched["metadata"]["tool"] == "harness.run@1.0.0"
+        assert fetched["metadata"]["tool_parameters"]["cwd"] == cwd
+
+        listed = sdk.client.get("/tasks")
+        listed.raise_for_status()
+        matching = [task for task in listed.json()
+                    if task.get("prompt") == prompt
+                    and task.get("metadata", {}).get("harness_id") == "python"]
+        assert [task["id"] for task in matching] == [retained["id"]]
+    finally:
+        sdk.close()
+

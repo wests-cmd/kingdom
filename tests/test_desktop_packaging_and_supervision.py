@@ -70,10 +70,13 @@ def test_desktop_hardware_detection_execution():
     assert.strictEqual(typeof report.memory_total_gb, 'number');
     assert.strictEqual(typeof report.gpu, 'object');
 
-    assert.strictEqual(suggestProfile({ ...report, has_display: false }), 'server_headless');
-    assert.strictEqual(suggestProfile({ ...report, has_display: true, memory_total_gb: 2.0, cpu_cores: 4 }), 'server_headless');
-    assert.strictEqual(suggestProfile({ ...report, has_display: true, memory_total_gb: 16.0, cpu_cores: 8 }), 'full_swarm');
-    assert.strictEqual(suggestProfile({ ...report, has_display: true, memory_total_gb: 4.0, cpu_cores: 2 }), 'developer');
+    const known = { cpu_cores: 4, memory_total_gb: 16.0, memory_available_mib: 8192, has_display: true };
+    assert.strictEqual(suggestProfile({ ...known, has_display: false }), 'server_headless');
+    assert.strictEqual(suggestProfile({ ...known, memory_total_gb: 2.0 }), 'custom');
+    assert.strictEqual(suggestProfile({ ...known, memory_available_mib: 1024 }), 'custom');
+    assert.strictEqual(suggestProfile({ ...known, memory_available_mib: null }), 'custom');
+    assert.strictEqual(suggestProfile({ ...known, memory_total_gb: 16.0, cpu_cores: 8, memory_available_mib: 4096 }), 'full_swarm');
+    assert.strictEqual(suggestProfile({ ...known, memory_total_gb: 4.0, cpu_cores: 2, memory_available_mib: 4096 }), 'developer');
     """
 
     res = subprocess.run(["node", "-e", test_script], capture_output=True, text=True)

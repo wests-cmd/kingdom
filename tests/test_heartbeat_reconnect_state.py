@@ -104,7 +104,7 @@ def test_ping_cannot_restore_owner_revocation_during_prepared_request(tmp_path, 
     after = repo.get("peer")
     assert after["node_state"] == "REVOKED"
     assert after["status"] == "REVOKED"
-    assert after["granted_capabilities"] == ["compute"]
+    assert after["granted_capabilities"] == []
 
 
 def test_health_timeout_uses_current_sqlite_state_not_stale_snapshot(tmp_path, monkeypatch):

@@ -1,5 +1,6 @@
 import json
 import time
+from uuid import uuid4
 from backend.storage.db import db
 
 class TaskRepository:
@@ -7,7 +8,14 @@ class TaskRepository:
     def __init__(self, database=None):
         self.db = database or db
 
-    def save(self, task, expected_version=None):
+    def save(self, task, expected_version=None, *, create_only=False):
+        """Insert new tasks without overwriting retained execution state.
+
+        Legacy updates retain their version check; admission uses the atomic
+        create-only branch and resolves any conflict from the authoritative DB.
+        """
+        if create_only and expected_version is not None:
+            raise ValueError("Creation cannot specify an expected version")
         task_id = task["id"]
         now = time.time()
         input_json = json.dumps(task.get("input", {}))
@@ -17,7 +25,7 @@ class TaskRepository:
 
         with self.db.get_connection() as conn:
             cursor = conn.cursor()
-            cursor.execute("""
+            insert_sql = """
             INSERT INTO tasks (
                 id, execution_id, prompt, type, status, input_json, metadata_json,
                 assigned_knight, attempt, max_attempts, started_at, completed_at,
@@ -25,6 +33,8 @@ class TaskRepository:
                 fencing_token, idempotency_key, created_at, updated_at
             )
             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """
+            update_sql = """
             ON CONFLICT(id) DO UPDATE SET
                 execution_id=excluded.execution_id,
                 prompt=excluded.prompt,
@@ -46,7 +56,8 @@ class TaskRepository:
                 idempotency_key=excluded.idempotency_key,
                 updated_at=excluded.updated_at
             WHERE ? IS NULL OR tasks.version = ?
-            """, (
+            """
+            values = (
                 task_id,
                 task.get("execution_id"),
                 task.get("prompt"),
@@ -67,8 +78,14 @@ class TaskRepository:
                 task.get("fencing_token", 0),
                 task.get("idempotency_key"),
                 created_at_val,
-                now, expected_version, expected_version
-            ))
+                now,
+            )
+            if create_only:
+                cursor.execute(insert_sql + " ON CONFLICT(id) DO NOTHING", values)
+                inserted = cursor.rowcount == 1
+                conn.commit()
+                return inserted
+            cursor.execute(insert_sql + update_sql, (*values, expected_version, expected_version))
             if cursor.rowcount != 1:
                 raise ValueError("Task state changed concurrently; stale write rejected")
             conn.commit()
@@ -85,24 +102,31 @@ class TaskRepository:
     def list_all(self, status=None, limit=100):
         with self.db.get_connection() as conn:
             cursor = conn.cursor()
-            if limit is None:
+            if limit is None and status:
+                cursor.execute("SELECT * FROM tasks WHERE lower(status)=lower(?) ORDER BY created_at ASC", (status,))
+            elif limit is None:
                 cursor.execute("SELECT * FROM tasks ORDER BY created_at ASC")
             elif status:
-                cursor.execute("SELECT * FROM tasks WHERE status = ? ORDER BY updated_at DESC LIMIT ?", (status, limit))
+                cursor.execute("SELECT * FROM tasks WHERE lower(status)=lower(?) ORDER BY updated_at DESC LIMIT ?", (status, limit))
             else:
                 cursor.execute("SELECT * FROM tasks ORDER BY updated_at DESC LIMIT ?", (limit,))
             rows = cursor.fetchall()
             return [self._row_to_dict(r) for r in rows]
 
     def claim(self, task_id, expected_version, *, status="running", assigned_knight=None, lease_id=None, fencing_token=0):
-        """Only one scheduler/RPC caller may claim a queued database version."""
+        """Claim one queued version and issue a fresh execution identity for this attempt."""
+        execution_id = lease_id or str(uuid4())
         with self.db.get_connection() as conn:
-            updated = conn.execute("""UPDATE tasks SET status=?, started_at=?, attempt=attempt+1,
+            conn.execute("BEGIN IMMEDIATE")
+            updated = conn.execute("""UPDATE tasks SET status=?, execution_id=?, started_at=?, completed_at=NULL,
+                result_json=NULL, error=NULL, cancellation_requested=0, attempt=attempt+1,
                 version=version+1, assigned_knight=?, lease_id=?, fencing_token=?, updated_at=?
                 WHERE id=? AND lower(status)='queued' AND version=?
                 AND NOT EXISTS (SELECT 1 FROM runtime_state WHERE key='runtime_emergency_stop')""",
-                (status, str(time.time()), assigned_knight, lease_id, fencing_token, time.time(), task_id, expected_version))
+                (status, execution_id, str(time.time()), assigned_knight, lease_id, fencing_token,
+                 time.time(), task_id, expected_version))
             if updated.rowcount != 1:
+                conn.rollback()
                 return None
             row = conn.execute("SELECT * FROM tasks WHERE id=?", (task_id,)).fetchone()
             conn.commit()
@@ -143,8 +167,10 @@ class KnightRepository:
     def save(self, knight):
         knight_id = knight["id"]
         now = time.time()
+        node_state = knight.get("node_state", "CONNECTED")
         caps_json = json.dumps(knight.get("capabilities", []))
-        granted_caps_json = json.dumps(knight.get("granted_capabilities", []))
+        granted = [] if node_state in {"REVOKED", "QUARANTINED"} else knight.get("granted_capabilities", [])
+        granted_caps_json = json.dumps(granted)
         pub_ident_json = json.dumps(knight.get("public_identity")) if knight.get("public_identity") else None
         conn_meta_json = json.dumps(knight.get("connection_metadata", {}))
         hw_prof_json = json.dumps(knight.get("hardware_profile", {}))
@@ -174,11 +200,12 @@ class KnightRepository:
                 connection_metadata_json=excluded.connection_metadata_json,
                 hardware_profile_json=excluded.hardware_profile_json,
                 updated_at=excluded.updated_at
+            WHERE knights.node_state NOT IN ('REVOKED','QUARANTINED')
             """, (
                 knight_id,
                 knight.get("role", "knight"),
                 knight.get("status", "idle"),
-                knight.get("node_state", "CONNECTED"),
+                node_state,
                 caps_json,
                 granted_caps_json,
                 knight.get("current_task"),
@@ -193,7 +220,169 @@ class KnightRepository:
                 knight.get("created_at", now),
                 now
             ))
+            applied = cursor.rowcount == 1
             conn.commit()
+            return applied
+
+
+
+    def register_pending_node(self, knight):
+        """Atomically admit a fresh pairing without overwriting an approved or revoked identity."""
+        if knight.get("node_state") != "PENDING_APPROVAL":
+            raise ValueError("Pairing registration must begin in PENDING_APPROVAL")
+        knight_id = knight["id"]
+        now = time.time()
+        capabilities_json = json.dumps(knight.get("capabilities", []))
+        public_identity_json = json.dumps(knight.get("public_identity")) if knight.get("public_identity") else None
+        connection_metadata_json = json.dumps(knight.get("connection_metadata", {}))
+        hardware_profile_json = json.dumps(knight.get("hardware_profile", {}))
+        fingerprint = knight.get("fingerprint")
+        kingdom_id = knight.get("kingdom_id")
+
+        with self.db.get_connection() as conn:
+            conn.execute("BEGIN IMMEDIATE")
+            row = conn.execute("SELECT * FROM knights WHERE id=?", (knight_id,)).fetchone()
+            if row:
+                current = self._row_to_dict(row)
+                state = current["node_state"]
+                if state in {"REVOKED", "QUARANTINED"}:
+                    conn.rollback()
+                    raise ValueError("Revoked or quarantined node identities cannot be re-enrolled; use a new node ID and key")
+                if state in {"APPROVED", "CONNECTED", "DISCONNECTED", "RECONNECTING"}:
+                    conn.rollback()
+                    raise ValueError("This node identity is already approved; pairing cannot replace its grants")
+                if current.get("fingerprint") and fingerprint and current["fingerprint"] != fingerprint:
+                    conn.rollback()
+                    raise ValueError("Pairing identity fingerprint changed; owner review is required")
+                if current.get("kingdom_id") and kingdom_id and current["kingdom_id"] != kingdom_id:
+                    conn.rollback()
+                    raise ValueError("Pairing identity belongs to a different Kingdom")
+                if state == "PENDING_APPROVAL":
+                    conn.commit()
+                    return current, False
+                if state not in {"REJECTED", "DISCOVERED", "PAIRING", "VERIFYING"}:
+                    conn.rollback()
+                    raise ValueError("Current node state does not permit a new pairing request")
+
+                updated = conn.execute("""UPDATE knights SET
+                    role=?,status='PENDING_APPROVAL',node_state='PENDING_APPROVAL',
+                    capabilities_json=?,granted_capabilities_json='[]',current_task=NULL,
+                    health=?,is_local=?,last_heartbeat=?,public_identity_json=?,fingerprint=?,
+                    kingdom_id=?,connection_metadata_json=?,hardware_profile_json=?,updated_at=?
+                    WHERE id=? AND node_state=?""", (
+                    knight.get("role", "knight"), capabilities_json,
+                    knight.get("health", "healthy"), 1 if knight.get("is_local", False) else 0,
+                    knight.get("last_heartbeat", 0), public_identity_json, fingerprint, kingdom_id,
+                    connection_metadata_json, hardware_profile_json, now, knight_id, state
+                ))
+                if updated.rowcount != 1:
+                    conn.rollback()
+                    raise ValueError("Node state changed during pairing; request was not admitted")
+            else:
+                conn.execute("""INSERT INTO knights (
+                    id,role,status,node_state,capabilities_json,granted_capabilities_json,
+                    current_task,health,is_local,last_heartbeat,public_identity_json,
+                    fingerprint,kingdom_id,connection_metadata_json,hardware_profile_json,created_at,updated_at
+                ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""", (
+                    knight_id, knight.get("role", "knight"), "PENDING_APPROVAL", "PENDING_APPROVAL",
+                    capabilities_json, "[]", None, knight.get("health", "healthy"),
+                    1 if knight.get("is_local", False) else 0, knight.get("last_heartbeat", now),
+                    public_identity_json, fingerprint, kingdom_id, connection_metadata_json,
+                    hardware_profile_json, knight.get("created_at", now), now
+                ))
+            saved = conn.execute("SELECT * FROM knights WHERE id=?", (knight_id,)).fetchone()
+            conn.commit()
+            return self._row_to_dict(saved), True
+
+    def approve_pending_node(self, node_id, granted_capabilities):
+        """Commit the owner approval and grants in one serialized transaction."""
+        grants_json = json.dumps(list(granted_capabilities))
+        with self.db.get_connection() as conn:
+            conn.execute("BEGIN IMMEDIATE")
+            row = conn.execute("SELECT node_state FROM knights WHERE id=?", (node_id,)).fetchone()
+            if row is None:
+                conn.commit()
+                return None
+            if row["node_state"] != "PENDING_APPROVAL":
+                conn.rollback()
+                raise ValueError("Only a fresh PENDING_APPROVAL pairing request can be approved")
+            updated = conn.execute("""UPDATE knights
+                SET node_state='APPROVED',status='APPROVED',granted_capabilities_json=?,updated_at=?
+                WHERE id=? AND node_state='PENDING_APPROVAL'""",
+                (grants_json, time.time(), node_id))
+            if updated.rowcount != 1:
+                conn.rollback()
+                raise ValueError("Node state changed during approval; no capabilities were granted")
+            saved = conn.execute("SELECT * FROM knights WHERE id=?", (node_id,)).fetchone()
+            conn.commit()
+            return self._row_to_dict(saved)
+
+    def update_granted_capabilities(self, node_id, granted_capabilities):
+        """Update grants only for an identity that remains approved at commit time."""
+        allowed = {"APPROVED", "CONNECTED", "DISCONNECTED", "RECONNECTING"}
+        grants_json = json.dumps(list(granted_capabilities))
+        with self.db.get_connection() as conn:
+            conn.execute("BEGIN IMMEDIATE")
+            row = conn.execute("SELECT node_state FROM knights WHERE id=?", (node_id,)).fetchone()
+            if row is None:
+                conn.commit()
+                return None
+            if row["node_state"] not in allowed:
+                conn.rollback()
+                raise ValueError("Capabilities can only be changed for an approved node")
+            updated = conn.execute("""UPDATE knights SET granted_capabilities_json=?,updated_at=?
+                WHERE id=? AND node_state IN ('APPROVED','CONNECTED','DISCONNECTED','RECONNECTING')""",
+                (grants_json, time.time(), node_id))
+            if updated.rowcount != 1:
+                conn.rollback()
+                raise ValueError("Node state changed while capabilities were being updated")
+            saved = conn.execute("SELECT * FROM knights WHERE id=?", (node_id,)).fetchone()
+            conn.commit()
+            return self._row_to_dict(saved)
+    def transition_state(self, node_id, new_state, valid_transitions, admin_override=False):
+        """Atomically transition a Knight without replaying a stale full-row snapshot."""
+        with self.db.get_connection() as conn:
+            conn.execute("BEGIN IMMEDIATE")
+            row = conn.execute("SELECT node_state FROM knights WHERE id=?", (node_id,)).fetchone()
+            if row is None:
+                conn.commit()
+                return None
+            stored_state = row["node_state"]
+            if stored_state not in valid_transitions:
+                conn.rollback()
+                raise ValueError(f"Unknown node state '{stored_state}'; refusing transition")
+            current_state = stored_state
+            if stored_state == "REVOKED" and new_state != "REVOKED":
+                conn.rollback()
+                raise ValueError("Revoked node identities are terminal; use a new node ID and key")
+            if (stored_state == "QUARANTINED"
+                    and new_state not in valid_transitions.get("QUARANTINED", ())):
+                conn.rollback()
+                raise ValueError("Quarantined node identities cannot be reactivated; only reject or revoke")
+            if (new_state != current_state
+                    and new_state not in valid_transitions.get(current_state, ())
+                    and not admin_override):
+                raise ValueError(
+                    f"Invalid node state transition from '{current_state}' to '{new_state}'."
+                )
+
+            assignments = ["node_state=?", "status=?", "updated_at=?"]
+            values = [new_state, new_state, time.time()]
+            if new_state in {"REVOKED", "QUARANTINED"}:
+                assignments.append("health='unhealthy'")
+            if new_state in {"REVOKED", "QUARANTINED", "REJECTED"}:
+                assignments.append("granted_capabilities_json='[]'")
+            updated = conn.execute(
+                f"UPDATE knights SET {', '.join(assignments)} "
+                "WHERE id=? AND node_state IS ?",
+                (*values, node_id, stored_state),
+            )
+            if updated.rowcount != 1:
+                conn.rollback()
+                return None
+            saved = conn.execute("SELECT * FROM knights WHERE id=?", (node_id,)).fetchone()
+            conn.commit()
+            return self._row_to_dict(saved), current_state
 
     def refresh_heartbeat(
         self, node_id, *, now, health, load_metrics=None,
