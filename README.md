@@ -21,9 +21,18 @@ Install and launch Kingdom. On its own computer the opening passcode is optional
 
 These builds are **temporary, opt-in CI artifacts**—not a GitHub Release, not a durable preview channel, and not discoverable by the stable updater. Published stable remains **v1.2.11**.
 
-**No downloadable preview artifacts are currently available.** The previous preview binaries were built from an older source revision and are no longer advertised. New Windows, Intel macOS and Linux preview downloads will be listed only after native installers and their cross-platform manifest have been rebuilt and verified against the exact current PR #200 source head. Mobile debug and simulator outputs will likewise be relisted only after an exact-head mobile run; they are not phone-distribution packages.
+**Current opt-in preview artifacts — exact source head `3e2539bb7c6cac708b70f04d2a0110a05ab92899`.** The native workflow [47202340788](https://github.com/wests-cmd/kingdom/actions/runs/47202340788) passed Linux x86_64, Windows x86_64 and Intel macOS x86_64 installer setup/dashboard smoke, then verified the cross-platform manifest and archive bytes. These are temporary CI downloads, not a GitHub Release. GitHub authentication and repository access may be required. Artifacts expire **2027-01-02 UTC**.
 
-The development branch remains available for source review. Use the published stable release for normal use. Preview data remains separated from stable data, and stable in-app updates remain disabled for preview builds. Side-by-side installation is not certified; use only a disposable test environment. No preview installer signing, notarization, physical model qualification, upgrade/rollback or multi-computer acceptance is claimed.
+| Preview desktop artifact | Download | Archive SHA-256 |
+| --- | --- | --- |
+| Linux x86_64 | [kingdom-verified-linux](https://api.github.com/repos/wests-cmd/kingdom/actions/artifacts/15771429896/zip) | `8bcb3e74c07b043277c9e754e31fa22e69befbeba9511804ed5bbd70941a25aa` |
+| Windows x86_64 | [kingdom-verified-windows](https://api.github.com/repos/wests-cmd/kingdom/actions/artifacts/15774433573/zip) | `5b8d94fe41d84d1c787982e75821aec40afa23956ab002ef088a44148be839bd` |
+| Intel macOS x86_64 | [kingdom-verified-macos](https://api.github.com/repos/wests-cmd/kingdom/actions/artifacts/15774488243/zip) | `f461694339e8f7faeb4c59e789d865d0057405e89a257bbd66183e8be0513181` |
+| Cross-platform release manifest | [kingdom-build-manifest](https://api.github.com/repos/wests-cmd/kingdom/actions/artifacts/15774491483/zip) | `1d5e4fe7d8f10121b5532131e5fa31192f220c271b3f3614da12c4f665efb34c` |
+
+Mobile outputs from exact-head workflow [47202340716](https://github.com/wests-cmd/kingdom/actions/runs/47202340716) are validation-only: [Android debug emulator evidence](https://api.github.com/repos/wests-cmd/kingdom/actions/artifacts/15774100536/zip) (SHA-256 `143f03f081b6b0fba31a7281d544f0eaf46fd302b530bf03b42e55b6c153d0c7`) and [iOS Simulator app](https://api.github.com/repos/wests-cmd/kingdom/actions/artifacts/15773163242/zip) (SHA-256 `4c192369d570f4ed40b5cc62ef8315d0a8c7ce6ced499d5910398953c002afff`). These are not signed phone-distribution packages. Mobile artifacts expire **2027-03-03 UTC**.
+
+The development branch remains available for source review. Published stable remains **v1.2.11**; stable in-app updates remain disabled for preview builds. These preview installers are unsigned, Intel macOS is not notarized, and physical user-machine installation, stable upgrade/rollback, model qualification and multi-computer acceptance are not claimed. Side-by-side installation is not certified; use only a disposable test environment. Verify the archive digest before opening any package.
 ## Watch: Download and use Kingdom (beginner video)
 
 [![Kingdom getting started: from GitHub to your first task](https://raw.githubusercontent.com/wests-cmd/kingdom/main/docs/media/kingdom-getting-started-preview.gif)](https://github.com/wests-cmd/kingdom/blob/main/docs/media/kingdom-getting-started.mp4)
