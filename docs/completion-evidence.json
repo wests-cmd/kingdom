@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "as_of": "2026-12-02",
+  "as_of": "2026-12-04",
   "release_classification": "source-candidate",
   "description": "Open source-level workstreams and independent installed security gates. No row is certified solely by source tests.",
   "items": [
@@ -764,6 +764,17 @@
           "actual": "Desktop dependency-lock audit passed with committed tar@8.0.4; the Linux tar.gz compatibility build succeeded with electron-builder 26.18.0. Backend/frontend CI run 46947805878 passed 2,583 tests, 5 skipped, 1 warning. Native Linux and Intel macOS each passed 2,583 tests, 5 skipped; Windows passed 2,550 tests, 24 skipped. Frozen backend and installer setup/dashboard smoke passed on all three platforms. Cross-platform verification downloaded all three platform archives, matched GitHub archive digests, verified the release manifest and passed SHA256SUMS. Source PR head 6c1144ff38870e7b0182f95e3b7bcadbd910e652; merge base 5e5061ccbb2c0ef940a904fb401597754fb1953f; manifest merge-build commit 488cfea8f01984feb222bec797bb284a8292cdeb. Windows artifact 15642558765 SHA-256 8da3804f5bfc84aa97faffbebb69f0948cc2e414135d5e3f7d7e8621a9c95aef; Intel macOS artifact 15644716231 SHA-256 b917b6c15bf5ff48803dc47d40a07397396721c2235f27a1d4ae3402f2d38832; Linux artifact 15641014998 SHA-256 b16081bdf482d263914567a9d894ad89d18ee92b3caec26eb4ee8b9e921fe564; manifest artifact 15644051597 SHA-256 a9aca9d662ed8edd24212380fe38abedb1a056ae1148d1614d0db6b8490cb85d. Native artifacts expire 2027-01-01 UTC. Public-release job was skipped. This is temporary CI only: no physical install, v1.2.11 upgrade/rollback, real model tier or multi-computer acceptance.",
           "observed_at": "2026-12-02T19:28:48Z",
           "sha256": "a9aca9d662ed8edd24212380fe38abedb1a056ae1148d1614d0db6b8490cb85d"
+        },
+        {
+          "source_sha": "3e2539bb7c6cac708b70f04d2a0110a05ab92899",
+          "evidence_url": "https://github.com/wests-cmd/kingdom/actions/runs/47202340788",
+          "verifier": "GitHub Actions hosted runners and cross-platform manifest/archive verification; not a human security review or physical-machine certification.",
+          "platform": "Linux x86_64, Windows x86_64 and Intel macOS x86_64 hosted native preview installers plus cross-platform manifest",
+          "command": "Exact PR #200 pull_request workflows: backend/frontend CI 47202340649; native release 47202340788 (native installer setup/dashboard smoke and cross-platform manifest/archive verification); mobile 47202340716; documentation 47202340688. Inspect per-platform job results and GitHub Actions artifact metadata.",
+          "expected": "Exact PR #200 source builds temporary v1.3.0 preview installers for all supported x86_64 desktop platforms; setup/dashboard smoke passes; one cross-platform manifest binds the source merge commit, platform inventories and artifact hashes; README preview links match live, nonexpired artifact IDs and digests.",
+          "actual": "PASS for hosted source/build evidence. Backend/frontend suite: 2,583 passed, 5 skipped, 1 warning. Native Linux, Windows and Intel macOS jobs all passed dependency-lock audit, native packaging, setup/dashboard smoke and staging; cross-platform manifest job downloaded the three platform artifacts and verified archive bytes and per-file manifests. Manifest merge-build commit 9ddbc66fbdc0170a9b8490466cf8eea54c25e1f4 binds base 5e5061ccbb2c0ef940a904fb401597754fb1953f and source 3e2539bb7c6cac708b70f04d2a0110a05ab92899. Linux artifact 15771429896 SHA-256 8bcb3e74c07b043277c9e754e31fa22e69befbeba9511804ed5bbd70941a25aa; Windows 15774433573 SHA-256 5b8d94fe41d84d1c787982e75821aec40afa23956ab002ef088a44148be839bd; Intel macOS 15774488243 SHA-256 f461694339e8f7faeb4c59e789d865d0057405e89a257bbd66183e8be0513181; manifest 15774491483 SHA-256 1d5e4fe7d8f10121b5532131e5fa31192f220c271b3f3614da12c4f665efb34c. Desktop artifacts expire 2027-01-02 UTC. Mobile Android debug/emulator and iOS Simulator jobs passed; signed Android/iOS distribution jobs were skipped. Documentation live inventory later passed against the exact run, merge ancestry, artifact IDs, digests and expiries after README-only pointer updates. Publish job skipped; packages are unsigned, Intel macOS not notarized. No physical install, stable upgrade/rollback, real model-tier qualification, installed-security certification or multi-computer acceptance is established.",
+          "observed_at": "2026-12-03T21:23:30Z",
+          "sha256": "1d5e4fe7d8f10121b5532131e5fa31192f220c271b3f3614da12c4f665efb34c"
         }
       ]
     },
