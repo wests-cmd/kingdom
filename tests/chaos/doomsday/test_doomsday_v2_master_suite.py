@@ -17,6 +17,7 @@ from backend.security.credential_broker import CredentialBroker
 from backend.cluster.node_registry import NodeRegistry, NodeState, NodeRole
 from backend.cluster.capability_router import CapabilityRouter, CapabilityRoutingError
 from backend.storage.db import Database
+from backend.storage.repository import KnightRepository, TaskRepository
 from backend.cluster.task_leasing import TaskLeaseManager
 from backend.cluster.partition_resilience import PartitionEngine, RevocationPropagator
 from backend.runtime.workflow_engine import WorkflowContract, AutonomyLevel, WorkflowResourceBudget, CheckpointManager, EmergencyIncidentMode
@@ -117,7 +118,26 @@ def test_malicious_knight_containment_gauntlet(tmp_path):
     """
     dummy_repo = DummyRepo()
     registry = NodeRegistry(repository=dummy_repo)
-    lease_mgr = TaskLeaseManager(database=Database(tmp_path / "leases.db"))
+    database = Database(tmp_path / "leases.db")
+    lease_mgr = TaskLeaseManager(database=database)
+    TaskRepository(database).save({
+        "id": "task_rogue_100",
+        "prompt": "Doomsday lease-fencing fixture",
+        "metadata": {"capability": "compute"},
+        "status": "queued",
+        "version": 1,
+    }, create_only=True)
+    for node_id in ("knight_rogue_01", "knight_legit_02"):
+        KnightRepository(database).save({
+            "id": node_id,
+            "role": "knight",
+            "status": "CONNECTED",
+            "node_state": "CONNECTED",
+            "capabilities": ["compute"],
+            "granted_capabilities": ["compute"],
+            "health": "healthy",
+            "last_heartbeat": time.time(),
+        })
 
     # 1. Rogue Knight attempts capability escalation
     registry.register_discovered_node({
@@ -197,7 +217,26 @@ def test_doomsday_v2_master_combined_scenario(tmp_path):
     # 2. Node Disappearance & Lease Fencing
     dummy_repo = DummyRepo()
     registry = NodeRegistry(repository=dummy_repo)
-    lease_mgr = TaskLeaseManager(database=Database(tmp_path / "leases.db"))
+    database = Database(tmp_path / "leases.db")
+    lease_mgr = TaskLeaseManager(database=database)
+    TaskRepository(database).save({
+        "id": "task_master_999",
+        "prompt": "Doomsday master lease-fencing fixture",
+        "metadata": {"capability": "compute"},
+        "status": "queued",
+        "version": 1,
+    }, create_only=True)
+    for node_id in ("node_doomsday_worker_A", "node_doomsday_worker_B"):
+        KnightRepository(database).save({
+            "id": node_id,
+            "role": "knight",
+            "status": "CONNECTED",
+            "node_state": "CONNECTED",
+            "capabilities": ["compute"],
+            "granted_capabilities": ["compute"],
+            "health": "healthy",
+            "last_heartbeat": time.time(),
+        })
 
     registry.register_discovered_node({
         "id": "node_doomsday_worker_A",
