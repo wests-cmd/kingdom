@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "as_of": "2026-12-04",
+  "as_of": "2026-12-06",
   "release_classification": "source-candidate",
   "description": "Open source-level workstreams and independent installed security gates. No row is certified solely by source tests.",
   "items": [
@@ -378,6 +378,39 @@
           "actual": "Backend/frontend CI run 46947805878 passed 2,583 tests, 5 skipped, 1 warning. Native Linux and Intel macOS each passed 2,583 tests, 5 skipped; Windows passed 2,550 tests, 24 skipped. Frozen backend and installer setup/dashboard smoke passed on all three platforms. Cross-platform verification downloaded all three platform archives, matched GitHub archive digests, verified the release manifest and passed SHA256SUMS. Source PR head 6c1144ff38870e7b0182f95e3b7bcadbd910e652; merge base 5e5061ccbb2c0ef940a904fb401597754fb1953f; manifest merge-build commit 488cfea8f01984feb222bec797bb284a8292cdeb. Windows artifact 15642558765 SHA-256 8da3804f5bfc84aa97faffbebb69f0948cc2e414135d5e3f7d7e8621a9c95aef; Intel macOS artifact 15644716231 SHA-256 b917b6c15bf5ff48803dc47d40a07397396721c2235f27a1d4ae3402f2d38832; Linux artifact 15641014998 SHA-256 b16081bdf482d263914567a9d894ad89d18ee92b3caec26eb4ee8b9e921fe564; manifest artifact 15644051597 SHA-256 a9aca9d662ed8edd24212380fe38abedb1a056ae1148d1614d0db6b8490cb85d. Native artifacts expire 2027-01-01 UTC. Public-release job was skipped. This is temporary CI only: no physical install, v1.2.11 upgrade/rollback, real model tier or multi-computer acceptance.",
           "observed_at": "2026-12-02T19:28:48Z",
           "sha256": "a9aca9d662ed8edd24212380fe38abedb1a056ae1148d1614d0db6b8490cb85d"
+        },
+        {
+          "source_sha": "9a30b42b38bfd483efd77903f8b1b4cdff712136",
+          "evidence_url": "https://github.com/wests-cmd/kingdom/actions/runs/47331558768",
+          "verifier": "GitHub Actions hosted runner; archive digest reported by Actions artifact API, not independently downloaded or human-reviewed",
+          "platform": "Windows x86_64 hosted native installer smoke",
+          "command": "Verified native release workflow run 47331558768 on exact PR #200 head; inspect the platform verification job and native installer smoke result.",
+          "expected": "The exact source builds the platform package and completes the hosted native installer setup/dashboard smoke.",
+          "actual": "Platform job completed successfully. Artifact 15841650769 archive SHA-256 751a14c077f21110d8d531645311cddfe44c70f5073c9828b0b81f9ec9b23ad4; artifact expires 2027-01-03 UTC. Hosted PR artifact only; this is not a public release and does not prove physical user-machine installation, stable upgrade/rollback, notarization/signing, model qualification or multi-computer acceptance.",
+          "observed_at": "2026-12-04T12:35:27Z",
+          "sha256": "751a14c077f21110d8d531645311cddfe44c70f5073c9828b0b81f9ec9b23ad4"
+        },
+        {
+          "source_sha": "9a30b42b38bfd483efd77903f8b1b4cdff712136",
+          "evidence_url": "https://github.com/wests-cmd/kingdom/actions/runs/47331558768",
+          "verifier": "GitHub Actions hosted runner; archive digest reported by Actions artifact API, not independently downloaded or human-reviewed",
+          "platform": "Intel macOS x86_64 hosted native installer smoke",
+          "command": "Verified native release workflow run 47331558768 on exact PR #200 head; inspect the platform verification job and native installer smoke result.",
+          "expected": "The exact source builds the platform package and completes the hosted native installer setup/dashboard smoke.",
+          "actual": "Platform job completed successfully. Artifact 15840562412 archive SHA-256 c442a28a9a98eab4f33d341bd95c57cce18f53a525c9ad3664d9c480b6e14c95; artifact expires 2027-01-03 UTC. Hosted PR artifact only; this is not a public release and does not prove physical user-machine installation, stable upgrade/rollback, notarization/signing, model qualification or multi-computer acceptance.",
+          "observed_at": "2026-12-04T12:35:27Z",
+          "sha256": "c442a28a9a98eab4f33d341bd95c57cce18f53a525c9ad3664d9c480b6e14c95"
+        },
+        {
+          "source_sha": "9a30b42b38bfd483efd77903f8b1b4cdff712136",
+          "evidence_url": "https://github.com/wests-cmd/kingdom/actions/runs/47331558768",
+          "verifier": "GitHub Actions hosted runner; archive digest reported by Actions artifact API, not independently downloaded or human-reviewed",
+          "platform": "Linux x86_64 hosted native installer smoke",
+          "command": "Verified native release workflow run 47331558768 on exact PR #200 head; inspect the platform verification job and native installer smoke result.",
+          "expected": "The exact source builds the platform package and completes the hosted native installer setup/dashboard smoke.",
+          "actual": "Platform job completed successfully. Artifact 15840441729 archive SHA-256 f172995bdbac1706394da132215a6b1b1806729e354da3b0b8a5d60806039a47; artifact expires 2027-01-03 UTC. Hosted PR artifact only; this is not a public release and does not prove physical user-machine installation, stable upgrade/rollback, notarization/signing, model qualification or multi-computer acceptance.",
+          "observed_at": "2026-12-04T12:35:27Z",
+          "sha256": "f172995bdbac1706394da132215a6b1b1806729e354da3b0b8a5d60806039a47"
         }
       ],
       "source_checkpoint": {
