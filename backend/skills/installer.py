@@ -68,4 +68,10 @@ class SkillInstaller:
         if skill.lifecycle_state != SkillLifecycleState.ACTIVE:
             raise PermissionError(f"Execution blocked: Skill {skill_id} is not ACTIVE (current state: {skill.lifecycle_state.value})")
 
-        return {"status": "EXECUTED", "skill_id": skill_id, "params": params}
+        # The installer currently manages metadata lifecycle only. It has no
+        # isolated executable adapter, so returning EXECUTED here would be false.
+        return {
+            "status": "NOT_EXECUTED",
+            "skill_id": skill_id,
+            "reason": "No governed executable adapter is registered for this skill.",
+        }

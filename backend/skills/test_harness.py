@@ -1,32 +1,36 @@
-"""
-Kingdom Skill Test Harness.
-Executes functional, permission, and regression test suites against skill packages before activation.
-"""
-
-from typing import Dict, Any, List
+"""Fail-closed skill manifest inspection; this module does not execute skill code."""
+from typing import Dict, Any
 from backend.skills.models import Skill
+
 
 class SkillTestHarness:
     def run_skill_tests(self, skill: Skill) -> Dict[str, Any]:
-        results = {
+        manifest_valid = bool(skill.id and skill.version)
+        permissions_valid = not any(permission in {"admin:all", "*"} for permission in skill.permissions)
+
+        result = {
             "skill_id": skill.id,
             "version": skill.version,
-            "manifest_valid": True,
-            "permissions_valid": True,
-            "functional_pass": True,
-            "security_pass": True,
-            "passed": True
+            "manifest_valid": manifest_valid,
+            "permissions_valid": permissions_valid,
+            "functional_pass": False,
+            "security_pass": False,
+            "passed": False,
+            "status": "NOT_RUN",
+            "tests_executed": 0,
+            "reason": (
+                "No isolated executable adapter is registered; manifest inspection is not functional "
+                "or sandbox-security testing."
+            ),
         }
-
-        # Check for empty capabilities or manifest errors
-        if not skill.id or not skill.version:
-            results["manifest_valid"] = False
-            results["passed"] = False
-
-        # Prohibit unrestricted permissions
-        if "admin:all" in skill.permissions or "*" in skill.permissions:
-            results["permissions_valid"] = False
-            results["security_pass"] = False
-            results["passed"] = False
-
-        return results
+        if not manifest_valid:
+            result.update({
+                "status": "BLOCKED",
+                "reason": "Skill identity and version are required before testing.",
+            })
+        elif not permissions_valid:
+            result.update({
+                "status": "BLOCKED",
+                "reason": "Skill requests an unrestricted permission.",
+            })
+        return result
