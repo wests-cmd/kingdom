@@ -79,6 +79,15 @@ class SkillMap:
         missing_models = []
         missing_permissions = []
         missing_skills = []
+        execution_blockers = []
+
+        # A learned descriptor explicitly marked metadata-only must never appear
+        # READY merely because its requested dependency lists are empty.
+        if skill.metadata.get("execution_enabled") is False:
+            execution_blockers.append(
+                "No executable adapter or independently verified test receipt is registered."
+            )
+            blockers.extend(execution_blockers)
 
         for tool in skill.dependencies.required_tools:
             if tool not in available_tools:
@@ -118,6 +127,7 @@ class SkillMap:
                 "missing_capabilities": missing_capabilities,
                 "missing_models": missing_models,
                 "missing_permissions": missing_permissions,
-                "missing_skills": missing_skills
+                "missing_skills": missing_skills,
+                "execution_blockers": execution_blockers
             }
         }
