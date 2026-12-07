@@ -444,7 +444,16 @@
           "observed_at": "2026-12-02T19:47:18Z",
           "sha256": "a9aca9d662ed8edd24212380fe38abedb1a056ae1148d1614d0db6b8490cb85d"
         }
-      ]
+      ],
+      "source_checkpoint": {
+        "source_sha": "b62722b6a9c54e1de0dac80b32da48e819848c2e",
+        "platform": "GitHub-hosted documentation runner; live GitHub release and artifact metadata",
+        "command": "Documentation navigation run 47740194814: python scripts/check_docs.py; python scripts/check_download_inventory.py --offline; python scripts/check_download_inventory.py --live.",
+        "expected": "README stable links match the published v1.2.11 release assets; preview availability is explicit and no stale CI artifacts are presented as current downloads.",
+        "actual": "PASS: 7 documents and 132 relative links. Offline inventory passed with stable links and explicit no-download preview state. Live inventory passed: stable assets match; no preview downloads are advertised; no self-referential source/run pointer is required. This validates README truth and release metadata only; it does not verify installer bytes or authorize publication.",
+        "remaining": "Keep preview downloads unavailable until exact-head native dependency audit, per-platform installer smoke, cross-platform manifest/archive verification and live inventory all pass together. Stable v1.2.11 links remain unchanged.",
+        "rollback": "README-only preview pointer withdrawal; no stable release, tag, installer, updater target, user data or authority changed."
+      }
     },
     {
       "id": "PERF-01",
