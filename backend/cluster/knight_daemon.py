@@ -125,6 +125,24 @@ class KnightDaemon:
         except Exception:
             return False
 
+    @staticmethod
+    def _require_active_lease(task: Dict[str, Any]):
+        """Reject incomplete task envelopes instead of inventing lease authority."""
+        if not isinstance(task, dict):
+            raise ValueError("Task poll returned a malformed task")
+        task_id = task.get("id")
+        if not isinstance(task_id, str) or not task_id.strip():
+            raise ValueError("Task poll omitted its task identity")
+        if task.get("status") != "leased":
+            raise ValueError("Task poll did not return an active leased task")
+        lease_id = task.get("lease_id")
+        if not isinstance(lease_id, str) or not lease_id.strip():
+            raise ValueError("Task poll omitted its active lease identity")
+        fencing_token = task.get("fencing_token")
+        if type(fencing_token) is not int or fencing_token < 1:
+            raise ValueError("Task poll omitted an exact positive fencing token")
+        return task_id, lease_id, fencing_token
+
     def poll_and_execute_task(self) -> Optional[Dict[str, Any]]:
         try:
             res = self.send_rpc("task_poll", {"node_id": self.node_id})
@@ -133,15 +151,14 @@ class KnightDaemon:
                 return None
 
             for task in tasks:
-                task_id = task["id"]
-                fencing_token = task.get("fencing_token", 1)
+                task_id, lease_id, fencing_token = self._require_active_lease(task)
                 prompt = task.get("prompt") or task.get("input", {}).get("prompt", "noop")
 
                 result_payload = {
                     "task_id": task_id,
                     "executed_by": self.node_id,
                     "fencing_token": fencing_token,
-                    "lease_id": task.get("lease_id"),
+                    "lease_id": lease_id,
                     "timestamp": time.time()
                 }
                 try:

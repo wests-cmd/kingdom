@@ -143,9 +143,10 @@ def test_claimed_task_not_stranded_if_running_event_fails():
 
         def claim_next(self):
             return {"id": "claimed-task", "status": "running", "attempt": 1,
-                    "max_attempts": 1, "metadata": {"actor": "system"}}
+                    "max_attempts": 1, "execution_id": "attempt-1", "metadata": {"actor": "system"}}
 
-        def retry_or_fail(self, ident, message):
+        def retry_or_fail(self, ident, message, *, execution_id=None):
+            assert execution_id == "attempt-1"
             self.retry_calls += 1
             return {"id": ident, "status": "failed", "error": message, "metadata": {}}
 
@@ -177,4 +178,15 @@ def test_claimed_task_not_stranded_if_running_event_fails():
         assert events.successes == ["task.failed"]
         assert fail_records[0]["status"] == "failed"
 
+    asyncio.run(run())
+
+
+def test_request_reconciliation_precedes_scheduler_and_all_runners():
+    async def run():
+        seen=[]
+        supervisor=RuntimeServiceSupervisor(FakeEngine(seen),{"runner":FakeRunner("runner",seen)},
+                                             startup_reconcile=lambda:seen.append("reconcile"))
+        await supervisor.start()
+        assert seen==["reconcile","engine:start","start:runner"]
+        await supervisor.stop()
     asyncio.run(run())

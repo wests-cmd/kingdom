@@ -19,9 +19,9 @@ Install and launch Kingdom. On its own computer the opening passcode is optional
 
 ## Try the next Kingdom — v1.3.0 development preview
 
-The next runtime is a **development preview**, not the stable release. Draft [PR #200](https://github.com/wests-cmd/kingdom/pull/200) remains under review; the published stable remains **v1.2.11**. Any preview downloads are temporary, opt-in CI artifacts—not a GitHub Release, not a durable preview channel, and not discoverable by the stable updater.
+No downloadable preview artifacts are currently available. The previously staged CI artifacts were built from an older source revision and are not advertised as downloads for the current candidate. A new exact-head native build, cross-platform manifest verification and artifact-integrity check must pass before temporary downloads are listed here.
 
-No downloadable preview artifacts are currently available. The previous artifact set was built before the latest product-source change and is no longer the current candidate. New downloads will be linked only after the exact candidate's native CI, platform manifests and checksums pass.
+This is not a GitHub Release, not a durable preview channel, and not discoverable by the stable updater. Published stable remains **v1.2.11**. Any future downloads will be temporary, opt-in CI artifacts, not a GitHub Release or a durable preview channel, and not discoverable by the stable updater. The v1.3.0 development branch remains available for source review; do not use it as a replacement for the stable installer or install it over a production profile.
 
 ## Watch: Download and use Kingdom (beginner video)
 

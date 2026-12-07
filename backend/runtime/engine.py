@@ -9,6 +9,7 @@ from backend.events.event_bus import EventBus
 from backend.intelligence.ai_map import AIMap
 from backend.memory.service import MemoryService
 from backend.models.service import ModelService
+from backend.runtime.direct_admission import DirectAdmission
 from backend.runtime.modes import MODES
 from backend.runtime.policy import ExecutionPolicy
 from backend.runtime.scheduler import Scheduler
@@ -234,7 +235,8 @@ class RuntimeEngine:
     def get_task(self, task_id: str) -> dict[str, Any] | None:
         return self.tasks.get(task_id)
 
-    def submit_task(self, prompt: str, metadata: dict[str, Any] | None = None) -> dict[str, Any]:
+    def submit_task(self, prompt: str, metadata: dict[str, Any] | None = None, *,
+                    admission: DirectAdmission | None = None) -> dict[str, Any]:
         meta = metadata or {}
         from backend.runtime.computer_tools import TOOL_CAPABILITIES
         from backend.runtime.bounded_function_tests import TOOL as FUNCTION_TOOL
@@ -280,8 +282,12 @@ class RuntimeEngine:
             )
             raise ValueError(f"Task rejected by security firewall: {exc}") from exc
 
-        task = self.tasks.create(prompt, meta)
-        self.events.publish("task.queued", task)
+        if admission is None:
+            task, publish_queued = self.tasks.create(prompt, meta), True
+        else:
+            task, publish_queued = self.tasks.admit_direct(prompt, meta, admission)
+        if publish_queued and task["status"].lower() == "queued":
+            self.events.publish("task.queued", task)
         return task
 
     def cancel_task(self, task_id: str) -> dict[str, Any]:
@@ -323,7 +329,7 @@ class RuntimeEngine:
             result = await self.swarm.execute(task)
             if not result.get("results") or any(r.get("verification", {}).get("state") != "VERIFIED" for r in result["results"]):
                 raise RuntimeError("Independent execution evidence is required for completion")
-            completed = self.tasks.complete(task["id"], result)
+            completed = self.tasks.complete(task["id"], result, execution_id=task.get("execution_id"))
             self.memory.record_task(completed)
             self.events.publish("task.completed", completed)
         except Exception as exc:
@@ -331,7 +337,27 @@ class RuntimeEngine:
             if current and current.get('cancellation_requested') and current['status'] == 'RECOVERY_REQUIRED':
                 self.events.publish('task.recovery_required', current)
                 return  # Never requeue stopped work after its old execution returns.
-            recovered = self.tasks.retry_or_fail(task["id"], str(exc))
+            try:
+                recovered = self.tasks.retry_or_fail(
+                    task["id"], str(exc), execution_id=task.get("execution_id")
+                )
+            except ValueError:
+                # A later attempt, approval transition or recovery now owns the
+                # durable task. Never let this stale coroutine requeue or fail it.
+                current = self.tasks.get(task["id"])
+                if (current and (
+                    current.get("execution_id") != task.get("execution_id")
+                    or current.get("version") != task.get("version")
+                    or str(current.get("status", "")).lower() not in {"running", "leased"}
+                )):
+                    self.events.publish("task.stale_execution_rejected", {
+                        "task_id": task["id"],
+                        "execution_id": task.get("execution_id"),
+                        "current_execution_id": current.get("execution_id"),
+                        "current_status": current.get("status"),
+                    })
+                    return
+                raise
             if recovered["status"] == "failed":
                 self.memory.record_task(recovered)
                 actor_id = task.get("metadata", {}).get("actor", "system")

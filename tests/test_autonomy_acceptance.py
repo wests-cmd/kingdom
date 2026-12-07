@@ -48,6 +48,11 @@ def test_stale_worker_result_is_rejected_after_reassignment(tmp_path, monkeypatc
     second = tasks.claim_remote_atomically(task['id'], 'worker-b', 'compute', leases)
     assert second and second['assigned_knight'] == 'worker-b'
     assert second['fencing_token'] > old_token and second['lease_id'] != old_lease
+    verification_calls = []
+    monkeypatch.setattr(
+        'backend.runtime.execution.verify_request_result',
+        lambda *_args, **_kwargs: verification_calls.append(True),
+    )
     for lease_id in (old_lease, second['lease_id']):
         with pytest.raises(HTTPException) as rejected:
             _submit_result(monkeypatch, 'worker-a', task['id'], lease_id, old_token)
@@ -59,6 +64,7 @@ def test_stale_worker_result_is_rejected_after_reassignment(tmp_path, monkeypatc
     current = tasks.get(task['id'])
     assert current['status'] == 'leased' and current['assigned_knight'] == 'worker-b'
     assert current['result'] is None
+    assert verification_calls == [], 'A stale or wrong-worker result reached independent verification'
 
 
 class _Policy:

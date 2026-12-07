@@ -12,7 +12,7 @@ from backend.cluster.identity import KingdomIdentity
 from backend.cluster.node_registry import NodeInfo
 from backend.cluster.task_leasing import TaskLeaseManager
 from backend.storage.db import Database
-from backend.storage.repository import TaskRepository
+from backend.storage.repository import KnightRepository, TaskRepository
 from backend.runtime.tasks import TaskManager
 
 
@@ -23,6 +23,14 @@ def responsive_pair(offered):
     node = NodeInfo('worker', fingerprint=native_worker.identity.fingerprint,
         public_identity=native_worker.identity.get_public_identity(), granted_capabilities=['compute'],
         connection_metadata={'native_analysis_return': True})
+    # The atomic acceptance transaction reads the current grant from the
+    # controller's durable Knight repository, not this in-memory projection.
+    KnightRepository(database).save({
+        'id': 'worker', 'role': 'knight', 'node_state': 'CONNECTED',
+        'status': 'CONNECTED', 'capabilities': ['compute'],
+        'granted_capabilities': ['compute'], 'health': 'healthy',
+        'last_heartbeat': time.time(),
+    })
     calls = []
 
     async def exchange(peer, message):
@@ -44,8 +52,11 @@ def responsive_pair(offered):
         selected = tasks.get(payload['task_id'])
         leases.validate_lease_execution(selected['id'], 'worker', payload['fencing_token'])
         verified = verify_request_result(selected, payload['output'], allow_local_model=False)
-        completed = tasks.complete(selected['id'], {'output': payload['output'], 'verification': verified, 'executed_by': 'worker'})
-        leases.revoke_lease(selected['id'])
+        completed = tasks.accept_leased_result(
+            leases, selected['id'], 'worker', payload['lease_id'],
+            payload['fencing_token'], selected['version'],
+            result={'output': payload['output'], 'verification': verified, 'executed_by': 'worker'},
+        )
         return {'completed': completed}
 
     return database, controller, engine, leases, accept, calls, offer
@@ -71,39 +82,49 @@ def test_only_explicit_feature_reports_change_persisted_support(tmp_path, monkey
 
 
 @pytest.mark.parametrize('delay', ['sqlite', 'acceptance'])
-def test_slow_sqlite_and_acceptance_leave_heartbeat_loop_responsive(offered, delay):
+def test_slow_sqlite_and_acceptance_leave_heartbeat_loop_responsive(offered, delay, monkeypatch):
     database, controller, engine, leases, accept, _, _ = responsive_pair(offered)
-    locked = threading.Event()
-    threads = []
+    worker_threads = []
     if delay == 'sqlite':
-        def busy_database():
-            with database.get_connection() as conn:
-                conn.execute('BEGIN EXCLUSIVE')
-                locked.set()
+        # The fixture uses a pre-leased task, so selection is read-only. In WAL
+        # mode BEGIN EXCLUSIVE does not block this reader; instead delay the
+        # real connection acquisition to exercise the exact synchronous path.
+        original_connection = database.get_connection
+        delayed = threading.Event()
+
+        def slow_connection():
+            worker_threads.append(threading.get_ident())
+            if not delayed.is_set():
+                delayed.set()
                 time.sleep(.35)
-        thread = threading.Thread(target=busy_database)
-        thread.start(); threads.append(thread)
-        assert locked.wait(2)
+            return original_connection()
+
+        monkeypatch.setattr(database, 'get_connection', slow_connection)
     else:
-        original = accept
+        original_accept = accept
+
         def accept(proof):
+            worker_threads.append(threading.get_ident())
             time.sleep(.35)
-            return original(proof)
+            return original_accept(proof)
 
     async def observe():
+        loop_thread = threading.get_ident()
         beats = 0
         pending = asyncio.create_task(dispatch_one(controller, 'worker', engine, leases, accept))
         while not pending.done():
             await asyncio.sleep(.01)
             beats += 1
         result = await pending
-        return result, beats
-    try:
-        result, beats = asyncio.run(observe())
-        assert result['status'] == 'verified'
-        assert beats >= 8, 'Slow storage/verification blocked unrelated heartbeat ticks'
-    finally:
-        for thread in threads: thread.join(2)
+        return result, beats, loop_thread
+
+    result, beats, loop_thread = asyncio.run(observe())
+    assert result['status'] == 'verified'
+    assert beats >= 8, 'Slow storage/verification blocked unrelated heartbeat ticks'
+    assert worker_threads, 'The selected blocking operation was not exercised'
+    assert all(thread_id != loop_thread for thread_id in worker_threads), (
+        'Synchronous storage/verification ran on the network event-loop thread'
+    )
 
 
 def test_cancelling_blocked_selection_retains_lease_without_sending_or_detaching_claim(offered, monkeypatch):
@@ -246,6 +267,9 @@ def test_signed_rpc_return_is_independently_accepted_without_worker_outbound_rpc
     nodes = {ident.node_id: NodeInfo(ident.node_id, fingerprint=ident.fingerprint,
         public_identity=ident.get_public_identity(), granted_capabilities=['compute'],
         connection_metadata={'native_analysis_return': True}) for ident in (controller_id, worker_id)}
+    # Atomic result acceptance reads current capability grants from the same durable
+    # authority used in production, not the test's in-memory NodeInfo projection.
+    KnightRepository(db).save(nodes['worker'].to_dict())
     registry = SimpleNamespace(get_node=nodes.get)
     monkeypatch.setattr(node_registry, 'get_node', nodes.get)
     # This scenario tests signed RPC / native result recovery, not the SQLite

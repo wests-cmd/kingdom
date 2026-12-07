@@ -2,7 +2,7 @@ name: Verified native release
 
 on:
   pull_request:
-    branches: [main]
+    branches: [main, 'feat/v1.3.0-unified-runtime-model-matrix']
   workflow_dispatch:
   push:
     branches: [main]
@@ -25,15 +25,15 @@ permissions:
   contents: read
 
 concurrency:
-  # Use one group per run: GitHub keeps only one pending run per group and
-  # replaces older pending runs even when cancel-in-progress is false.
-  # Preserve each commit's independent native release verification.
+  # A ref-scoped group keeps only one pending slot; GitHub replaces older pending runs.
+  # Include run_id so every commit's native verification remains queued independently.
   group: native-release-${{ github.ref }}-${{ github.run_id }}
   cancel-in-progress: false
 
 jobs:
   identity:
     name: Resolve reviewed release identity
+    needs: refresh-desktop-lockfile
     runs-on: ubuntu-latest
     outputs:
       version: ${{ steps.release.outputs.version }}
@@ -41,6 +41,10 @@ jobs:
       notes: ${{ steps.release.outputs.notes }}
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: kingdom-desktop-lock-refresh
+          path: desktop
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
@@ -49,12 +53,50 @@ jobs:
       - id: release
         run: python scripts/validate_version.py --release-identity >> "$GITHUB_OUTPUT"
 
+  refresh-desktop-lockfile:
+    name: Resolve and audit desktop dependency lock
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Reject known compromised packages before desktop install
+        run: python3 scripts/audit_known_compromises.py
+      - name: Install exactly the committed desktop lock without lifecycle scripts
+        working-directory: desktop
+        run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Require the patched tar version in the committed lock
+        working-directory: desktop
+        run: node -e "const v = require('./package-lock.json').packages['node_modules/tar']?.version; if (v !== '8.0.4') { console.error('Expected committed tar 8.0.4, resolved ' + v); process.exit(1); }"
+      - name: Audit the committed desktop lock without modifying it
+        working-directory: desktop
+        shell: bash
+        run: |
+          npm audit --package-lock-only --audit-level=moderate --json > desktop-audit.json
+          printf 'committed_lock_sha256=' > desktop-lock-refresh.txt
+          sha256sum package-lock.json >> desktop-lock-refresh.txt
+          node -e "const p=require('./package-lock.json').packages; for (const n of ['tar','minimatch','glob','uuid']) console.log(n, p['node_modules/'+n]?.version || 'absent')" > desktop-dependency-tree.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: kingdom-desktop-lock-refresh
+          path: |
+            desktop/package-lock.json
+            desktop/desktop-audit.json
+            desktop/desktop-lock-refresh.txt
+            desktop/desktop-dependency-tree.txt
+          if-no-files-found: error
+
   native-build:
     name: Verify ${{ matrix.platform }} x86_64
     needs: identity
     env:
       RELEASE_VERSION: ${{ needs.identity.outputs.version }}
       RELEASE_TAG: ${{ needs.identity.outputs.tag }}
+      RELEASE_CHANNEL: ${{ github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/')) && 'stable' || 'preview' }}
+      KINGDOM_RELEASE_CHANNEL: ${{ github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/')) && 'stable' || 'preview' }}
+      KINGDOM_BUILD_REVISION: ${{ github.sha }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     strategy:
@@ -78,6 +120,10 @@ jobs:
         shell: bash
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: kingdom-desktop-lock-refresh
+          path: desktop
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
@@ -125,24 +171,34 @@ jobs:
       - name: Build frontend
         run: |
           npm --prefix frontend ci
-          npm --prefix frontend audit --audit-level=high
+          npm --prefix frontend audit --audit-level=moderate
           npm --prefix frontend run build
       - name: Validate version and run tests against built web assets
         run: |
           python scripts/validate_version.py --tag "$RELEASE_TAG"
           node --test desktop/launcher.test.js
+          node --test desktop/updates.test.js
           python -m pytest --maxfail=1
       - name: Build native frozen backend
         run: python scripts/build_native_backend.py
       - name: Exercise native backend from clean directory
         run: python scripts/smoke_native_backend.py '${{ matrix.backend }}' evidence/backend.json
+      - name: Install and audit desktop dependencies from the committed lock
+        run: |
+          npm --prefix desktop ci
+          npm --prefix desktop audit --audit-level=moderate
+      - name: Verify electron-builder tar.gz target against the patched tar API
+        if: matrix.platform == 'linux'
+        # Keep the compatibility-only archive separate from release installers.
+        run: |
+          rm -rf -- desktop/dist-tar-compat
+          npm --prefix desktop run build -- --linux tar.gz --x64 --publish never --config.directories.output=dist-tar-compat
+          test -n "$(find desktop/dist-tar-compat -maxdepth 1 -type f -name '*.tar.gz' -print -quit)"
+          rm -rf -- desktop/dist-tar-compat
       - name: Package native desktop installers
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: 'false'
-        run: |
-          npm --prefix desktop ci
-          npm --prefix desktop audit --audit-level=high
-          npm --prefix desktop run build -- --x64 --publish never
+        run: npm --prefix desktop run build -- --x64 --publish never
       - name: Exercise actual native installer setup and dashboard
         run: python scripts/smoke_native_installer.py '${{ matrix.platform }}'
       - name: Preserve installer failure diagnostics
@@ -153,7 +209,7 @@ jobs:
           path: evidence/
           retention-days: 3
       - name: Stage required installers, hashes, and evidence
-        run: python scripts/release_artifacts.py stage --platform '${{ matrix.platform }}' --version "$RELEASE_VERSION" --commit '${{ github.sha }}'
+        run: python scripts/release_artifacts.py stage --platform '${{ matrix.platform }}' --version "$RELEASE_VERSION" --commit '${{ github.sha }}' --channel "$RELEASE_CHANNEL"
       - uses: actions/upload-artifact@v4
         with:
           name: kingdom-verified-${{ matrix.platform }}
@@ -161,17 +217,52 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
+  verify-build:
+    name: Verify cross-platform build manifests
+    if: ${{ github.event_name != 'push' || github.ref != 'refs/heads/main' }}
+    needs: [identity, native-build]
+    env:
+      RELEASE_VERSION: ${{ needs.identity.outputs.version }}
+      RELEASE_CHANNEL: ${{ github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/')) && 'stable' || 'preview' }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: kingdom-verified-*
+          merge-multiple: true
+          path: release_staging
+      - name: Verify all platform manifests and artifact bytes
+        run: |
+          python scripts/release_artifacts.py verify --version "$RELEASE_VERSION" --commit '${{ github.sha }}' --channel "$RELEASE_CHANNEL" --directory release_staging
+          cd release_staging
+          sha256sum -c SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: kingdom-build-manifest
+          path: release_staging/release-manifest.json
+          if-no-files-found: error
+          retention-days: 30
+
   publish:
     name: Publish verified release
-    if: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/main' }}
+    if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
     needs: [identity, native-build]
     env:
       RELEASE_VERSION: ${{ needs.identity.outputs.version }}
       RELEASE_TAG: ${{ needs.identity.outputs.tag }}
       RELEASE_NOTES: ${{ needs.identity.outputs.notes }}
+      RELEASE_CHANNEL: stable
     runs-on: ubuntu-latest
     permissions:
       contents: write
+      actions: read
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -184,9 +275,28 @@ jobs:
           path: release_staging
       - name: Independently verify downloaded build artifacts
         run: |
-          python scripts/release_artifacts.py verify --version "$RELEASE_VERSION" --commit '${{ github.sha }}'
+          python scripts/release_artifacts.py verify --version "$RELEASE_VERSION" --commit '${{ github.sha }}' --channel "$RELEASE_CHANNEL"
           cd release_staging
           sha256sum -c SHA256SUMS
+      - name: Require release-ready P0/P1 ledger and dependencies
+        run: python scripts/check_completion_evidence.py --require-public-ready
+      - name: Require exact-main live model evidence for v1.3.0 onward
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_COMMIT: ${{ github.sha }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          if python -c 'import os,sys; sys.exit(0 if tuple(map(int,os.environ["RELEASE_VERSION"].split(".")[:2])) >= (1,3) else 1)'; then
+            gh api --method GET "repos/$GH_REPO/actions/workflows/model-matrix-evidence.yml/runs" -f head_sha="$RELEASE_COMMIT" -f event=workflow_dispatch -f status=success > model-evidence-runs.json
+            RUN_ID=$(python -c 'import json,os; rows=json.load(open("model-evidence-runs.json"))["workflow_runs"]; print(next((r["id"] for r in rows if r["head_sha"]==os.environ["RELEASE_COMMIT"] and r["head_branch"]=="main" and r["conclusion"]=="success"),""))')
+            if [ -z "$RUN_ID" ]; then
+              echo "Missing exact-source live small/medium/large model evidence; publication held."
+              exit 1
+            fi
+            gh run download "$RUN_ID" --repo "$GH_REPO" --name kingdom-live-model-matrix --dir live-model-evidence
+            python scripts/model_matrix.py verify live-model-evidence/small.json live-model-evidence/medium.json live-model-evidence/large.json
+          fi
       - name: Create draft, verify uploaded bytes, and publish
         env:
           GH_TOKEN: ${{ github.token }}
@@ -196,19 +306,16 @@ jobs:
           set -euo pipefail
           gh api 'repos/'"$GH_REPO"'/git/ref/heads/main' --jq .object.sha | grep -Fx "$RELEASE_COMMIT"
           python scripts/validate_version.py --release-identity > verified-identity.txt
-          if gh release view "$RELEASE_TAG" --json isDraft --jq .isDraft > existing-release.txt 2>/dev/null; then
-            if [ "$(cat existing-release.txt)" != true ]; then
-              echo "A published $RELEASE_TAG already exists; refusing to replace stable assets."
-              exit 1
-            fi
-            gh release delete "$RELEASE_TAG" --yes
+          if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
+            echo "A draft or published release already exists for $RELEASE_TAG; refusing to replace stable assets or delete an existing release."
+            exit 1
           fi
           if gh api "repos/$GH_REPO/git/ref/tags/$RELEASE_TAG" > existing-tag.json 2>/dev/null; then
             python -c 'import json,os; t=json.load(open("existing-tag.json"))["object"]; assert t["type"] == "commit" and t["sha"] == os.environ["RELEASE_COMMIT"], "Existing tag targets different source"'
           else
             gh api --method POST 'repos/'"$GH_REPO"'/git/refs' -f ref="refs/tags/$RELEASE_TAG" -f sha="$RELEASE_COMMIT"
           fi
-          gh release create "$RELEASE_TAG" release_staging/* --verify-tag --target "$RELEASE_COMMIT" --title "Kingdom v1TAS ($RELEASE_TAG)" --notes-file "$RELEASE_NOTES" --draft
+          gh release create "$RELEASE_TAG" release_staging/* --verify-tag --target "$RELEASE_COMMIT" --title "Kingdom $RELEASE_TAG" --notes-file "$RELEASE_NOTES" --draft
           gh release download "$RELEASE_TAG" --dir release_download
           diff -u release_staging/SHA256SUMS release_download/SHA256SUMS
           cd release_download

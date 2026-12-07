@@ -4,6 +4,7 @@ from enum import Enum
 from typing import Any, Dict, List, Optional
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
 from backend.security.http_auth import owner_auth, require_owner
+from backend.runtime.direct_admission import AdmissionConflict, AdmissionKey, DirectAdmission
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field, ConfigDict
 
@@ -33,6 +34,7 @@ from backend.skills.learning_engine import skill_learning_engine
 from backend.integrations.financial import financial_engine
 from backend.storage.db import db
 from backend.state import STATE
+from backend.cluster.release_status import build_revision, release_channel
 from backend.system.compatibility import (
     CENTIPEDE_API_CONTRACT_VERSION,
     CENTIPEDE_PROTOCOL,
@@ -70,6 +72,7 @@ def establish_owner_session(request: Request, response: Response):
 class TaskRequest(BaseModel):
     prompt: str = Field(min_length=1, max_length=500_000)
     metadata: dict[str, Any] = Field(default_factory=dict)
+    idempotency_key: AdmissionKey | None = None
 
 class ModeRequest(BaseModel):
     mode: str
@@ -195,11 +198,12 @@ def get_system_version():
         "name": "Kingdom",
         "version": STATE.get("version", "unknown"),
         "mode": mode,
-        "release_channel": "stable",
+        "release_channel": release_channel(),
         "environment": mode,
         "python_version": platform.python_version(),
         "architecture": platform.machine(),
-        "os": platform.system()
+        "os": platform.system(),
+        "build_revision": build_revision()
     }
 
 @router.get("/api/system/compatibility")
@@ -208,6 +212,8 @@ def get_system_compatibility():
         "kingdom_version": STATE.get("version", "1.0.0"),
         "version": KINGDOM_PRODUCT_VERSION,
         "release_version": STATE.get("version", "1.0.0"),
+        "release_channel": release_channel(),
+        "build_revision": build_revision(),
         "contract_version": CENTIPEDE_API_CONTRACT_VERSION,
         "protocol": dict(CENTIPEDE_PROTOCOL),
         "capabilities": sorted(ALL_CAPABILITIES),
@@ -275,54 +281,90 @@ def health_readiness():
         "timestamp": time.time(),
     }
 
+def _system_metrics():
+    """Return measured host values; unavailable observations remain unknown."""
+    import shutil
+    try:
+        import psutil
+        memory = psutil.virtual_memory()
+    except Exception:
+        # Diagnostics must report unknown instead of failing or fabricating a value.
+        memory = None
+
+    try:
+        disk = shutil.disk_usage("/")
+    except Exception:
+        disk = None
+
+    total = getattr(memory, "total", None)
+    available = getattr(memory, "available", None)
+    free = getattr(disk, "free", None)
+    return {
+        "cpu_cores": os.cpu_count(),
+        "memory_total_gb": round(total / (1024**3), 2)
+            if type(total) is int and total > 0 else None,
+        "memory_available_gb": round(available / (1024**3), 2)
+            if type(available) is int and available >= 0 and (type(total) is not int or available <= total) else None,
+        "disk_free_gb": round(free / (1024**3), 2)
+            if type(free) is int and free >= 0 else None,
+    }
+
+
+def _runtime_ready():
+    """Use the existing readiness authority; diagnostic failure is never healthy."""
+    try:
+        snapshot = health_readiness()
+        return isinstance(snapshot, dict) and snapshot.get("status") == "ready"
+    except Exception:
+        return False
+
+
 @router.get("/system/check")
 def system_check():
-    import platform, psutil, shutil
+    import platform
 
-    cpu_count = os.cpu_count()
-    mem = psutil.virtual_memory() if hasattr(psutil, 'virtual_memory') else None
-    disk = shutil.disk_usage("/")
-
-    strict_mode = os.getenv("STRICT_TRUTH_MODE", "false").lower() == "true"
-
-    mem_total_gb = round(mem.total / (1024**3), 2) if mem else (None if strict_mode else None)
-    mem_avail_gb = round(mem.available / (1024**3), 2) if mem else (None if strict_mode else None)
-    disk_free_gb = round(disk.free / (1024**3), 2)
-
+    metrics = _system_metrics()
     return {
         "os": platform.system(),
         "arch": platform.machine(),
         "python_version": platform.python_version(),
-        "cpu_cores": cpu_count,
-        "memory_total_gb": mem_total_gb,
-        "memory_available_gb": mem_avail_gb,
-        "disk_free_gb": disk_free_gb,
-        "runtime_ready": True
+        **metrics,
+        "runtime_running": STATE.get("running") is True,
+        "runtime_ready": _runtime_ready(),
     }
+
 
 @router.get("/diagnostics/full-scan")
 def run_full_system_diagnostic_scan():
-    import platform, psutil, shutil
-
     checks = []
+    metrics = _system_metrics()
+    cpu_count = metrics["cpu_cores"]
+    mem_avail_gb = metrics["memory_available_gb"]
+    disk_free_gb = metrics["disk_free_gb"]
+    measurements_known = mem_avail_gb is not None and disk_free_gb is not None
 
     # 1. System Hardware & Storage Check
-    cpu_count = os.cpu_count() or 1
-    mem = psutil.virtual_memory() if hasattr(psutil, 'virtual_memory') else None
-    disk = shutil.disk_usage("/")
-    disk_free_gb = round(disk.free / (1024**3), 2)
-    mem_avail_gb = round(mem.available / (1024**3), 2) if mem else 2.0
-
-    sys_status = "PASS" if disk_free_gb > 1.0 and mem_avail_gb > 0.5 else "WARNING"
+    sys_status = ("PASS" if measurements_known and disk_free_gb > 1.0 and mem_avail_gb > 0.5
+                  else "WARNING")
+    if measurements_known:
+        message = (f"System has {cpu_count if cpu_count is not None else 'unknown'} CPU cores, "
+                   f"{mem_avail_gb}GB available RAM, and {disk_free_gb}GB free disk space.")
+    else:
+        message = "One or more host resource measurements are unavailable; unknown values are not healthy."
     checks.append({
         "id": "sys.hardware",
         "category": "system",
         "status": sys_status,
         "severity": "HIGH" if sys_status != "PASS" else "INFO",
         "title": "Hardware & Storage Resources",
-        "plain_language_message": f"System has {cpu_count} CPU cores, {mem_avail_gb}GB available RAM, and {disk_free_gb}GB free disk space.",
+        "plain_language_message": message,
         "technical_message": f"CPUs={cpu_count}, RAM_Avail_GB={mem_avail_gb}, Disk_Free_GB={disk_free_gb}",
-        "evidence": {"cpu_cores": cpu_count, "mem_avail_gb": mem_avail_gb, "disk_free_gb": disk_free_gb},
+        "evidence": {
+            "cpu_cores": cpu_count,
+            "mem_avail_gb": mem_avail_gb,
+            "disk_free_gb": disk_free_gb,
+            "measurements_known": measurements_known,
+        },
         "fix_available": False,
         "fix_action": None,
         "requires_permission": False
@@ -338,7 +380,7 @@ def run_full_system_diagnostic_scan():
             cursor.execute("SELECT COUNT(*) FROM knights")
             knight_cnt = cursor.fetchone()[0]
             db_ok = True
-    except Exception as exc:
+    except Exception:
         task_cnt = 0
         knight_cnt = 0
         db_ok = False
@@ -375,21 +417,83 @@ def run_full_system_diagnostic_scan():
         "requires_permission": False
     })
 
-    # 4. Distributed Node Registry Check
-    node_list = node_registry.list_nodes()
-    connected_nodes = [n for n in node_list if n.status in ["CONNECTED", "APPROVED", "idle", "busy"]]
-    node_status = "PASS" if len(node_list) > 0 else "WARNING"
+    # 4. Runtime readiness uses the same health contract as /health/ready.
+    runtime_ready = _runtime_ready()
+    checks.append({
+        "id": "runtime.readiness",
+        "category": "runtime",
+        "status": "PASS" if runtime_ready else "FAIL",
+        "severity": "INFO" if runtime_ready else "HIGH",
+        "title": "Runtime Readiness",
+        "plain_language_message": "The existing health check confirms readiness." if runtime_ready else "Runtime readiness could not be confirmed; inspect health and service status.",
+        "technical_message": f"Readiness source=/health/ready, ready={runtime_ready}",
+        "evidence": {"ready": runtime_ready, "source": "/health/ready"},
+        "fix_available": False,
+        "fix_action": None,
+        "requires_permission": False
+    })
+
+    # 5. Node liveness comes from authoritative state plus a fresh heartbeat,
+    # never the independent presentation/status label such as idle or busy.
+    registry_ok = True
+    try:
+        node_list = node_registry.list_nodes()
+        if not isinstance(node_list, (list, tuple)):
+            raise TypeError("Node registry returned an invalid snapshot")
+    except Exception:
+        node_list = []
+        registry_ok = False
+
+    observed_at = time.time()
+    heartbeat_window_seconds = 60
+    connected_nodes = []
+    for node in node_list:
+        if isinstance(node, dict):
+            node_state = node.get("node_state")
+            heartbeat = node.get("last_heartbeat")
+        else:
+            node_state = getattr(node, "node_state", None)
+            heartbeat = getattr(node, "last_heartbeat", None)
+        if isinstance(node_state, Enum):
+            node_state = node_state.value
+        fresh_heartbeat = (
+            type(heartbeat) in (int, float)
+            and heartbeat <= observed_at
+            and observed_at - heartbeat <= heartbeat_window_seconds
+        )
+        if node_state == NodeState.CONNECTED.value and fresh_heartbeat:
+            connected_nodes.append(node)
+
+    if not registry_ok:
+        node_status = "FAIL"
+        node_message = "The node registry could not be read."
+    elif connected_nodes:
+        node_status = "PASS"
+        node_message = (f"{len(connected_nodes)} node(s) have connected state and a heartbeat "
+                        f"within the last {heartbeat_window_seconds} seconds.")
+    else:
+        node_status = "WARNING"
+        node_message = (f"No node has connected state and a heartbeat within the last "
+                        f"{heartbeat_window_seconds} seconds.")
+
     checks.append({
         "id": "cluster.nodes",
         "category": "cluster",
         "status": node_status,
-        "severity": "MEDIUM" if len(node_list) == 0 else "INFO",
+        "severity": "CRITICAL" if not registry_ok else ("INFO" if connected_nodes else "MEDIUM"),
         "title": "Distributed Node Registry",
-        "plain_language_message": f"{len(connected_nodes)} active nodes registered in Kingdom cluster.",
-        "technical_message": f"Total_Nodes={len(node_list)}, Connected_Nodes={len(connected_nodes)}",
-        "evidence": {"total_nodes": len(node_list), "connected_nodes": len(connected_nodes)},
-        "fix_available": len(node_list) == 0,
-        "fix_action": "register_local_knights",
+        "plain_language_message": node_message,
+        "technical_message": (f"Registry_Ready={registry_ok}, Total_Nodes={len(node_list)}, "
+                              f"Fresh_Connected_Nodes={len(connected_nodes)}, "
+                              f"Heartbeat_Window_Seconds={heartbeat_window_seconds}"),
+        "evidence": {
+            "registry_ready": registry_ok,
+            "total_nodes": len(node_list),
+            "connected_nodes": len(connected_nodes),
+            "heartbeat_window_seconds": heartbeat_window_seconds,
+        },
+        "fix_available": registry_ok and len(node_list) == 0,
+        "fix_action": "register_local_knights" if registry_ok and len(node_list) == 0 else None,
         "requires_permission": False
     })
 
@@ -401,10 +505,11 @@ def run_full_system_diagnostic_scan():
 
     return {
         "status": overall_status,
-        "timestamp": time.time(),
+        "timestamp": observed_at,
         "kingdom_version": STATE.get("version", "1.0.0"),
         "checks": checks
     }
+
 
 @router.get("/diagnostics/export")
 def export_diagnostics():
@@ -503,20 +608,34 @@ def set_mode(request: ModeRequest):
         raise HTTPException(status_code=422, detail=str(exc)) from exc
 
 @router.post("/tasks", status_code=status.HTTP_201_CREATED)
-def create_task(request: TaskRequest):
+def create_task(request: TaskRequest, principal=Depends(require_owner)):
     if any(key.startswith('_mission') or key == 'mission_id' for key in request.metadata):
         raise HTTPException(400, 'Mission control fields belong to the reviewed mission planner')
     if request.metadata.get("actor_id", "owner") != "owner" or request.metadata.get("actor", "owner") != "owner":
         raise HTTPException(status_code=403, detail="Task actor must be the authenticated owner")
     metadata = dict(request.metadata)
+    if {'request_origin', 'conversation_request_id'} & metadata.keys():
+        raise HTTPException(400, 'Internal request lineage cannot be supplied as task metadata')
+    metadata["actor_id"] = "owner"
+    metadata["actor"] = "owner"
+    admission = None
+    if request.idempotency_key is not None:
+        try:
+            admission = DirectAdmission.bind(principal.identity_id, "task",
+                                             request.idempotency_key, prompt=request.prompt, metadata=metadata)
+            retained = engine.tasks.retained_admission(admission)
+        except AdmissionConflict as exc:
+            raise HTTPException(409, str(exc)) from exc
+        except ValueError as exc:
+            raise HTTPException(400, "Task parameters must be valid JSON values") from exc
+        if retained is not None:
+            return retained
     if 'project_test' in metadata:
         from backend.runtime.project_tests import validate_metadata
         try:
             validate_metadata(metadata)
         except (ValueError, TypeError) as exc:
             raise HTTPException(400, str(exc)) from exc
-    metadata["actor_id"] = "owner"
-    metadata["actor"] = "owner"
     attachments = metadata.get('attachment_ids', [])
     if not isinstance(attachments, list) or len(attachments) > 20 or not all(isinstance(item, str) for item in attachments):
         raise HTTPException(400, 'Use at most 20 valid attachment identifiers')
@@ -526,7 +645,11 @@ def create_task(request: TaskRequest):
             for ident in attachments: AttachmentStore(db).get(ident)
         except (KeyError, ValueError) as error: raise HTTPException(400, 'Attachment not found') from error
     try:
+        if admission is not None:
+            return engine.submit_task(request.prompt, metadata, admission=admission)
         return engine.submit_task(request.prompt, metadata)
+    except AdmissionConflict as exc:
+        raise HTTPException(409, str(exc)) from exc
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
@@ -675,22 +798,58 @@ async def model_health():
 
 @router.post("/models/generate")
 async def generate(request: ModelRequest):
+    from backend.runtime.agent_activity import AgentRejection
     try:
         return await engine.models.generate(request.prompt, request.model, request.provider)
+    except AgentRejection as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except TimeoutError as exc:
+        raise HTTPException(status_code=503, detail="The model computer is busy; retry when it is available") from exc
     except RuntimeError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
 
+
 @router.post("/models/stream")
 async def stream(request: ModelRequest):
+    from backend.runtime.agent_activity import AgentRejection
+    from starlette.background import BackgroundTask
+
     provider = request.provider or engine.models.default_provider
     if provider != "ollama":
         raise HTTPException(status_code=503, detail="Streaming currently requires the Ollama provider")
+    admission = engine.models.legacy_ollama_admission()
+    try:
+        await admission.__aenter__()
+    except AgentRejection as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except TimeoutError as exc:
+        raise HTTPException(status_code=503, detail="The model computer is busy; retry when it is available") from exc
+
+    released = False
+
+    async def release_admission():
+        nonlocal released
+        if not released:
+            released = True
+            await admission.__aexit__(None, None, None)
 
     async def events():
-        async for token in engine.models.stream(request.prompt, request.model, provider):
-            yield f"data: {token}\n\n"
+        try:
+            async for token in engine.models._stream_admitted(request.prompt, request.model, provider):
+                yield f"data: {token}\n\n"
+        finally:
+            await release_admission()
 
-    return StreamingResponse(events(), media_type="text/event-stream")
+    try:
+        return StreamingResponse(
+            events(),
+            media_type="text/event-stream",
+            background=BackgroundTask(release_admission),
+        )
+    except BaseException:
+        await release_admission()
+        raise
+
 
 @router.get("/memory")
 def memory_entries(limit: int = Query(default=100, ge=1, le=500)):
@@ -1108,12 +1267,16 @@ def handle_cluster_rpc(request: RPCMessageRequest):
             executed_by = payload.get("executed_by") or sender_id
             if executed_by != sender_id:
                 raise HTTPException(status_code=403, detail="Result identity differs from authenticated sender")
-            fencing_token = payload.get("fencing_token", 1)
+            # Never substitute the first lease sequence for an omitted token.
+            # The durable lease manager enforces exact integer type and equality.
+            fencing_token = payload.get("fencing_token")
             output = payload.get("output")
-            task = engine.tasks.get(task_id)
+            # Read the current durable task version; the cache is only a projection.
+            task = engine.tasks.repo.get(task_id)
             if not task or task["status"].lower() != "leased" or payload.get("lease_id") != task.get("lease_id"):
                 raise HTTPException(status_code=403, detail="Result must refer to the exact active task lease")
-            if not capability_authorizer.is_capability_granted(sender_id, task.get("metadata", {}).get("capability", "compute")):
+            required_capability = task.get("metadata", {}).get("capability", "compute")
+            if not capability_authorizer.is_capability_granted(sender_id, required_capability):
                 raise HTTPException(status_code=403, detail="Worker no longer holds the task capability")
 
             node = node_registry.get_node(executed_by)
@@ -1123,24 +1286,40 @@ def handle_cluster_rpc(request: RPCMessageRequest):
             state_val = node.node_state
             if state_val in [NodeState.REVOKED.value, NodeState.REJECTED.value, NodeState.QUARANTINED.value, NodeState.PENDING_APPROVAL.value]:
                 raise HTTPException(status_code=403, detail=f"Executing node '{executed_by}' is in restricted state: {state_val}.")
+            if task.get("assigned_knight") != executed_by:
+                raise HTTPException(status_code=403, detail="Result sender is not the current task assignee")
 
             try:
+                # Reject stale/expired generations before validating an untrusted result.
+                # This read is only an early filter: accept_leased_result rechecks every
+                # authority input atomically with the durable terminal transition.
                 task_lease_manager.validate_lease_execution(task_id, executed_by, fencing_token)
-            except Exception as exc:
-                raise HTTPException(status_code=403, detail=f"Task lease fencing error: {str(exc)}")
+                if payload.get("status") == "failed":
+                    failed = engine.tasks.accept_leased_result(
+                        task_lease_manager, task_id, executed_by, payload.get("lease_id"),
+                        fencing_token, task["version"],
+                        error="Remote operation failed: " + str(payload.get("error", "No verified outcome"))[:500],
+                    )
+                    engine.events.publish("task.failed", failed)
+                    return {"status": "ok", "failed": failed}
 
-            if payload.get("status") == "failed":
-                failed = engine.tasks.fail(task_id, "Remote operation failed: " + str(payload.get("error", "No verified outcome"))[:500])
-                task_lease_manager.revoke_lease(task_id)
-                engine.events.publish("task.failed", failed)
-                return {"status": "ok", "failed": failed}
-            from backend.runtime.execution import verify_request_result
-            try:
-                verification = verify_request_result(task, output, allow_local_model=False)
-            except Exception as exc:
-                raise HTTPException(status_code=422, detail="Independent result verification failed") from exc
-            completed = engine.tasks.complete(task_id, result={"output": output, "executed_by": sender_id, "verification": verification})
-            task_lease_manager.revoke_lease(task_id)
+                from backend.runtime.execution import verify_request_result
+                try:
+                    verification = verify_request_result(task, output, allow_local_model=False)
+                except Exception as exc:
+                    raise HTTPException(status_code=422, detail="Independent result verification failed") from exc
+                completed = engine.tasks.accept_leased_result(
+                    task_lease_manager, task_id, executed_by, payload.get("lease_id"),
+                    fencing_token, task["version"],
+                    result={"output": output, "executed_by": sender_id, "verification": verification},
+                )
+            except PermissionError as exc:
+                raise HTTPException(
+                    status_code=403,
+                    detail="Task lease, node state, or capability changed before result acceptance",
+                ) from exc
+            except (TypeError, ValueError) as exc:
+                raise HTTPException(status_code=422, detail="Task result could not be durably accepted") from exc
             engine.memory.record_task(completed)
             engine.events.publish("task.completed", {"task_id": task_id, "executed_by": executed_by})
             return {"status": "ok", "completed": completed}
@@ -1173,7 +1352,10 @@ def process_node_pairing(request: NodePairRequest):
 @router.post("/nodes/{node_id}/approve")
 def approve_cluster_node(node_id: str, request: NodeApproveRequest):
     k_identity = KingdomIdentity.get_or_create()
-    node = capability_authorizer.approve_node_and_capabilities(node_id, request.granted_capabilities)
+    try:
+        node = capability_authorizer.approve_node_and_capabilities(node_id, request.granted_capabilities)
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
     if not node:
         raise HTTPException(status_code=404, detail="Node not found")
     audit_logger.log_event("node_approved", node_id, k_identity.node_id, {"granted": request.granted_capabilities})
@@ -1238,7 +1420,10 @@ def get_node_capabilities(node_id: str):
 
 @router.post("/nodes/{node_id}/capabilities")
 def update_node_capabilities(node_id: str, request: NodeCapabilitiesRequest):
-    node = capability_authorizer.update_capabilities(node_id, request.granted_capabilities)
+    try:
+        node = capability_authorizer.update_capabilities(node_id, request.granted_capabilities)
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
     if not node:
         raise HTTPException(status_code=404, detail="Node not found")
     return node

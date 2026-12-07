@@ -149,7 +149,7 @@ def test_persistent_native_model_write_read_check_receipt_and_repair(tmp_path,mo
         request=execution_request(task,task['prompt'])
         outcome=execute_request(request,{'compute','filesystem.read','filesystem.write','model.inference'})
         verification=verify_request_result(request,outcome)
-        tasks.complete(task['id'],{'plan':{'task_id':task['id'],'subtasks':[{'prompt':task['prompt'],'knight':'coder'}]},'results':[{'knight':'coder','verification':verification,'outcome':outcome}]})
+        tasks.complete(task['id'],{'plan':{'task_id':task['id'],'subtasks':[{'prompt':task['prompt'],'knight':'coder'}]},'results':[{'knight':'coder','verification':verification,'outcome':outcome}]},execution_id=task.get('execution_id'))
     assert state['status']=='completed'
     if formatting=='generic':
         assert (tmp_path/'workspace/batch.py').read_bytes()==candidates[0].encode()

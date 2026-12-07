@@ -55,6 +55,31 @@ class AdvisoryGateTests(unittest.TestCase):
         self.write("requirements-release.txt", "mcp-gateway-registry==1.35.0")
         self.assertEqual(audit.scan(self.root)["status"], "no_known_matches")
 
+    def test_cross_spawn_windows_command_injection_floor(self):
+        for version in ("5.0.1", "6.0.7", "7.0.6", "7.1.0"):
+            self.write("desktop/package-lock.json", json.dumps({
+                "lockfileVersion": 3,
+                "packages": {"node_modules/cross-spawn": {"version": version}},
+            }))
+            self.assertEqual(audit.scan(self.root)["status"], "blocked", version)
+        for version in ("6.0.8", "7.1.1", "8.0.0"):
+            self.write("desktop/package-lock.json", json.dumps({
+                "lockfileVersion": 3,
+                "packages": {"node_modules/cross-spawn": {"version": version}},
+            }))
+            self.assertEqual(audit.scan(self.root)["status"], "no_known_matches", version)
+
+    def test_unpinned_cross_spawn_lock_is_not_safe(self):
+        self.write("desktop/package-lock.json", json.dumps({
+            "lockfileVersion": 3,
+            "packages": {"node_modules/cross-spawn": {"version": "latest"}},
+        }))
+        self.assertEqual(audit.scan(self.root)["status"], "blocked")
+
+    def test_current_repository_lockfiles_keep_cross_spawn_patched(self):
+        report = audit.scan(SCRIPT.parents[1])
+        self.assertEqual(report["status"], "no_known_matches", report["findings"])
+
     def test_npm_direct_and_transitive_malware(self):
         self.write("frontend/package.json", json.dumps({"dependencies": {"mem0-mcp-server": "^1.0"}}))
         self.assertEqual(audit.scan(self.root)["status"], "blocked")

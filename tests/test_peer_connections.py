@@ -171,7 +171,10 @@ class ConnectionsTests(unittest.IsolatedAsyncioTestCase):
             nodes['three'].connection_metadata['membership_expires_at'] = 1
             release.set()
             await asyncio.sleep(.02)
-            self.assertEqual(calls, ['one', 'two'])
+            # Independent peer tasks may acquire the shared work semaphore in either order.
+            # Assert the authorization outcome, not the event-loop scheduling order.
+            self.assertEqual(set(calls), {'one', 'two'})
+            self.assertEqual(len(calls), 2)
         finally:
             await runner.stop()
 
