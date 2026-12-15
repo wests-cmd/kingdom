@@ -817,6 +817,17 @@
           "actual": "PASS for hosted source/build evidence. Backend/frontend suite: 2,583 passed, 5 skipped, 1 warning. Native Linux, Windows and Intel macOS jobs all passed dependency-lock audit, native packaging, setup/dashboard smoke and staging; cross-platform manifest job downloaded the three platform artifacts and verified archive bytes and per-file manifests. Manifest merge-build commit 9ddbc66fbdc0170a9b8490466cf8eea54c25e1f4 binds base 5e5061ccbb2c0ef940a904fb401597754fb1953f and source 3e2539bb7c6cac708b70f04d2a0110a05ab92899. Linux artifact 15771429896 SHA-256 8bcb3e74c07b043277c9e754e31fa22e69befbeba9511804ed5bbd70941a25aa; Windows 15774433573 SHA-256 5b8d94fe41d84d1c787982e75821aec40afa23956ab002ef088a44148be839bd; Intel macOS 15774488243 SHA-256 f461694339e8f7faeb4c59e789d865d0057405e89a257bbd66183e8be0513181; manifest 15774491483 SHA-256 1d5e4fe7d8f10121b5532131e5fa31192f220c271b3f3614da12c4f665efb34c. Desktop artifacts expire 2027-01-02 UTC. Mobile Android debug/emulator and iOS Simulator jobs passed; signed Android/iOS distribution jobs were skipped. Documentation live inventory later passed against the exact run, merge ancestry, artifact IDs, digests and expiries after README-only pointer updates. Publish job skipped; packages are unsigned, Intel macOS not notarized. No physical install, stable upgrade/rollback, real model-tier qualification, installed-security certification or multi-computer acceptance is established.",
           "observed_at": "2026-12-03T21:23:30Z",
           "sha256": "1d5e4fe7d8f10121b5532131e5fa31192f220c271b3f3614da12c4f665efb34c"
+        },
+        {
+          "source_sha": "963027b9859f7a0d71a4e99e1ab183eb915c662f",
+          "evidence_url": "https://github.com/wests-cmd/kingdom/actions/runs/47849366775",
+          "verifier": "GitHub Actions hosted runner; digest from Actions artifact metadata; records a failed security gate, not a passing release certification or human review",
+          "command": "Exact-source PR #279 stacked on #200: desktop dependency job ran npm ci --ignore-scripts, checked committed tar@8.0.4, then npm audit --package-lock-only --audit-level=moderate; native workflow stopped at the same prerequisite. Backend workflow 47849367259 also ran python3 -m pytest and frontend/Docker checks.",
+          "expected": "The committed desktop dependency graph has no moderate-or-higher advisories and exact-head native Linux, Windows and macOS packaging plus installer smoke and manifest verification all pass.",
+          "observed_at": "2026-12-07T15:03:31Z",
+          "platform": "Linux x86_64 hosted desktop dependency audit; native platform jobs not reached",
+          "actual": "FAIL / BLOCKED. Clean npm ci --ignore-scripts succeeded and the lock resolved tar@8.0.4, but npm audit reported 10 moderate and 1 low findings (0 high/critical) through electron-builder@26.18.0, @electron/asar@3.4.1, glob@7.2.3, rimraf@2.6.3, temp@0.9.4 and electron-winstaller@5.4.0. Backend suite passed 2,584 tests, 5 skipped, 1 warning; frontend/Docker checks passed; docs workflow 47849367856 passed. Native release failed at the dependency prerequisite, so platform packaging and manifests were skipped. This entry preserves the blocker; it does not verify a release, physical install, model tier or fleet.",
+          "sha256": "fc80315a75c801027d60a6d826e696be3ae9813abc6aa11addcd823e2dbf71a5"
         }
       ]
     },
