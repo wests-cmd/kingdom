@@ -75,7 +75,7 @@ def _proof(proof: object, label: str, errors: list[str]) -> None:
             errors.append(f"{label}.observed_at must be ISO 8601")
 
 
-def validate(ledger: object) -> list[str]:
+def validate(ledger: object, *, require_public_ready: bool = False) -> list[str]:
     """Return all schema/consistency errors rather than raising or claiming proof."""
     errors: list[str] = []
     if not isinstance(ledger, dict):
@@ -86,6 +86,8 @@ def validate(ledger: object) -> list[str]:
     classification = ledger.get("release_classification")
     if classification not in RELEASE_CLASSES:
         errors.append(f"unknown release_classification: {classification!r}")
+    if require_public_ready and classification not in {"public-ready", "security-ready"}:
+        errors.append("stable publication requires public-ready or security-ready release classification")
     if not _string(ledger.get("description")):
         errors.append("description must be nonempty")
     items = ledger.get("items")
@@ -168,17 +170,27 @@ def validate(ledger: object) -> list[str]:
                          if item_by_id.get(ident, {}).get("status") != "VERIFIED")
         if pending:
             errors.append("security-ready claimed with unverified independent gates: " + ", ".join(pending))
-    if classification == "public-ready":
+    # Security-ready is stronger than public-ready, not an alternative route
+    # around outstanding release-critical work.
+    for ident, dependencies in deps.items():
+        if item_by_id[ident].get("status") == "VERIFIED":
+            unresolved = sorted(dep for dep in dependencies
+                                if dep in item_by_id and item_by_id[dep].get("status") != "VERIFIED")
+            if unresolved:
+                errors.append(f"{ident}: VERIFIED with unresolved dependencies: " + ", ".join(unresolved))
+    if classification in {"public-ready", "security-ready"}:
         pending = sorted(ident for ident, item in item_by_id.items()
                          if item.get("priority") in {"P0", "P1"} and item.get("status") != "VERIFIED")
         if pending:
-            errors.append("public-ready claimed with unresolved P0/P1 work: " + ", ".join(pending))
+            errors.append(f"{classification} claimed with unresolved P0/P1 work: " + ", ".join(pending))
     return errors
 
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--file", type=Path, default=DEFAULT_LEDGER)
+    parser.add_argument("--require-public-ready", action="store_true",
+                        help="Fail unless the ledger permits public stable release promotion")
     args = parser.parse_args(argv)
     try:
         with args.file.open(encoding="utf-8") as stream:
@@ -186,7 +198,7 @@ def main(argv: list[str] | None = None) -> int:
     except (OSError, ValueError) as exc:
         print(f"COMPLETION LEDGER FAIL: {exc}", file=sys.stderr)
         return 1
-    errors = validate(ledger)
+    errors = validate(ledger, require_public_ready=args.require_public_ready)
     if errors:
         for error in errors:
             print(f"COMPLETION LEDGER FAIL: {error}", file=sys.stderr)

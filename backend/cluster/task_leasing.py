@@ -3,6 +3,7 @@ import secrets
 import time
 import math
 import json
+from datetime import datetime, timezone
 from threading import RLock
 from typing import Optional
 from pydantic import BaseModel, Field
@@ -93,8 +94,8 @@ class TaskLeaseManager:
             seq = conn.execute("SELECT coalesce(max(fencing_token),0)+1 FROM leases WHERE task_id=?", (task_id,)).fetchone()[0]
             lease = TaskLease(task_id=task_id, assigned_node_id=assigned_node_id, fencing_token=seq,
                               capability_scope=capability_scope, expires_at=time.time()+self.default_ttl)
-            updated = conn.execute("UPDATE tasks SET status='leased',assigned_knight=?,lease_id=?,fencing_token=?,attempt=attempt+1,version=version+1,started_at=?,updated_at=? WHERE id=? AND lower(status)='queued' AND version=?",
-                                   (assigned_node_id, lease.lease_id, seq, str(time.time()), time.time(), task_id, expected_version))
+            updated = conn.execute("UPDATE tasks SET status='leased',execution_id=?,assigned_knight=?,lease_id=?,fencing_token=?,attempt=attempt+1,version=version+1,started_at=?,completed_at=NULL,result_json=NULL,error=NULL,cancellation_requested=0,updated_at=? WHERE id=? AND lower(status)='queued' AND version=?",
+                                   (lease.lease_id, assigned_node_id, lease.lease_id, seq, str(time.time()), time.time(), task_id, expected_version))
             if updated.rowcount != 1:
                 return None
             conn.execute("UPDATE leases SET revoked=1 WHERE task_id=?", (task_id,))
@@ -138,6 +139,92 @@ class TaskLeaseManager:
         if type(fencing_token) is not int or fencing_token != lease.fencing_token:
             raise PermissionError("Fencing token error: must exactly match the active lease")
         return True
+
+    def accept_result(self, task_id, node_id, lease_id, fencing_token, expected_version, *, result=None, error=None):
+        """Atomically accept one worker result against current task, lease, grants and stop state.
+
+        The write transaction is the linearization point shared with lease revocation,
+        capability changes, node revocation and emergency stop. A prior read/check is
+        only an early rejection; it cannot authorize this durable state transition.
+        """
+        if type(fencing_token) is not int or type(expected_version) is not int:
+            raise PermissionError("Task result requires exact integer lease and task versions")
+        if (result is None) == (error is None):
+            raise ValueError("Exactly one completed result or failure reason is required")
+        result_json = json.dumps(result, ensure_ascii=False, allow_nan=False) if result is not None else None
+        error_text = str(error)[:500] if error is not None else None
+
+        from backend.cluster.capabilities import CapabilityAuthorizer
+        from backend.storage.repository import TaskRepository
+        repository = TaskRepository(self.db)
+
+        with self._lock, self.db.get_connection() as conn:
+            conn.execute("BEGIN IMMEDIATE")
+            if self.stopped(conn):
+                raise PermissionError("Owner emergency stop is latched")
+
+            task_row = conn.execute("SELECT * FROM tasks WHERE id=?", (task_id,)).fetchone()
+            if task_row is None:
+                raise PermissionError("Task no longer exists")
+            task = repository._row_to_dict(task_row)
+            if (task.get("status", "").lower() != "leased"
+                    or task.get("version") != expected_version
+                    or task.get("execution_id") != lease_id
+                    or task.get("lease_id") != lease_id
+                    or task.get("assigned_knight") != node_id
+                    or task.get("fencing_token") != fencing_token):
+                raise PermissionError("Task state or lease changed before result acceptance")
+
+            capability = task.get("metadata", {}).get("capability", "compute")
+            if not isinstance(capability, str) or not capability:
+                raise PermissionError("Task capability is invalid")
+            lease_row = conn.execute(
+                "SELECT * FROM leases WHERE task_id=? ORDER BY fencing_token DESC LIMIT 1",
+                (task_id,),
+            ).fetchone()
+            if lease_row is None:
+                raise PermissionError("No durable task lease exists")
+            expires_at = lease_row["expires_at"]
+            if (lease_row["revoked"] or type(expires_at) not in (int, float)
+                    or not math.isfinite(expires_at) or time.time() >= expires_at):
+                raise PermissionError("Task lease has expired or was revoked")
+            if (lease_row["lease_id"] != lease_id
+                    or lease_row["node_id"] != node_id
+                    or lease_row["fencing_token"] != fencing_token
+                    or lease_row["capability_scope"] != capability):
+                raise PermissionError("Task result does not match the current lease scope")
+            if not CapabilityAuthorizer.is_capability_granted_in_transaction(conn, node_id, capability):
+                raise PermissionError("Worker no longer holds the task capability")
+
+            now = time.time()
+            status = "completed" if result is not None else "failed"
+            completed_at = datetime.now(timezone.utc).isoformat()
+            updated = conn.execute(
+                """UPDATE tasks SET status=?,result_json=?,error=?,completed_at=?,
+                   version=version+1,updated_at=?
+                   WHERE id=? AND lower(status)='leased' AND version=?
+                     AND lease_id=? AND fencing_token=? AND assigned_knight=?""",
+                (status, result_json, error_text, completed_at, now, task_id,
+                 expected_version, lease_id, fencing_token, node_id),
+            )
+            if updated.rowcount != 1:
+                raise PermissionError("Task changed during result acceptance")
+            revoked = conn.execute(
+                """UPDATE leases SET revoked=1
+                   WHERE lease_id=? AND task_id=? AND node_id=? AND fencing_token=? AND revoked=0""",
+                (lease_id, task_id, node_id, fencing_token),
+            )
+            if revoked.rowcount != 1:
+                raise PermissionError("Lease changed during result acceptance")
+            accepted_row = conn.execute("SELECT * FROM tasks WHERE id=?", (task_id,)).fetchone()
+            accepted = repository._row_to_dict(accepted_row)
+            conn.commit()
+
+        accepted_lease = self._from_row(lease_row)
+        accepted_lease.revoked = True
+        self.leases[task_id] = accepted_lease
+        self.fencing_sequence[task_id] = accepted_lease.fencing_token
+        return accepted
 
     def revoke_lease(self, task_id):
         with self.db.get_connection() as conn:

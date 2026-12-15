@@ -6,7 +6,20 @@ import httpx
 class ModelSelectionError(ValueError):
     """Safe configuration diagnostic; never includes endpoint credentials."""
 
-from backend.models.profiles import model_tls_context
+from backend.models.profiles import model_tls_context, validate_model_profile_transport
+from backend.models.planner_routing import automatic_hosting_allowed
+
+
+def automatic_profile_eligible(profile, *, characters=0, images=False, tools=False):
+    """Shared static eligibility for automatic and named-pool routing."""
+    return (
+        not profile.get('disabled', False)
+        and profile.get('auto_select', True) is True
+        and automatic_hosting_allowed(profile)
+        and (not images or profile.get('vision') is True)
+        and (not tools or profile.get('supports_tools') is True)
+        and characters <= profile.get('context_characters', 24000)
+    )
 
 
 async def availability(profile):
@@ -14,8 +27,9 @@ async def availability(profile):
     headers = {'Authorization': 'Bearer ' + profile['api_key']} if profile.get('api_key') else {}
     path = '/api/tags' if profile['provider'] == 'ollama' else '/models'
     try:
-        async with httpx.AsyncClient(timeout=3, follow_redirects=False, verify=model_tls_context(profile)) as client:
-            response = await client.get(profile['endpoint'] + path, headers=headers)
+        endpoint = validate_model_profile_transport(profile)
+        async with httpx.AsyncClient(timeout=3, follow_redirects=False, trust_env=False, verify=model_tls_context(profile)) as client:
+            response = await client.get(endpoint + path, headers=headers)
             response.raise_for_status()
             payload = response.json()
         names = {item.get('name') or item.get('model') for item in payload.get('models', [])} if profile['provider'] == 'ollama' else {item.get('id') for item in payload.get('data', [])}
@@ -39,10 +53,8 @@ async def available(profile):
 
 
 async def eligible_profiles(profiles, *, characters=0, images=False, tools=False):
-    candidates = [p for p in profiles if not p.get('disabled', False) and p.get('auto_select', True)
-                  and (not images or p.get('vision') is True)
-                  and (not tools or p.get('supports_tools') is True)
-                  and characters <= p.get('context_characters', 24000)]
+    candidates = [p for p in profiles if automatic_profile_eligible(
+        p, characters=characters, images=images, tools=tools)]
     # Bound total probing concurrency even for a large saved catalogue.
     semaphore = asyncio.Semaphore(4)
     async def probe(profile):
@@ -54,5 +66,5 @@ async def eligible_profiles(profiles, *, characters=0, images=False, tools=False
 
 def selection_reason(profile):
     return {'mode': 'auto', 'profile': profile['id'],
-            'reason': 'Installed model confirmed by live server model list; configured request requirements fit; selected using available shared computer capacity.',
+            'reason': 'Installed model confirmed by live server model list; configured request requirements fit; loopback local models are eligible by default, remote cloud requires explicit Cloud consent, and remote self-hosted endpoints require authenticated paired-device binding before automatic routing.',
             'capability_basis': 'Owner-configured capabilities; no model quality or capability inferred from its name.'}

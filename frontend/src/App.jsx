@@ -29,6 +29,7 @@ import {AppearanceProvider} from './components/common/AppearanceProvider'
 import Logs from "./pages/Logs"
 import ConnectDevice from "./pages/ConnectDevice"
 import { realtime } from "./websocket"
+import { REFRESH_EVENT } from "./common/periodicRefresh"
 import api from "./api"
 import { initializeSession, setAccessCode } from "./session"
 import "./styles/app.css"
@@ -56,6 +57,7 @@ function OwnerApp({quick=false}) {
   const [accessCode, setCode] = useState("")
   const [loading, setLoading] = useState(true)
   const [localAccess, setLocalAccess] = useState(false)
+  const [localOpenFailed, setLocalOpenFailed] = useState(false)
   const [error, setError] = useState("")
   useEffect(()=>{if(authorized)document.getElementById('main-content')?.focus()},[currentPage,authorized])
   const connect = async () => {
@@ -69,9 +71,17 @@ function OwnerApp({quick=false}) {
       } catch {}
       try {
         const {data} = await api.post('/auth/local/status')
-        setLocalAccess(true)
-        if (!data.passcode_enabled) {
-          await api.post('/auth/local/session', {passcode:''}); setAuthorized(true)
+        if (data.passcode_enabled === true) {
+          setLocalAccess(true)
+        } else if (data.passcode_enabled === false) {
+          try {
+            await api.post('/auth/local/session', {passcode:''}); setAuthorized(true)
+          } catch {
+            // An unavailable local session is not evidence that a lock is on.
+            setLocalOpenFailed(true)
+          }
+        } else {
+          setLocalOpenFailed(true)
         }
       } catch (failure) {
         // Older installations retain their existing desktop session bridge.
@@ -89,9 +99,13 @@ function OwnerApp({quick=false}) {
 
   useEffect(() => {
     if (!authorized) return
+    const unsubscribe = realtime.onStatusChange(status => {
+      setIsConnected(status)
+      // Events are hints; reload durable state after every successful attachment.
+      if (status) window.dispatchEvent(new Event(REFRESH_EVENT))
+    })
     realtime.connect()
-    const unsubscribe = realtime.onStatusChange(status => setIsConnected(status))
-    return () => unsubscribe()
+    return () => { unsubscribe(); realtime.disconnect() }
   }, [authorized])
 
   const renderPage = () => {
@@ -122,6 +136,11 @@ function OwnerApp({quick=false}) {
   }
 
   if (loading) return <main className="content"><p role="status">Opening Kingdom...</p></main>
+  if (!authorized && localOpenFailed) return <main className="content"><h1>Kingdom could not open</h1>
+    <p role="alert">Automatic local access could not be established. You do not need to create a passcode. Retry or restart the local runtime.</p>
+    <button onClick={()=>window.location.reload()}>Retry opening Kingdom</button>
+    {window.kingdomDesktop?.restartRuntime&&<button onClick={async()=>{try{await window.kingdomDesktop.restartRuntime();window.location.reload()}catch{setError('Runtime restart failed. Open Kingdom again or check installation diagnostics.')}}}>Restart runtime</button>}
+    {error&&<p role="alert">{error}</p>}</main>
   if (!authorized && localAccess) return <main className="content"><h1>Welcome back</h1>
     <p>Enter the passcode you chose for Kingdom.</p>
     <form onSubmit={e=>{e.preventDefault();unlock()}}>

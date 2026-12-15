@@ -3,6 +3,7 @@ import React, { useState, useEffect } from "react"
 import api from "../api"
 
 import useLiveData from "../hooks/useLiveData"
+import useRetryableSubmission from "../hooks/useRetryableSubmission"
 
 import TaskResult, {DebugDetails, scrubText} from '../components/common/TaskResult'
 import TaskInsights from '../components/TaskInsights'
@@ -17,6 +18,7 @@ import WorkProgrammePanel from '../components/WorkProgrammePanel'
 import ProblemGuide from '../components/ProblemGuide'
 
 export default function Tasks() {
+  const submitDirectTask = useRetryableSubmission()
 
   const {data: taskData, error: loadError, refresh: loadTasks} = useLiveData("/tasks", 3000)
 
@@ -110,7 +112,7 @@ export default function Tasks() {
 
     try {
 
-      await api.post("/tasks", { prompt: inputData.trim(), metadata: { type: "user_task", attachment_ids:attachments.map(item=>item.id), model_profile:modelProfile||null, offload, ...(taskMode ? { tool: taskMode } : {}) } })
+      await submitDirectTask("/tasks", { prompt: inputData.trim(), metadata: { type: "user_task", attachment_ids:attachments.map(item=>item.id), model_profile:modelProfile||null, offload, ...(taskMode ? { tool: taskMode } : {}) } })
 
       setInputData("")
 

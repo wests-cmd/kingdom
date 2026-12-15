@@ -5,12 +5,13 @@ from __future__ import annotations
 from collections import deque
 from datetime import datetime, timezone
 from typing import Any
-from uuid import uuid4
+from uuid import NAMESPACE_URL, uuid4, uuid5
 from threading import RLock
 from functools import wraps
 from copy import deepcopy
 
 from backend.storage.repository import task_repo
+from backend.runtime.direct_admission import AdmissionConflict, DirectAdmission
 
 def synchronized(method):
     @wraps(method)
@@ -64,30 +65,86 @@ class TaskManager:
     def load_persisted_tasks(self) -> None:
         try:
             db_tasks = self.repo.list_all(limit=None)
-            for t in db_tasks:
-                self._tasks[t["id"]] = t
-                if t.get("status") in ["queued", "QUEUED"]:
-                    if t["id"] not in self._queue:
-                        self._queue.append(t["id"])
+            self._tasks = {task["id"]: task for task in db_tasks}
+            self._queue = deque(
+                task["id"] for task in db_tasks
+                if str(task.get("status", "")).lower() == "queued"
+            )
         except Exception as exc:
             raise RuntimeError("Cannot load durable task state safely") from exc
 
+    def _refresh_task(self, task_id: str) -> dict[str, Any] | None:
+        current = self.repo.get(task_id)
+        if current is None:
+            self._tasks.pop(task_id, None)
+        else:
+            self._tasks[task_id] = current
+        try:
+            self._queue.remove(task_id)
+        except ValueError:
+            pass
+        if current and str(current.get("status", "")).lower() == "queued":
+            self._queue.append(task_id)
+        return current
+
+    def _refresh_queued(self) -> None:
+        queued = self.repo.list_all(status="queued", limit=None)
+        self._queue = deque(task["id"] for task in queued)
+        for task in queued:
+            self._tasks[task["id"]] = task
+
+    def _save_versioned(self, task: dict[str, Any], expected_version: int) -> None:
+        try:
+            self.repo.save(task, expected_version=expected_version)
+        except ValueError:
+            # A concurrent lease, revocation, recovery or retry owns the newer
+            # durable version. Refresh the projection before propagating conflict.
+            self._refresh_task(task["id"])
+            raise
+
     @synchronized
     def create(self, prompt: str, metadata: dict[str, Any] | None = None) -> dict[str, Any]:
+        return self._create(prompt, metadata)[0]
+
+    @synchronized
+    def admit_direct(self, prompt: str, metadata: dict[str, Any],
+                     admission: DirectAdmission) -> tuple[dict[str, Any], bool]:
+        if metadata.get("_mission_step_key"):
+            raise ValueError("Direct admission cannot bind a mission step")
+        return self._create(prompt, metadata, admission)
+
+    @synchronized
+    def retained_admission(self, admission: DirectAdmission) -> dict[str, Any] | None:
+        task = self.repo.get(admission.task_id)
+        if task is None:
+            return None
+        if task.get("idempotency_key") != admission.fingerprint:
+            raise AdmissionConflict("Idempotency key already belongs to another submission")
+        return self._remember_admission(task)
+
+    def _remember_admission(self, task: dict[str, Any]) -> dict[str, Any]:
+        task_id = task["id"]
+        self._tasks[task_id] = task
+        if task["status"].lower() == "queued" and task_id not in self._queue:
+            self._queue.append(task_id)
+        return deepcopy(task)
+
+    def _create(self, prompt: str, metadata: dict[str, Any] | None,
+                admission: DirectAdmission | None = None) -> tuple[dict[str, Any], bool]:
         metadata = deepcopy(metadata or {})
         max_attempts = metadata.get("max_attempts", 1)
         if not isinstance(max_attempts, int) or max_attempts < 1 or max_attempts > 5:
             raise ValueError("max_attempts must be an integer from 1 through 5")
 
-        if metadata.get('_mission_step_key'):
-            from uuid import uuid5, NAMESPACE_URL
+        if admission is not None:
+            task_id = admission.task_id
+        elif metadata.get('_mission_step_key'):
             task_id = str(uuid5(NAMESPACE_URL, 'kingdom-mission:' + metadata['_mission_step_key']))
-            if task_id in self._tasks: return deepcopy(self._tasks[task_id])
         else:
             task_id = str(uuid4())
         task = {
             "id": task_id,
-            "execution_id": str(uuid4()),
+            "execution_id": None,
             "prompt": prompt,
             "input": {"prompt": prompt},
             "metadata": metadata,
@@ -105,36 +162,66 @@ class TaskManager:
             "version": 1,
             "fencing_token": 0
         }
-        self.repo.save(task)
-        self._tasks[task_id] = task
-        self._queue.append(task_id)
-        return deepcopy(task)
+        if admission is not None:
+            task["idempotency_key"] = admission.fingerprint
+        created = self.repo.save(task, create_only=True)
+        if admission is not None:
+            # The database owns the operation binding and the current receipt.
+            retained = self.retained_admission(admission)
+            if retained is None:
+                raise RuntimeError("Durable task admission could not be read")
+            return retained, created
+        if not created:
+            # Another dispatcher may have created, leased, completed or
+            # cancelled the deterministic task since this cache was loaded.
+            # Never overwrite or re-admit it, even if the local cache is stale.
+            retained = self.repo.get(task_id)
+            if not metadata.get('_mission_step_key') or not retained:
+                raise ValueError("Task admission identity collision")
+            original = retained["metadata"]
+            # Routing and approval state may legitimately change after admission.
+            # The operation and reviewed parent identity must not.
+            bindings = ("_mission_step_key", "mission_id", "mission_version",
+                        "step_id", "agent_session_id", "actor", "actor_id",
+                        "tool", "tool_parameters", "model_profile",
+                        "project_scope", "group_id", "attachment_ids",
+                        "project_test", "max_attempts")
+            if (retained["prompt"] != prompt or
+                    any(original.get(key) != metadata.get(key) for key in bindings)):
+                raise ValueError("Retained task admission conflicts with requested operation")
+            task = retained
+        else:
+            # Return the same canonical snapshot that every later reader sees.
+            # The INSERT supplies database defaults (lease_id, idempotency_key,
+            # updated_at, etc.); returning the pre-insert object made create/get
+            # disagree and hid durable fields from the first caller.
+            persisted = self.repo.get(task_id)
+            if persisted is None:
+                raise RuntimeError("Durable task creation could not be read")
+            task = persisted
+        return self._remember_admission(task), created
 
     @synchronized
     def get(self, task_id: str) -> dict[str, Any] | None:
-        task = self._tasks.get(task_id)
-        if not task:
-            task = self.repo.get(task_id)
-            if task:
-                self._tasks[task_id] = task
-        if task and task["status"] == "queued" and task_id not in self._queue:
-            self._queue.append(task_id)
+        task = self._refresh_task(task_id)
         return deepcopy(task) if task else None
 
     @synchronized
     def list(self, status: str | None = None) -> list[dict[str, Any]]:
+        self.load_persisted_tasks()
         if status is None:
-            return [deepcopy(t) for t in self._tasks.values()]
-        return [deepcopy(t) for t in self._tasks.values() if t["status"] == status or t["status"].upper() == status.upper()]
+            return [deepcopy(task) for task in self._tasks.values()]
+        wanted = status.lower()
+        return [deepcopy(task) for task in self._tasks.values()
+                if str(task.get("status", "")).lower() == wanted]
 
     @synchronized
     def transition_task(self, task_id: str, new_status: str, updates: dict[str, Any] | None = None) -> dict[str, Any]:
-        task = self._tasks.get(task_id)
+        task = self.repo.get(task_id)
         if not task:
-            task = self.repo.get(task_id)
-            if not task:
-                raise KeyError(f"Task '{task_id}' not found.")
-            self._tasks[task_id] = task
+            self._tasks.pop(task_id, None)
+            raise KeyError(f"Task '{task_id}' not found.")
+        self._tasks[task_id] = task
 
         cur_status_upper = task["status"].upper()
         new_status_upper = new_status.upper()
@@ -154,10 +241,16 @@ class TaskManager:
             if "assigned_knight" in updates:
                 changed["metadata"] = {**changed.get("metadata", {}),
                                        "assigned_knight": updates["assigned_knight"]}
+        if new_status_upper in {"QUEUED", "WAITING_APPROVAL"} and not (updates and "execution_id" in updates):
+            changed["execution_id"] = None
 
-        self.repo.save(changed, expected_version=task["version"])
+        self._save_versioned(changed, task["version"])
         self._tasks[task_id] = changed
-        if changed["status"].lower() == "queued" and task_id not in self._queue:
+        try:
+            self._queue.remove(task_id)
+        except ValueError:
+            pass
+        if changed["status"].lower() == "queued":
             self._queue.append(task_id)
         return deepcopy(changed)
 
@@ -183,6 +276,8 @@ class TaskManager:
 
     @synchronized
     def claim_next(self) -> dict[str, Any] | None:
+        # Another controller process may have durably admitted or requeued work.
+        self._refresh_queued()
         for _ in range(len(self._queue)):
             task_id = self._queue.popleft()
             task = self._tasks.get(task_id)
@@ -229,66 +324,114 @@ class TaskManager:
         return deepcopy(claimed)
 
     @synchronized
-    def complete(self, task_id: str, result: dict[str, Any]) -> dict[str, Any]:
-        task = deepcopy(self._require_running(task_id))
+    def complete(self, task_id: str, result: dict[str, Any], *, execution_id: str | None = None) -> dict[str, Any]:
+        task = deepcopy(self._require_running(task_id, execution_id))
+        expected_version = task.get("version", 1)
         task.update(status="completed", result=result, completed_at=_timestamp())
-        task["version"] = task.get("version", 1) + 1
-        self.repo.save(task, expected_version=task["version"] - 1)
+        task["version"] = expected_version + 1
+        self._save_versioned(task, expected_version)
         self._tasks[task_id] = task
-        if task["status"] == "queued" and task_id not in self._queue:
-            self._queue.append(task_id)
+        try:
+            self._queue.remove(task_id)
+        except ValueError:
+            pass
         return deepcopy(task)
 
     @synchronized
-    def fail(self, task_id: str, error: str) -> dict[str, Any]:
-        task = deepcopy(self._require_running(task_id))
+    def accept_leased_result(self, lease_manager, task_id: str, node_id: str, lease_id: str,
+                             fencing_token: int, expected_version: int, *, result=None, error=None) -> dict[str, Any]:
+        """Commit a signed worker outcome through the existing durable lease authority."""
+        try:
+            accepted = lease_manager.accept_result(
+                task_id, node_id, lease_id, fencing_token, expected_version,
+                result=result, error=error,
+            )
+        except (PermissionError, ValueError):
+            self._refresh_task(task_id)
+            raise
+        self._tasks[task_id] = accepted
+        try:
+            self._queue.remove(task_id)
+        except ValueError:
+            pass
+        return deepcopy(accepted)
+
+    @synchronized
+    def fail(self, task_id: str, error: str, *, execution_id: str | None = None) -> dict[str, Any]:
+        task = deepcopy(self._require_running(task_id, execution_id))
+        expected_version = task.get("version", 1)
         task.update(status="failed", error=error, completed_at=_timestamp())
-        task["version"] = task.get("version", 1) + 1
-        self.repo.save(task, expected_version=task["version"] - 1)
+        task["version"] = expected_version + 1
+        self._save_versioned(task, expected_version)
         self._tasks[task_id] = task
-        if task["status"] == "queued" and task_id not in self._queue:
-            self._queue.append(task_id)
+        try:
+            self._queue.remove(task_id)
+        except ValueError:
+            pass
         return deepcopy(task)
 
     @synchronized
-    def retry_or_fail(self, task_id: str, error: str) -> dict[str, Any]:
-        task = deepcopy(self._require_running(task_id))
+    def retry_or_fail(self, task_id: str, error: str, *, execution_id: str | None = None) -> dict[str, Any]:
+        task = deepcopy(self._require_running(task_id, execution_id))
+        expected_version = task.get("version", 1)
         if task["attempt"] < task["max_attempts"]:
-            task.update(status="queued", error=error, started_at=None)
-            task["version"] = task.get("version", 1) + 1
+            task.update(status="queued", error=error, started_at=None,
+                        completed_at=None, result=None, execution_id=None)
+            task["version"] = expected_version + 1
         else:
             task.update(status="failed", error=error, completed_at=_timestamp())
-            task["version"] = task.get("version", 1) + 1
-        self.repo.save(task, expected_version=task["version"] - 1)
+            task["version"] = expected_version + 1
+        self._save_versioned(task, expected_version)
         self._tasks[task_id] = task
-        if task["status"] == "queued" and task_id not in self._queue:
+        try:
+            self._queue.remove(task_id)
+        except ValueError:
+            pass
+        if task["status"] == "queued":
             self._queue.append(task_id)
         return deepcopy(task)
 
     @synchronized
     def cancel(self, task_id: str) -> dict[str, Any]:
-        task = self._tasks.get(task_id)
+        task = self.repo.get(task_id)
         if task is None:
+            self._tasks.pop(task_id, None)
             raise KeyError(task_id)
-        if task["status"] not in ["queued", "QUEUED", "WAITING_APPROVAL"]:
+        if str(task["status"]).lower() not in ["queued", "waiting_approval"]:
             raise ValueError("Only queued tasks or tasks waiting for approval can be cancelled")
+        expected_version = task.get("version", 1)
         task = deepcopy(task)
-        task.update(status="cancelled", cancellation_requested=True, completed_at=_timestamp())
-        task["version"] = task.get("version", 1) + 1
-        self.repo.save(task, expected_version=task["version"] - 1)
+        task.update(status="cancelled", cancellation_requested=True, completed_at=_timestamp(),
+                    execution_id=None)
+        task["version"] = expected_version + 1
+        self._save_versioned(task, expected_version)
         self._tasks[task_id] = task
-        if task["status"] == "queued" and task_id not in self._queue:
-            self._queue.append(task_id)
+        try:
+            self._queue.remove(task_id)
+        except ValueError:
+            pass
         return deepcopy(task)
 
     @synchronized
     def counts(self) -> dict[str, int]:
-        return {status: sum(task["status"] == status for task in self._tasks.values()) for status in ("queued", "running", "completed", "failed", "cancelled")}
+        self.load_persisted_tasks()
+        return {status: sum(str(task.get("status", "")).lower() == status
+                            for task in self._tasks.values())
+                for status in ("queued", "running", "completed", "failed", "cancelled")}
 
-    def _require_running(self, task_id: str) -> dict[str, Any]:
-        task = self._tasks.get(task_id)
+    def _require_running(self, task_id: str, execution_id: str | None = None) -> dict[str, Any]:
+        task = self.repo.get(task_id)
         if task is None:
+            self._tasks.pop(task_id, None)
             raise KeyError(task_id)
-        if task["status"] not in ["running", "RUNNING", "leased", "LEASED"]:
+        self._tasks[task_id] = task
+        if str(task.get("status", "")).lower() not in ["running", "leased"]:
             raise ValueError("Only running or leased tasks can change to a terminal state")
+        current_execution = task.get("execution_id")
+        if current_execution is not None and (
+            not isinstance(execution_id, str) or execution_id != current_execution
+        ):
+            raise ValueError("Task execution identity changed or is missing; stale result rejected")
+        if current_execution is None and execution_id is not None:
+            raise ValueError("Task has no active execution identity")
         return task

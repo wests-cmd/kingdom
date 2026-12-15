@@ -1,6 +1,7 @@
 import React,{useState,useEffect} from 'react'
 import api from '../api'
 import useLiveData from '../hooks/useLiveData'
+import useRetryableSubmission from '../hooks/useRetryableSubmission'
 import UnifiedConversation from '../components/UnifiedConversation'
 import HarnessQuickConnect from '../components/HarnessQuickConnect'
 import ModelProfiles from '../components/ModelProfiles'
@@ -8,6 +9,7 @@ import ChatProposals from '../components/ChatProposals'
 import AgentActivity from '../components/AgentActivity'
 
 export default function Workbench(){
+ const submitHarnessJob=useRetryableSubmission()
  const {data:sessions,refresh}=useLiveData('/agent-sessions',5000)
  const {data:models}=useLiveData('/workspace/model-profiles',10000)
  const {data:harnesses,refresh:refreshHarnesses}=useLiveData('/harnesses',10000)
@@ -62,12 +64,12 @@ export default function Workbench(){
   <section className="panel"><h2>Delegate to an installed harness</h2><p>{harnesses?.notice}</p>
    <HarnessQuickConnect onSaved={refreshHarnesses}/>
    <details><summary>Connect a cloud or local API model</summary><p>Use a provider implementing the supported chat API. This does not connect arbitrary service APIs or carry over a chat website subscription automatically.</p><ModelProfiles/></details>
-   <form onSubmit={e=>{e.preventDefault();perform(async()=>{const {data}=await api.post(`/harnesses/${encodeURIComponent(harness)}/jobs`,{prompt:job,cwd});setTask(data)})}}>
+   <form onSubmit={e=>{e.preventDefault();perform(async()=>{const {data}=await submitHarnessJob(`/harnesses/${encodeURIComponent(harness)}/jobs`,{prompt:job,cwd});setTask(data)})}}>
     <label>Agent connection<select required value={harness} onChange={e=>setHarness(e.target.value)}><option value="">Choose an agent</option>{(harnesses?.profiles||[]).map(p=><option key={p.id} value={p.id}>{p.name}</option>)}</select></label>
     <label>Job<textarea required maxLength={4000} rows={4} value={job} onChange={e=>setJob(e.target.value)}/></label>
     <label>Workspace folder<input value={cwd} onChange={e=>setCwd(e.target.value)}/></label>
     <button disabled={busy||!harness}>Queue job for approval</button>
-   </form>{task&&<p role="status">Task {task.id} queued. Follow it in Tasks and approve its exact invocation in Governance.</p>}
+   </form>{task&&<p role="status">Task {task.id} saved. Follow its current status in Tasks and review any approval in Governance.</p>}
    <details><summary>Add an agent connection</summary><p>Use its installed executable and documented noninteractive arguments. Windows command scripts need an explicit launcher. These are host processes, not sandboxed agents. Keep secrets in the agent's credential store.</p>
     <form onSubmit={e=>{e.preventDefault();perform(async()=>{const {id,argv,environment,...rest}=connection;await api.put(`/harnesses/${encodeURIComponent(id)}`,{...rest,argv:JSON.parse(argv),environment:JSON.parse(environment)});refreshHarnesses()})}}>
      <label>Connection ID<input required pattern="[a-z][a-z0-9_-]{0,63}" value={connection.id} onChange={e=>setConnection({...connection,id:e.target.value})}/></label>

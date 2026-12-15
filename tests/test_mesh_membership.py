@@ -63,7 +63,8 @@ class MembershipTests(unittest.TestCase):
         mesh = self.meshes[self.b.node_id]
         mesh.receive(self.a.node_id, self.authority.export(self.b.node_id))
         self.assertEqual(mesh.registry.get_node(self.c.node_id).node_state, 'REVOKED')
-        self.authority.registry.update_node_state(self.c.node_id, NodeState.APPROVED)
+        with self.assertRaises(ValueError):
+            self.authority.registry.update_node_state(self.c.node_id, NodeState.APPROVED)
         mesh.receive(self.a.node_id, self.authority.export(self.b.node_id))
         self.assertEqual(mesh.registry.get_node(self.c.node_id).node_state, 'REVOKED')
 

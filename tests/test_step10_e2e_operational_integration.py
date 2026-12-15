@@ -26,6 +26,8 @@ from backend.cluster.pairing import pairing_manager
 from backend.cluster.capabilities import capability_authorizer
 from backend.cluster.capability_router import CapabilityRouter
 from backend.storage.db import Database
+from backend.storage.repository import TaskRepository
+from backend.runtime.tasks import TaskManager
 from backend.cluster.task_leasing import TaskLeaseManager
 from backend.cluster.partition_resilience import PartitionEngine, RevocationPropagator
 from backend.security.credential_broker import CredentialBroker
@@ -39,7 +41,9 @@ def test_full_operational_chain_e2e(tmp_path):
     Simulates a complete task execution lifecycle through all Kingdom subsystems.
     """
     runtime = RuntimeEngine()
-    runtime.tasks.clear()
+    # Isolate the durable queue. clear() intentionally clears only the local
+    # cache; claim_next() must rehydrate persisted work from the repository.
+    runtime.tasks = TaskManager(TaskRepository(Database(tmp_path / "runtime-tasks.db")))
 
     # 1. Register Commander & Knight Identities
     commander = KingdomIdentity.get_or_create()
@@ -102,7 +106,7 @@ def test_full_operational_chain_e2e(tmp_path):
     verification = verify_request_result(claimed_task, execution_result)
     assert execution_result["output"]["words"] == 8
     assert verification["state"] == "VERIFIED"
-    completed_task = runtime.tasks.complete(task["id"], execution_result)
+    completed_task = runtime.tasks.complete(task["id"], execution_result, execution_id=claimed_task.get("execution_id"))
     assert completed_task["status"] == "completed"
 
     # 9. Memory & Experience recording
