@@ -39,6 +39,30 @@ def test_skill_installer_pipeline():
     assert res_act["status"] == "SUCCESS"
     assert skill.lifecycle_state == SkillLifecycleState.ACTIVE
 
+    # This installer has no executable adapter and must not report a fake effect.
+    execution = installer.execute_skill("org.kingdom.skill.research", {"query": "test"})
+    assert execution["status"] == "NOT_EXECUTED"
+    assert "adapter" in execution["reason"].lower()
+
+
+def test_skill_test_harness_does_not_claim_unexecuted_tests_passed():
+    harness = SkillTestHarness()
+    safe_skill = Skill(
+        id="org.kingdom.safe-draft",
+        name="Safe Draft",
+        version="0.1.0",
+        description="Metadata-only draft",
+        trust_level=SkillTrustLevel.UNTRUSTED,
+        metadata={"execution_enabled": False},
+    )
+
+    result = harness.run_skill_tests(safe_skill)
+    assert result["status"] == "NOT_RUN"
+    assert result["tests_executed"] == 0
+    assert result["functional_pass"] is False
+    assert result["security_pass"] is False
+    assert result["passed"] is False
+
 def test_skill_test_harness_prohibited_permissions():
     harness = SkillTestHarness()
     bad_skill = Skill(
