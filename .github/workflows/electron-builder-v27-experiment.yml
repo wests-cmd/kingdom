@@ -88,8 +88,10 @@ jobs:
             source: process.env.GITHUB_SHA,
             node: process.version,
             packages: checks.map(([name, actual, required]) => ({name, actual, required})),
-            nested: Object.entries(p).filter(([path]) => /node_modules\\/(glob|minimatch|tar|semver)$/.test(path))
-              .map(([path, item]) => ({path, version:item.version}))
+            nested: Object.entries(p).filter(([path]) => {
+              const name = path.split('/').pop();
+              return path.includes('/node_modules/') && ['glob', 'minimatch', 'tar', 'semver'].includes(name);
+            }).map(([path, item]) => ({path, version:item.version}))
           }, null, 2) + '\\n');
           NODE
       - name: Enforce moderate-or-higher npm audit
