@@ -91,9 +91,21 @@ jobs:
           NODE
       - name: Enforce moderate-or-higher npm audit
         working-directory: desktop
-        run: npm audit --audit-level=moderate --json > desktop-audit.json
+        shell: bash
+        run: |
+          set +e
+          npm audit --audit-level=moderate --json > desktop-audit.json
+          audit_status=$?
+          set -e
+          cat desktop-audit.json
+          exit "$audit_status"
       - name: Run existing desktop contract tests
         run: node --test desktop/updates.test.js desktop/hardware-report.test.js desktop/inference-advice.test.js
+      - name: Migrate the existing desktop config to the v27 schema
+        run: |
+          cd desktop
+          npx electron-builder migrate-schema
+          node -e "const p=require('./package.json'); if(!p.build.fileOptions?.extraResources) process.exit(1)"
       - name: Prepare packaging-only backend placeholder
         run: |
           mkdir -p desktop/bin
