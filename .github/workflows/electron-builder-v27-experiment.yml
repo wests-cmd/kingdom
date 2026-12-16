@@ -74,7 +74,7 @@ jobs:
             if (!actual || !ok(actual)) process.exitCode = 1;
           }
           const legacy = Object.entries(p).filter(([path, item]) =>
-            /(^|\/)node_modules\/(glob|minimatch|semver)$/.test(path) &&
+            /(^|\\/)node_modules\\/(glob|minimatch|semver)$/.test(path) &&
             item.version && ((path.endsWith('/glob') && semver.satisfies(item.version, '<14.0.8')) ||
               (path.endsWith('/minimatch') && semver.satisfies(item.version, '>=11.0.0 <11.0.12')) ||
               (path.endsWith('/semver') && semver.satisfies(item.version, '>=7.0.0 <7.8.6'))));
@@ -86,9 +86,9 @@ jobs:
             source: process.env.GITHUB_SHA,
             node: process.version,
             packages: checks.map(([name, actual, required]) => ({name, actual, required})),
-            nested: Object.entries(p).filter(([path]) => /node_modules\/(glob|minimatch|tar|semver)$/.test(path))
+            nested: Object.entries(p).filter(([path]) => /node_modules\\/(glob|minimatch|tar|semver)$/.test(path))
               .map(([path, item]) => ({path, version:item.version}))
-          }, null, 2) + '\n');
+          }, null, 2) + '\\n');
           NODE
       - name: Enforce moderate-or-higher npm audit
         working-directory: desktop
@@ -110,19 +110,22 @@ jobs:
       - name: Prepare packaging-only backend placeholder
         run: |
           mkdir -p desktop/bin
-          printf 'packaging compatibility experiment only; not an executable backend\n' > desktop/bin/packaging-only-placeholder.txt
+          printf 'packaging compatibility experiment only; not an executable backend\\n' > desktop/bin/packaging-only-placeholder.txt
       - name: Package platform targets without publishing
         run: |
           if [ "${{ matrix.platform }}" = linux ]; then
             npm --prefix desktop run build -- --linux tar.gz --x64 --publish never --config.directories.output=dist-tar
             npm --prefix desktop run build -- --linux AppImage deb --x64 --publish never --config.directories.output=dist-linux
             test -n "$(find desktop/dist-tar -maxdepth 1 -type f -name '*.tar.gz' -print -quit)"
-            test -n "$(find desktop/dist-linux -maxdepth 1 -type f \( -name '*.AppImage' -o -name '*.deb' \) -print -quit)"
+            test -n "$(find desktop/dist-linux -maxdepth 1 -type f \\( -name '*.AppImage' -o -name '*.deb' \\) -print -quit)"
           elif [ "${{ matrix.platform }}" = windows ]; then
             npm --prefix desktop run build -- --win nsis --x64 --publish never --config.directories.output=dist-nsis
-            npm --prefix desktop run build -- --win squirrel --x64 --publish never --config.directories.output=dist-squirrel
             test -n "$(find desktop/dist-nsis -maxdepth 1 -type f -name '*.exe' -print -quit)"
-            test -n "$(find desktop/dist-squirrel -maxdepth 1 -type f \( -name '*.nupkg' -o -name 'RELEASES' \) -print -quit)"
+            # Keep the NSIS build output out of the subsequent Squirrel app input.
+            rm -rf desktop/dist-nsis
+            test ! -e desktop/dist-nsis
+            npm --prefix desktop run build -- --win squirrel --x64 --publish never --config.directories.output=dist-squirrel
+            test -n "$(find desktop/dist-squirrel -maxdepth 1 -type f \\( -name '*.nupkg' -o -name 'RELEASES' \\) -print -quit)"
           else
             npm --prefix desktop run build -- --mac dmg --x64 --publish never --config.directories.output=dist-macos
             test -n "$(find desktop/dist-macos -maxdepth 1 -type f -name '*.dmg' -print -quit)"
