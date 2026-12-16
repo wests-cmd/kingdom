@@ -66,6 +66,7 @@ jobs:
             ['@electron/asar', version('@electron/asar'), '>=4.3.2', v => semver.satisfies(v, '>=4.3.2')],
             ['tar', version('tar'), '>=8.0.4', v => semver.satisfies(v, '>=8.0.4')],
             ['minimatch', version('minimatch'), '>=11.0.12', v => semver.satisfies(v, '>=11.0.12')],
+            ['semver', version('semver'), '>=7.8.6', v => semver.satisfies(v, '>=7.8.6')],
             ['glob', version('glob'), '>=14.0.8', v => semver.satisfies(v, '>=14.0.8')]
           ];
           for (const [name, actual, required, ok] of checks) {
@@ -75,7 +76,8 @@ jobs:
           const legacy = Object.entries(p).filter(([path, item]) =>
             /(^|\/)node_modules\/(glob|minimatch)$/.test(path) &&
             item.version && ((path.endsWith('/glob') && semver.satisfies(item.version, '<14.0.8')) ||
-              (path.endsWith('/minimatch') && semver.satisfies(item.version, '>=11.0.0 <11.0.12'))));
+              (path.endsWith('/minimatch') && semver.satisfies(item.version, '>=11.0.0 <11.0.12')) ||
+              (path.endsWith('/semver') && semver.satisfies(item.version, '>=7.0.0 <7.8.6'))));
           if (legacy.length) {
             console.error('Outdated advisory-affected copies:', legacy);
             process.exitCode = 1;
@@ -83,9 +85,8 @@ jobs:
           fs.writeFileSync('dependency-inventory.json', JSON.stringify({
             source: process.env.GITHUB_SHA,
             node: process.version,
-            npm: require('child_process').execFileSync('npm', ['--version'], {encoding:'utf8'}).trim(),
             packages: checks.map(([name, actual, required]) => ({name, actual, required})),
-            nested: Object.entries(p).filter(([path]) => /node_modules\/(glob|minimatch|tar)$/.test(path))
+            nested: Object.entries(p).filter(([path]) => /node_modules\/(glob|minimatch|tar|semver)$/.test(path))
               .map(([path, item]) => ({path, version:item.version}))
           }, null, 2) + '\n');
           NODE
