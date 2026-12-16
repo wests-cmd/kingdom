@@ -48,6 +48,9 @@ jobs:
       - name: Resolve the prerelease dependency tree
         working-directory: desktop
         run: npm install --no-audit --no-fund
+      - name: Refresh vulnerable minimatch copies within declared semver ranges
+        working-directory: desktop
+        run: npm update minimatch --ignore-scripts --no-audit --no-fund
       - name: Enforce dependency floors and retain full lock inventory
         working-directory: desktop
         run: |
