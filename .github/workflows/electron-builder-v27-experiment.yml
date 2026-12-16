@@ -1,0 +1,125 @@
+name: Experimental electron-builder v27 dependency compatibility
+
+on:
+  push:
+    branches:
+      - experiment/electron-builder-v27-alpha-20261216
+
+permissions:
+  contents: read
+
+concurrency:
+  group: electron-builder-v27-experiment-${{ github.sha }}-${{ matrix.platform }}
+  cancel-in-progress: false
+
+jobs:
+  package-matrix:
+    name: Audit and package ${{ matrix.platform }} targets
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: linux
+            os: ubuntu-22.04
+          - platform: windows
+            os: windows-latest
+          - platform: macos-intel
+            os: macos-15-intel
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: desktop/package.json
+      - name: Verify experiment identity and Node runtime
+        run: |
+          node --version
+          node -e "const p=require('./desktop/package.json'); if(p.devDependencies['electron-builder']!=='27.0.0-alpha.17'||p.devDependencies.electron!=='44.9.3') process.exit(1)"
+      - name: Build frontend resources
+        run: |
+          npm --prefix frontend ci
+          npm --prefix frontend run build
+      - name: Resolve the prerelease dependency tree
+        working-directory: desktop
+        run: npm install --no-audit --no-fund
+      - name: Enforce dependency floors and retain full lock inventory
+        working-directory: desktop
+        run: |
+          node <<'NODE'
+          const fs = require('fs');
+          const lock = JSON.parse(fs.readFileSync('package-lock.json', 'utf8'));
+          const p = lock.packages || {};
+          const version = name => p['node_modules/' + name]?.version;
+          const semver = require('semver');
+          const checks = [
+            ['electron-builder', version('electron-builder'), '27.0.0-alpha.17', v => v === '27.0.0-alpha.17'],
+            ['app-builder-lib', version('app-builder-lib'), '27.0.0-alpha.17', v => v === '27.0.0-alpha.17'],
+            ['@electron/asar', version('@electron/asar'), '>=4.3.2', v => semver.satisfies(v, '>=4.3.2')],
+            ['tar', version('tar'), '>=8.0.4', v => semver.satisfies(v, '>=8.0.4')],
+            ['minimatch', version('minimatch'), '>=11.0.12', v => semver.satisfies(v, '>=11.0.12')],
+            ['glob', version('glob'), '>=14.0.8', v => semver.satisfies(v, '>=14.0.8')]
+          ];
+          for (const [name, actual, required, ok] of checks) {
+            console.log(name + ': ' + (actual || 'MISSING') + ' (required ' + required + ')');
+            if (!actual || !ok(actual)) process.exitCode = 1;
+          }
+          const legacy = Object.entries(p).filter(([path, item]) =>
+            /(^|\/)node_modules\/(glob|minimatch)$/.test(path) &&
+            item.version && ((path.endsWith('/glob') && semver.satisfies(item.version, '<14.0.8')) ||
+              (path.endsWith('/minimatch') && semver.satisfies(item.version, '>=11.0.0 <11.0.12'))));
+          if (legacy.length) {
+            console.error('Outdated advisory-affected copies:', legacy);
+            process.exitCode = 1;
+          }
+          fs.writeFileSync('dependency-inventory.json', JSON.stringify({
+            source: process.env.GITHUB_SHA,
+            node: process.version,
+            npm: require('child_process').execFileSync('npm', ['--version'], {encoding:'utf8'}).trim(),
+            packages: checks.map(([name, actual, required]) => ({name, actual, required})),
+            nested: Object.entries(p).filter(([path]) => /node_modules\/(glob|minimatch|tar)$/.test(path))
+              .map(([path, item]) => ({path, version:item.version}))
+          }, null, 2) + '\n');
+          NODE
+      - name: Enforce moderate-or-higher npm audit
+        working-directory: desktop
+        run: npm audit --audit-level=moderate --json > desktop-audit.json
+      - name: Run existing desktop contract tests
+        run: node --test desktop/updates.test.js desktop/hardware-report.test.js desktop/inference-advice.test.js
+      - name: Prepare packaging-only backend placeholder
+        run: |
+          mkdir -p desktop/bin
+          printf 'packaging compatibility experiment only; not an executable backend\n' > desktop/bin/packaging-only-placeholder.txt
+      - name: Package platform targets without publishing
+        run: |
+          if [ "${{ matrix.platform }}" = linux ]; then
+            npm --prefix desktop run build -- --linux tar.gz --x64 --publish never --config.directories.output=dist-tar
+            npm --prefix desktop run build -- --linux AppImage deb --x64 --publish never --config.directories.output=dist-linux
+            test -n "$(find desktop/dist-tar -maxdepth 1 -type f -name '*.tar.gz' -print -quit)"
+            test -n "$(find desktop/dist-linux -maxdepth 1 -type f \( -name '*.AppImage' -o -name '*.deb' \) -print -quit)"
+          elif [ "${{ matrix.platform }}" = windows ]; then
+            npm --prefix desktop run build -- --win nsis --x64 --publish never --config.directories.output=dist-nsis
+            npm --prefix desktop run build -- --win squirrel --x64 --publish never --config.directories.output=dist-squirrel
+            test -n "$(find desktop/dist-nsis -maxdepth 1 -type f -name '*.exe' -print -quit)"
+            test -n "$(find desktop/dist-squirrel -maxdepth 1 -type f \( -name '*.nupkg' -o -name 'RELEASES' \) -print -quit)"
+          else
+            npm --prefix desktop run build -- --mac dmg --x64 --publish never --config.directories.output=dist-macos
+            test -n "$(find desktop/dist-macos -maxdepth 1 -type f -name '*.dmg' -print -quit)"
+          fi
+      - name: Upload experiment diagnostics and package outputs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: electron-builder-v27-${{ matrix.platform }}-${{ github.sha }}
+          path: |
+            desktop/package-lock.json
+            desktop/dependency-inventory.json
+            desktop/desktop-audit.json
+            desktop/dist-*/
+          if-no-files-found: warn
+          retention-days: 7
