@@ -65,6 +65,9 @@
         "to": "branding/kingdom-icon.png"
       }
     ],
+    "squirrelWindows": {
+      "iconUrl": "https://github.com/wests-cmd/kingdom/blob/bf740da76ee73e78d66916144889e34cb8b27288/desktop/branding/kingdom.ico?raw=true"
+    },
     "nsis": {
       "deleteAppDataOnUninstall": false,
       "createDesktopShortcut": "always",
