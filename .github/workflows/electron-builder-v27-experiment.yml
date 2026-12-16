@@ -73,11 +73,13 @@ jobs:
             console.log(name + ': ' + (actual || 'MISSING') + ' (required ' + required + ')');
             if (!actual || !ok(actual)) process.exitCode = 1;
           }
-          const legacy = Object.entries(p).filter(([path, item]) =>
-            /(^|\\/)node_modules\\/(glob|minimatch|semver)$/.test(path) &&
-            item.version && ((path.endsWith('/glob') && semver.satisfies(item.version, '<14.0.8')) ||
-              (path.endsWith('/minimatch') && semver.satisfies(item.version, '>=11.0.0 <11.0.12')) ||
-              (path.endsWith('/semver') && semver.satisfies(item.version, '>=7.0.0 <7.8.6'))));
+          const legacy = Object.entries(p).filter(([path, item]) => {
+            const name = path.split('/').pop();
+            if (!path.includes('/node_modules/') || !item.version) return false;
+            return (name === 'glob' && semver.satisfies(item.version, '<14.0.8')) ||
+              (name === 'minimatch' && semver.satisfies(item.version, '>=11.0.0 <11.0.12')) ||
+              (name === 'semver' && semver.satisfies(item.version, '>=7.0.0 <7.8.6'));
+          });
           if (legacy.length) {
             console.error('Outdated advisory-affected copies:', legacy);
             process.exitCode = 1;
