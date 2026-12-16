@@ -2,7 +2,7 @@
   "name": "kingdom-desktop",
   "private": true,
   "version": "1.3.0",
-  "description": "Kingdom Native Desktop Application Shell",
+  "description": "Kingdom Native Desktop Application Shell (isolated v27 compatibility experiment)",
   "homepage": "https://github.com/wests-cmd/kingdom",
   "repository": {
     "type": "git",
