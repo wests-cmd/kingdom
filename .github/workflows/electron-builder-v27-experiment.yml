@@ -74,7 +74,7 @@ jobs:
             if (!actual || !ok(actual)) process.exitCode = 1;
           }
           const legacy = Object.entries(p).filter(([path, item]) =>
-            /(^|\/)node_modules\/(glob|minimatch)$/.test(path) &&
+            /(^|\/)node_modules\/(glob|minimatch|semver)$/.test(path) &&
             item.version && ((path.endsWith('/glob') && semver.satisfies(item.version, '<14.0.8')) ||
               (path.endsWith('/minimatch') && semver.satisfies(item.version, '>=11.0.0 <11.0.12')) ||
               (path.endsWith('/semver') && semver.satisfies(item.version, '>=7.0.0 <7.8.6'))));
