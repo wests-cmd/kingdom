@@ -4,6 +4,10 @@
   "version": "1.3.0",
   "description": "Kingdom Native Desktop Application Shell",
   "homepage": "https://github.com/wests-cmd/kingdom",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/wests-cmd/kingdom.git"
+  },
   "author": {
     "name": "Kingdom Maintainers",
     "email": "westd613@gmail.com"
