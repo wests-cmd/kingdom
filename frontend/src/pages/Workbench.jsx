@@ -7,6 +7,7 @@ import HarnessQuickConnect from '../components/HarnessQuickConnect'
 import ModelProfiles from '../components/ModelProfiles'
 import ChatProposals from '../components/ChatProposals'
 import AgentActivity from '../components/AgentActivity'
+import AgentTeamPanel from '../components/AgentTeamPanel'
 
 export default function Workbench(){
  const submitHarnessJob=useRetryableSubmission()
@@ -63,9 +64,10 @@ export default function Workbench(){
   </section>
   <section className="panel"><h2>Delegate to an installed harness</h2><p>{harnesses?.notice}</p>
    <HarnessQuickConnect onSaved={refreshHarnesses}/>
+   <AgentTeamPanel profiles={harnesses?.profiles||[]}/>
    <details><summary>Connect a cloud or local API model</summary><p>Use a provider implementing the supported chat API. This does not connect arbitrary service APIs or carry over a chat website subscription automatically.</p><ModelProfiles/></details>
    <form onSubmit={e=>{e.preventDefault();perform(async()=>{const {data}=await submitHarnessJob(`/harnesses/${encodeURIComponent(harness)}/jobs`,{prompt:job,cwd});setTask(data)})}}>
-    <label>Agent connection<select required value={harness} onChange={e=>setHarness(e.target.value)}><option value="">Choose an agent</option>{(harnesses?.profiles||[]).map(p=><option key={p.id} value={p.id}>{p.name}</option>)}</select></label>
+    <label>Agent connection<select required value={harness} onChange={e=>setHarness(e.target.value)}><option value="">Choose an agent</option>{(harnesses?.profiles||[]).map(p=><option key={p.id} value={p.id}>{p.name} · {p.execution_mode||'custom'}</option>)}</select></label>
     <label>Job<textarea required maxLength={4000} rows={4} value={job} onChange={e=>setJob(e.target.value)}/></label>
     <label>Workspace folder<input value={cwd} onChange={e=>setCwd(e.target.value)}/></label>
     <button disabled={busy||!harness}>Queue job for approval</button>

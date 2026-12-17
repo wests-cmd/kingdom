@@ -78,8 +78,12 @@ app.include_router(discord_router)
 app.include_router(ws_router)
 from backend.runtime.harness_api import router as harness_router
 from backend.runtime.agent_api import router as agent_router
+from backend.runtime.agent_team_api import router as agent_team_router, service as agent_team_service
+from backend.runtime.agent_team_runner import AgentTeamRunner
 app.include_router(harness_router)
 app.include_router(agent_router)
+app.include_router(agent_team_router)
+agent_team_runner = AgentTeamRunner(agent_team_service, engine.events.publish)
 from backend.runtime.service_api import router as service_router
 app.include_router(service_router)
 from backend.runtime.knight_management_api import router as knight_management_router
@@ -158,6 +162,7 @@ application_supervisor = RuntimeServiceSupervisor(
         "problem_guide": problem_runner,
         "jules": jules_runner,
         "peer_connections": peer_connections,
+        "agent_teams": agent_team_runner,
     },
     shutdown_extra=(request_background,),
     startup_reconcile=lambda: reconcile_interrupted_requests(knowledge_db),

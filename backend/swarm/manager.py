@@ -28,8 +28,12 @@ class SwarmManager:
         knights = self.registry.status()
         return {"knights": knights, "active_knights": sum(knight["status"] == "working" for knight in knights)}
 
+    def _task_subtasks(self, task):
+        requested = task["metadata"].get("subtasks")
+        return self._decompose(task["prompt"], requested) if requested else [task["prompt"]]
+
     async def execute(self, task):
-        subtasks = self._decompose(task["prompt"], task["metadata"].get("subtasks")) if task["metadata"].get("subtasks") else [task["prompt"]]
+        subtasks = self._task_subtasks(task)
         assignments = [self._balancer.select_knight(subtask, list(self.registry._knights)) for subtask in subtasks]
         requested = task["metadata"].get("requested_knight")
         from backend.runtime.computer_tools import TOOL_CAPABILITIES
