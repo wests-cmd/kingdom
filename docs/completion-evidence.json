@@ -422,6 +422,18 @@
           "actual": "FAIL. Exact committed lock reports 0 critical, 0 high, 10 moderate and 1 low finding. The audit includes @electron/asar, @electron/universal, app-builder-lib, dmg-builder, electron-builder, electron-builder-squirrel-windows, electron-winstaller, glob, rimraf and temp. The moderate glob advisory GHSA-c6wh-w8c3-cv3g affects glob <=14.0.5; resolved tree includes glob 7.2.3, rimraf 2.6.3 and temp 0.9.4. minimatch 11.0.9 is low. The job verified tar 8.0.4, uploaded the audit report, and correctly failed; Linux/Windows/macOS package jobs were skipped. npm suggested electron-builder 25.1.8 as a major downgrade; no downgrade or audit-threshold change was made. Backend tests, frontend build and Docker audit stage passed in CI run 49559062250; mobile and docs workflows passed. These do not override the native dependency gate.",
           "observed_at": "2026-12-20T13:58:15Z",
           "sha256": "57ead3b26c5e1a1d3efc1e333fb1acdc1015a79d1daacaaf8fc5400a17a7e720"
+        },
+        {
+          "source_sha": "0f2b12a63d60b23a72048246dfe420da90ea6519",
+          "evidence_url": "https://github.com/wests-cmd/kingdom/actions/runs/50634425976",
+          "verifier": "GitHub Actions hosted dependency-audit jobs; retained desktop audit artifact; no human security review or installed certification",
+          "platform": "Linux x86_64 hosted desktop and mobile dependency-audit prerequisites",
+          "command": "Exact PR #200 workflow runs 50634425912, 50634425976 and 50634425911; npm ci --ignore-scripts --no-audit --no-fund; assert committed tar=8.0.4; npm audit --package-lock-only --audit-level=moderate --json.",
+          "expected": "Committed desktop and mobile locks pass the unchanged moderate-or-higher dependency audit before any native platform packaging or mobile distribution build.",
+          "actual": "FAIL. Backend tests, frontend build/contracts and Docker audit stage passed in run 50634425912. Desktop audit job 156240362029 passed clean install and tar=8.0.4 assertion, then failed the unchanged moderate threshold. Its retained artifact 17369482509 contains the audit JSON, lock and dependency tree; report counts are 11 moderate, 1 low, 0 high and 0 critical. The affected chain includes electron-builder 26.18.0, app-builder-lib, @electron/asar 3.4.1, electron-winstaller, glob 7.2.3, rimraf 2.6.3 and temp 0.9.4; tar=8.0.4 did not remediate this graph. Native run 50634425976 failed at the same desktop prerequisite and skipped Linux/Windows/macOS packaging and publication. Mobile run 50634425911 failed its committed-lock audit after clean install and tar pin; Android/iOS build jobs were skipped. No mobile audit artifact was retained in the observed job. No dependency threshold, builder major version, package override or release asset was changed.",
+          "observed_at": "2026-12-20T13:59:40Z",
+          "remaining": "Obtain and inspect the mobile lock audit report; identify exact advisory IDs and all dependency paths in both lockfiles; test only maintained, API-compatible scoped remediations. Preserve lifecycle-script-disabled installs and moderate audit threshold. Regenerate lockfiles deterministically and rerun clean installs, audits, desktop packaging, all native platforms, mobile simulator/debug checks and CodeQL on the exact integrated head.",
+          "rollback": "No lockfile, dependency manifest, policy, stable v1.2.11 asset, tag, updater state or installed data changed. Keep PR #200 draft and stable v1.2.11 unchanged."
         }
       ],
       "source_checkpoint": {
