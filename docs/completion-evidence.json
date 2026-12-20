@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "as_of": "2026-12-15",
+  "as_of": "2026-12-20",
   "release_classification": "source-candidate",
   "description": "Open source-level workstreams and independent installed security gates. No row is certified solely by source tests.",
   "items": [
@@ -411,6 +411,17 @@
           "actual": "Platform job completed successfully. Artifact 15840441729 archive SHA-256 f172995bdbac1706394da132215a6b1b1806729e354da3b0b8a5d60806039a47; artifact expires 2027-01-03 UTC. Hosted PR artifact only; this is not a public release and does not prove physical user-machine installation, stable upgrade/rollback, notarization/signing, model qualification or multi-computer acceptance.",
           "observed_at": "2026-12-04T12:35:27Z",
           "sha256": "f172995bdbac1706394da132215a6b1b1806729e354da3b0b8a5d60806039a47"
+        },
+        {
+          "source_sha": "058d7cb8d66725627ab5fc109fbdf84b9fb1e94a",
+          "evidence_url": "https://github.com/wests-cmd/kingdom/actions/runs/49559061972",
+          "verifier": "GitHub Actions hosted runner and retained exact-lock audit artifact; no independent human security review or physical install certification",
+          "platform": "Linux x86_64 native workflow prerequisite; platform packaging matrix skipped",
+          "command": "Verified native release run 49559061972; npm ci --ignore-scripts --no-audit --no-fund; npm audit --package-lock-only --audit-level=moderate --json; retained artifact 16886074628.",
+          "expected": "Committed desktop dependency lock passes unchanged moderate-or-higher audit before any platform packaging; if it fails, platform package jobs remain blocked.",
+          "actual": "FAIL. Exact committed lock reports 0 critical, 0 high, 10 moderate and 1 low finding. The audit includes @electron/asar, @electron/universal, app-builder-lib, dmg-builder, electron-builder, electron-builder-squirrel-windows, electron-winstaller, glob, rimraf and temp. The moderate glob advisory GHSA-c6wh-w8c3-cv3g affects glob <=14.0.5; resolved tree includes glob 7.2.3, rimraf 2.6.3 and temp 0.9.4. minimatch 11.0.9 is low. The job verified tar 8.0.4, uploaded the audit report, and correctly failed; Linux/Windows/macOS package jobs were skipped. npm suggested electron-builder 25.1.8 as a major downgrade; no downgrade or audit-threshold change was made. Backend tests, frontend build and Docker audit stage passed in CI run 49559062250; mobile and docs workflows passed. These do not override the native dependency gate.",
+          "observed_at": "2026-12-20T13:58:15Z",
+          "sha256": "57ead3b26c5e1a1d3efc1e333fb1acdc1015a79d1daacaaf8fc5400a17a7e720"
         }
       ],
       "source_checkpoint": {
