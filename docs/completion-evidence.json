@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "as_of": "2026-12-20",
+  "as_of": "2026-12-21",
   "release_classification": "source-candidate",
   "description": "Open source-level workstreams and independent installed security gates. No row is certified solely by source tests.",
   "items": [
@@ -435,6 +435,30 @@
           "remaining": "Obtain and inspect the mobile lock audit report; identify exact advisory IDs and all dependency paths in both lockfiles; test only maintained, API-compatible scoped remediations. Preserve lifecycle-script-disabled installs and moderate audit threshold. Regenerate lockfiles deterministically and rerun clean installs, audits, desktop packaging, all native platforms, mobile simulator/debug checks and CodeQL on the exact integrated head.",
           "rollback": "No lockfile, dependency manifest, policy, stable v1.2.11 asset, tag, updater state or installed data changed. Keep PR #200 draft and stable v1.2.11 unchanged.",
           "sha256": "7a7d01bf58d6281b698c42b52882da8f2f92ecc6d0868e1f34b61e315ff415ef"
+        },
+        {
+          "source_sha": "1918848d769e73053f56b28936b1cef465466330",
+          "verifier": "GitHub Actions hosted runners; retained workflow artifacts; no human security review or physical installation certification",
+          "observed_at": "2026-12-21T04:05:00Z",
+          "evidence_url": "https://github.com/wests-cmd/kingdom/actions/runs/50725147390",
+          "platform": "Linux x86_64 desktop dependency-audit prerequisite",
+          "command": "Exact PR #200 backend/frontend workflow run 50725147390; npm ci --ignore-scripts; committed tar=8.0.4 assertion; npm audit --package-lock-only --audit-level=moderate --json; retained artifact 17406191203.",
+          "expected": "The committed desktop dependency graph passes the unchanged moderate-or-higher audit before native packaging.",
+          "actual": "FAIL. Backend/distributed E2E, frontend build/contracts and Docker audit stage passed. Desktop dependency audit failed after clean install and tar pin. The retained audit reports 11 moderate and 1 low findings, 0 high and 0 critical. Resolved tree includes glob 7.2.3, minimatch 11.0.9 and semver 7.8.5; vulnerable paths include glob through @electron/asar 3.4.1 and rimraf 2.6.3 -> temp 0.9.4 -> electron-winstaller 5.4.0, plus app-builder-lib semver. Native packaging was skipped after the prerequisite failure. Artifact ZIP SHA-256 1541e83e863353784b9a2661d3999574b09bb89f7db4afe554451a0fb0e5b60a; audit JSON was inspected from the retained archive.",
+          "rollback": "No lockfile, manifest, audit threshold, native installer, stable v1.2.11 asset, tag or updater state changed.",
+          "sha256": "1541e83e863353784b9a2661d3999574b09bb89f7db4afe554451a0fb0e5b60a"
+        },
+        {
+          "source_sha": "1918848d769e73053f56b28936b1cef465466330",
+          "verifier": "GitHub Actions hosted runners; retained workflow artifacts; no human security review or physical installation certification",
+          "observed_at": "2026-12-21T04:05:00Z",
+          "evidence_url": "https://github.com/wests-cmd/kingdom/actions/runs/50725147382",
+          "platform": "Hosted mobile dependency-audit prerequisite; Android/iOS distribution jobs not reached",
+          "command": "Exact PR #200 mobile workflow run 50725147382; npm ci --ignore-scripts; committed tar=8.0.4 assertion; npm audit --package-lock-only --audit-level=moderate --json; retained artifact 17405907306.",
+          "expected": "The committed mobile dependency graph passes the unchanged moderate-or-higher audit before Android/iOS build jobs.",
+          "actual": "FAIL. Clean install and tar pin passed; audit reports 1 moderate and 1 low finding, 0 high and 0 critical. Exact lock resolves glob 14.0.6, minimatch 11.0.9 and semver 7.8.5. Moderate finding: semver 7.0.0–7.8.5 ReDoS (GHSA-rfgr-cjwv-66j6); low finding: minimatch 11.0.6–11.0.9 cache-key weighting (GHSA-3924-r96c-gp9w). The current glob 14.0.6 also predates the later upstream correction to 14.0.8 for the bundled absolute-ignore bypass, so it requires separate review even though this npm audit artifact did not report that advisory. Android/iOS jobs were skipped. Artifact ZIP SHA-256 2d87c8b37594484483ab99e1bbba35e377d14af55d1fd54ddbaa966ec428a40; audit JSON was inspected from the retained archive.",
+          "rollback": "No lockfile, manifest, audit threshold, mobile package, signing configuration, stable v1.2.11 asset or release was changed.",
+          "sha256": "2d87c8b37594484483ab99e1bbba35e377d14af55d1fd54ddbaa966ec428a40"
         }
       ],
       "source_checkpoint": {
