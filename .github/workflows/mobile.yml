@@ -340,14 +340,21 @@ jobs:
         working-directory: apps/mobile/native
         run: node -e "const v = require('./package-lock.json').packages['node_modules/tar']?.version; if (v !== '8.0.4') { console.error('Expected committed tar 8.0.4, resolved ' + v); process.exit(1); }"
       - name: Audit the committed mobile lock without modifying it
+        id: mobile-npm-audit
+        continue-on-error: true
         working-directory: apps/mobile/native
         shell: bash
         run: |
+          set +e
           npm audit --package-lock-only --audit-level=moderate --json > mobile-audit.json
+          audit_status=$?
+          set -e
           printf 'committed_lock_sha256=' > mobile-lock-refresh.txt
           sha256sum package-lock.json >> mobile-lock-refresh.txt
           node -e "const p=require('./package-lock.json').packages; for (const n of ['glob','minimatch','tar','uuid']) console.log(n, p['node_modules/'+n]?.version || 'absent')" > mobile-dependency-tree.txt
+          exit "$audit_status"
       - uses: actions/upload-artifact@v4
+        if: always()
         with:
           name: kingdom-mobile-lock-refresh
           path: |
@@ -355,3 +362,7 @@ jobs:
             apps/mobile/native/mobile-audit.json
             apps/mobile/native/mobile-lock-refresh.txt
             apps/mobile/native/mobile-dependency-tree.txt
+          if-no-files-found: error
+      - name: Enforce the unchanged moderate-or-higher dependency gate
+        if: always()
+        run: test "${{ steps.mobile-npm-audit.outcome }}" = success
