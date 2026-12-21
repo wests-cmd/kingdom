@@ -456,9 +456,9 @@
           "platform": "Hosted mobile dependency-audit prerequisite; Android/iOS distribution jobs not reached",
           "command": "Exact PR #200 mobile workflow run 50725147382; npm ci --ignore-scripts; committed tar=8.0.4 assertion; npm audit --package-lock-only --audit-level=moderate --json; retained artifact 17405907306.",
           "expected": "The committed mobile dependency graph passes the unchanged moderate-or-higher audit before Android/iOS build jobs.",
-          "actual": "FAIL. Clean install and tar pin passed; audit reports 1 moderate and 1 low finding, 0 high and 0 critical. Exact lock resolves glob 14.0.6, minimatch 11.0.9 and semver 7.8.5. Moderate finding: semver 7.0.0–7.8.5 ReDoS (GHSA-rfgr-cjwv-66j6); low finding: minimatch 11.0.6–11.0.9 cache-key weighting (GHSA-3924-r96c-gp9w). The current glob 14.0.6 also predates the later upstream correction to 14.0.8 for the bundled absolute-ignore bypass, so it requires separate review even though this npm audit artifact did not report that advisory. Android/iOS jobs were skipped. Artifact ZIP SHA-256 2d87c8b37594484483ab99e1bbba35e377d14af55d1fd54ddbaa966ec428a40; audit JSON was inspected from the retained archive.",
+          "actual": "FAIL. Clean install and tar pin passed; audit reports 1 moderate and 1 low finding, 0 high and 0 critical. Exact lock resolves glob 14.0.6, minimatch 11.0.9 and semver 7.8.5. Moderate finding: semver 7.0.0–7.8.5 ReDoS (GHSA-rfgr-cjwv-66j6); low finding: minimatch 11.0.6–11.0.9 cache-key weighting (GHSA-3924-r96c-gp9w). The current glob 14.0.6 also predates the later upstream correction to 14.0.8 for the bundled absolute-ignore bypass, so it requires separate review even though this npm audit artifact did not report that advisory. Android/iOS jobs were skipped. Artifact ZIP SHA-256 2d87c8b37594484483ab99e1bbba35e377d14af55d1fd54ddbaa966ec428a40b; audit JSON was inspected from the retained archive.",
           "rollback": "No lockfile, manifest, audit threshold, mobile package, signing configuration, stable v1.2.11 asset or release was changed.",
-          "sha256": "2d87c8b37594484483ab99e1bbba35e377d14af55d1fd54ddbaa966ec428a40"
+          "sha256": "2d87c8b37594484483ab99e1bbba35e377d14af55d1fd54ddbaa966ec428a40b"
         }
       ],
       "source_checkpoint": {
