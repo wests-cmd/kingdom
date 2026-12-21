@@ -459,6 +459,18 @@
           "actual": "FAIL. Clean install and tar pin passed; audit reports 1 moderate and 1 low finding, 0 high and 0 critical. Exact lock resolves glob 14.0.6, minimatch 11.0.9 and semver 7.8.5. Moderate finding: semver 7.0.0–7.8.5 ReDoS (GHSA-rfgr-cjwv-66j6); low finding: minimatch 11.0.6–11.0.9 cache-key weighting (GHSA-3924-r96c-gp9w). The current glob 14.0.6 also predates the later upstream correction to 14.0.8 for the bundled absolute-ignore bypass, so it requires separate review even though this npm audit artifact did not report that advisory. Android/iOS jobs were skipped. Artifact ZIP SHA-256 2d87c8b37594484483ab99e1bbba35e377d14af55d1fd54ddbaa966ec428a40b; audit JSON was inspected from the retained archive.",
           "rollback": "No lockfile, manifest, audit threshold, mobile package, signing configuration, stable v1.2.11 asset or release was changed.",
           "sha256": "2d87c8b37594484483ab99e1bbba35e377d14af55d1fd54ddbaa966ec428a40b"
+        },
+        {
+          "source_sha": "c649c96982eb97f88c5022b9afbdb5c9de99ba34",
+          "verifier": "GitHub Actions hosted runners; retained Actions artifacts inspected from ZIP contents. Not a human security review or physical installation certification.",
+          "observed_at": "2026-12-21T07:03:00Z",
+          "evidence_url": "https://github.com/wests-cmd/kingdom/actions/runs/50747792010",
+          "platform": "Linux x86_64 dependency prerequisite for desktop and mobile; native release workflow",
+          "command": "Exact PR #200 head c649c96982eb97f88c5022b9afbdb5c9de99ba34: backend/frontend CI 50747792010, native release 50747791826, mobile companion 50747791927, docs 50747792075. npm ci --ignore-scripts; assert tar 8.0.4; npm audit --package-lock-only --audit-level=moderate --json; inspect retained dependency audit artifacts.",
+          "expected": "Unchanged moderate-or-higher npm audit gate passes for both committed desktop and mobile dependency graphs before packaging; dependent native/mobile build jobs execute only after their prerequisite succeeds.",
+          "actual": "FAIL / BLOCKED. Backend/distributed E2E, frontend production build and Docker audit stage passed in 50747792010; docs navigation passed in 50747792075. Desktop audit failed with 11 moderate and 1 low findings (0 high/critical): vulnerable glob <=14.0.5 via @electron/asar and rimraf, legacy rimraf -> temp -> electron-winstaller chain, semver 7.0.0–7.8.5, minimatch 11.0.6–11.0.9. Desktop artifact 17415800237, ZIP SHA-256 1718fb64a42a8284ee31ade98108f65ec6868063382c20c67d5a28c4bbabddbe; committed lock SHA-256 4700704c2226efa03b527129ea7c926907773548a697d8bc9b82aebc8cd80d8f. Mobile audit failed with 1 moderate and 1 low (0 high/critical): semver 7.0.0–7.8.5 (GHSA-rfgr-cjwv-66j6) and minimatch 11.0.6–11.0.9 (GHSA-3924-r96c-gp9w). Mobile lock has glob 14.0.6, minimatch 11.0.9, tar 8.0.4; glob 14.0.6 predates upstream 14.0.8 correction and requires separate review. Mobile artifact 17415770337, ZIP SHA-256 bd108860bbe1ba6d5801e940509474116334866c9497ec9b21bc8b693a6f70b3; committed lock SHA-256 5813693c13b57b0e5d67ade3f20fb38ad08b4dc5d34e9bceb0b0e1a4b5ee128d. Native release and mobile platform jobs skipped due to failed prerequisites; no installers or phone packages produced by these runs.",
+          "rollback": "No dependency lock, manifest, audit threshold, signing configuration, stable v1.2.11 asset, tag, release or updater state changed.",
+          "sha256": "1718fb64a42a8284ee31ade98108f65ec6868063382c20c67d5a28c4bbabddbe"
         }
       ],
       "source_checkpoint": {
@@ -876,6 +888,18 @@
           "platform": "Linux x86_64 hosted desktop dependency audit; native platform jobs not reached",
           "actual": "FAIL / BLOCKED. Clean npm ci --ignore-scripts succeeded and the lock resolved tar@8.0.4, but npm audit reported 10 moderate and 1 low findings (0 high/critical) through electron-builder@26.18.0, @electron/asar@3.4.1, glob@7.2.3, rimraf@2.6.3, temp@0.9.4 and electron-winstaller@5.4.0. Backend suite passed 2,584 tests, 5 skipped, 1 warning; frontend/Docker checks passed; docs workflow 47849367856 passed. Native release failed at the dependency prerequisite, so platform packaging and manifests were skipped. This entry preserves the blocker; it does not verify a release, physical install, model tier or fleet.",
           "sha256": "fc80315a75c801027d60a6d826e696be3ae9813abc6aa11addcd823e2dbf71a5"
+        },
+        {
+          "source_sha": "c649c96982eb97f88c5022b9afbdb5c9de99ba34",
+          "verifier": "GitHub Actions hosted runners; retained Actions artifacts inspected from ZIP contents. Not a human security review or physical installation certification.",
+          "observed_at": "2026-12-21T07:03:00Z",
+          "evidence_url": "https://github.com/wests-cmd/kingdom/actions/runs/50747791826",
+          "platform": "Desktop preview/native release prerequisite and mobile companion prerequisite",
+          "command": "Exact PR #200 head c649c96982eb97f88c5022b9afbdb5c9de99ba34: backend/frontend CI 50747792010, native release 50747791826, mobile companion 50747791927, docs 50747792075. npm ci --ignore-scripts; assert tar 8.0.4; npm audit --package-lock-only --audit-level=moderate --json; inspect retained dependency audit artifacts.",
+          "expected": "Unchanged moderate-or-higher npm audit gate passes for both committed desktop and mobile dependency graphs before packaging; dependent native/mobile build jobs execute only after their prerequisite succeeds.",
+          "actual": "FAIL / BLOCKED. Backend/distributed E2E, frontend production build and Docker audit stage passed in 50747792010; docs navigation passed in 50747792075. Desktop audit failed with 11 moderate and 1 low findings (0 high/critical): vulnerable glob <=14.0.5 via @electron/asar and rimraf, legacy rimraf -> temp -> electron-winstaller chain, semver 7.0.0–7.8.5, minimatch 11.0.6–11.0.9. Desktop artifact 17415800237, ZIP SHA-256 1718fb64a42a8284ee31ade98108f65ec6868063382c20c67d5a28c4bbabddbe; committed lock SHA-256 4700704c2226efa03b527129ea7c926907773548a697d8bc9b82aebc8cd80d8f. Mobile audit failed with 1 moderate and 1 low (0 high/critical): semver 7.0.0–7.8.5 (GHSA-rfgr-cjwv-66j6) and minimatch 11.0.6–11.0.9 (GHSA-3924-r96c-gp9w). Mobile lock has glob 14.0.6, minimatch 11.0.9, tar 8.0.4; glob 14.0.6 predates upstream 14.0.8 correction and requires separate review. Mobile artifact 17415770337, ZIP SHA-256 bd108860bbe1ba6d5801e940509474116334866c9497ec9b21bc8b693a6f70b3; committed lock SHA-256 5813693c13b57b0e5d67ade3f20fb38ad08b4dc5d34e9bceb0b0e1a4b5ee128d. Native release and mobile platform jobs skipped due to failed prerequisites; no installers or phone packages produced by these runs. This exact head cannot be promoted or published; retain preview as candidate only.",
+          "rollback": "No dependency lock, manifest, audit threshold, signing configuration, stable v1.2.11 asset, tag, release or updater state changed.",
+          "sha256": "1718fb64a42a8284ee31ade98108f65ec6868063382c20c67d5a28c4bbabddbe"
         }
       ]
     },
