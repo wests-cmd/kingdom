@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "as_of": "2026-12-21",
+  "as_of": "2026-12-22",
   "release_classification": "source-candidate",
   "description": "Open source-level workstreams and independent installed security gates. No row is certified solely by source tests.",
   "items": [
@@ -798,6 +798,17 @@
           "actual": "iOS Simulator app build and smoke passed. Artifact 15643373397 SHA-256 2f9d852cbdce6f0d2babcffa9eaf019ec6c3e81e2527ef052596eeabfb69544a; expires 2027-03-02 UTC. Signed iOS device IPA job was skipped; no physical phone, signed distribution or real-device pairing was tested.",
           "observed_at": "2026-12-02T19:17:01Z",
           "sha256": "2f9d852cbdce6f0d2babcffa9eaf019ec6c3e81e2527ef052596eeabfb69544a"
+        },
+        {
+          "source_sha": "e2d039271ae68a40bd2a2163e4563453e2da21e9",
+          "evidence_url": "https://github.com/wests-cmd/kingdom/actions/runs/50940886938",
+          "verifier": "GitHub Actions hosted runner; artifact digest from Actions metadata; not a physical-device or distribution-signing test.",
+          "command": "Exact PR #281 head e2d039271ae68a40bd2a2163e4563453e2da21e9: npm ci --ignore-scripts, assert tar@8.0.4, npm audit --package-lock-only --audit-level=moderate --json. Inspect the retained mobile lock/audit artifact; Android/iOS dependent jobs were gated.",
+          "expected": "The committed mobile native dependency graph has zero high, moderate or critical advisories before Android/iOS build or signing jobs run.",
+          "actual": "FAIL / BLOCKED. PR #281 successfully updates semver to 7.8.6 and minimatch to 11.0.10; glob 14.0.6 and tar 8.0.4 are also present. However the exact-head audit reports 5 HIGH findings through plist 3.1.1 (<5.0.1), propagated via @capacitor/cli, native-run, simple-plist and xcode (GHSA-rwwr-mcmf-whxp / CVE-2026-124078). The mobile audit prerequisite failed; Android debug, iOS Simulator and signed distribution jobs were skipped. Documentation passed. This is not a physical phone or signed-distribution test.",
+          "observed_at": "2026-12-22T01:03:12Z",
+          "platform": "Linux x86_64 hosted mobile dependency audit; Android/iOS jobs not reached",
+          "sha256": "1e10405e87a286222bfa60d14de8898b9d7a0d8dc759d873fbed5fe1e9d41c67"
         }
       ],
       "source_checkpoint": {
@@ -900,6 +911,17 @@
           "actual": "FAIL / BLOCKED. Backend/distributed E2E, frontend production build and Docker audit stage passed in 50747792010; docs navigation passed in 50747792075. Desktop audit failed with 11 moderate and 1 low findings (0 high/critical): vulnerable glob <=14.0.5 via @electron/asar and rimraf, legacy rimraf -> temp -> electron-winstaller chain, semver 7.0.0–7.8.5, minimatch 11.0.6–11.0.9. Desktop artifact 17415800237, ZIP SHA-256 1718fb64a42a8284ee31ade98108f65ec6868063382c20c67d5a28c4bbabddbe; committed lock SHA-256 4700704c2226efa03b527129ea7c926907773548a697d8bc9b82aebc8cd80d8f. Mobile audit failed with 1 moderate and 1 low (0 high/critical): semver 7.0.0–7.8.5 (GHSA-rfgr-cjwv-66j6) and minimatch 11.0.6–11.0.9 (GHSA-3924-r96c-gp9w). Mobile lock has glob 14.0.6, minimatch 11.0.9, tar 8.0.4; glob 14.0.6 predates upstream 14.0.8 correction and requires separate review. Mobile artifact 17415770337, ZIP SHA-256 bd108860bbe1ba6d5801e940509474116334866c9497ec9b21bc8b693a6f70b3; committed lock SHA-256 5813693c13b57b0e5d67ade3f20fb38ad08b4dc5d34e9bceb0b0e1a4b5ee128d. Native release and mobile platform jobs skipped due to failed prerequisites; no installers or phone packages produced by these runs. This exact head cannot be promoted or published; retain preview as candidate only.",
           "rollback": "No dependency lock, manifest, audit threshold, signing configuration, stable v1.2.11 asset, tag, release or updater state changed.",
           "sha256": "1718fb64a42a8284ee31ade98108f65ec6868063382c20c67d5a28c4bbabddbe"
+        },
+        {
+          "source_sha": "e2d039271ae68a40bd2a2163e4563453e2da21e9",
+          "evidence_url": "https://github.com/wests-cmd/kingdom/actions/runs/50940886928",
+          "verifier": "GitHub Actions hosted runner; artifact digest from Actions metadata; simulated second-stage review only, not a human security approval or installed-system certification.",
+          "command": "Exact PR #281 head e2d039271ae68a40bd2a2163e4563453e2da21e9, stacked on PR #200: desktop dependency prerequisite ran npm ci --ignore-scripts, asserted committed tar@8.0.4, and ran npm audit --package-lock-only --audit-level=moderate --json. Backend/frontend CI and documentation were separate jobs in the same exact-head run.",
+          "expected": "The committed desktop dependency graph has zero high, moderate or critical advisories, and the dependent native platform packaging jobs execute successfully.",
+          "actual": "FAIL / BLOCKED. Clean install and tar@8.0.4 check passed, but npm audit reported 9 findings: 4 high, 4 moderate and 1 low. High findings include plist <5.0.1 (GHSA-rwwr-mcmf-whxp / CVE-2026-124078) propagated through app-builder-lib, @electron/osx-sign and @electron/universal; moderate semver 7.8.5 and low minimatch 11.0.9 remain. The lock also resolves glob 7.2.3. Backend/distributed tests and frontend build passed; documentation passed; desktop audit failed and native packaging was skipped. No installer or release was produced. This is evidence for the stacked candidate only and does not certify the PR #200 source.",
+          "observed_at": "2026-12-22T01:03:39Z",
+          "platform": "Linux x86_64 hosted desktop dependency audit; native platform packaging not reached",
+          "sha256": "f5c1abdd8a293ffa1123dbdcaa0dc09ddd462deafe1e3261b50d1b5f7799f866"
         }
       ]
     },
