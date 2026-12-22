@@ -798,6 +798,17 @@
           "actual": "iOS Simulator app build and smoke passed. Artifact 15643373397 SHA-256 2f9d852cbdce6f0d2babcffa9eaf019ec6c3e81e2527ef052596eeabfb69544a; expires 2027-03-02 UTC. Signed iOS device IPA job was skipped; no physical phone, signed distribution or real-device pairing was tested.",
           "observed_at": "2026-12-02T19:17:01Z",
           "sha256": "2f9d852cbdce6f0d2babcffa9eaf019ec6c3e81e2527ef052596eeabfb69544a"
+        },
+        {
+          "source_sha": "889f3988375bcaa410fbf9e59ba05bcd88b02fe1",
+          "evidence_url": "https://github.com/wests-cmd/kingdom/actions/runs/50756816358",
+          "verifier": "GitHub Actions hosted Linux runner; exact PR #200 merge checkout and committed-lock npm audit; artifact is diagnostic only, not release evidence",
+          "platform": "Mobile native dependency lock (Android/iOS shared npm workspace)",
+          "command": "Verified mobile workflow 50756816358: npm ci --ignore-scripts --no-audit --no-fund; npm audit --package-lock-only --audit-level=moderate --json.",
+          "expected": "The committed mobile dependency lock resolves without moderate-or-higher advisories before native build jobs are allowed to run.",
+          "actual": "FAIL. The committed lock contains semver 7.8.5 (GHSA-rfgr-cjwv-66j6; fixed in 7.8.6) and minimatch 11.0.9 (GHSA-3924-r96c-gp9w; fixed in 11.0.10). The refresh-mobile-lockfile job stopped at the unchanged-lock moderate audit gate, so signed Android/iOS and emulator/simulator jobs were skipped. A follow-up candidate pins both patched versions, but its exact-head npm ci/audit and native workflows have not run. Diagnostic artifact 17419031667, SHA-256 4da69f59ffcaaeb6e8048cf446e84b99d1fa1287ad75999c77cf5df59d294553; expires 2027-03-21T08:05:39Z.",
+          "observed_at": "2026-12-21T08:05:55Z",
+          "sha256": "4da69f59ffcaaeb6e8048cf446e84b99d1fa1287ad75999c77cf5df59d294553"
         }
       ],
       "source_checkpoint": {
