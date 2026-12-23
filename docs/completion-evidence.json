@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "as_of": "2026-12-22",
+  "as_of": "2026-12-23",
   "release_classification": "source-candidate",
   "description": "Open source-level workstreams and independent installed security gates. No row is certified solely by source tests.",
   "items": [
@@ -1465,6 +1465,40 @@
         "rollback": "No schema or trust-policy changes. Revert diagnostic implementation and regression tests together; retain the existing readiness endpoint and fail-closed behavior."
       },
       "evidence": []
+    },
+    {
+      "id": "DEP-01",
+      "area": "dependency-security",
+      "title": "Committed desktop and mobile native dependency graphs pass the existing moderate audit gate",
+      "priority": "P0",
+      "status": "IN_PROGRESS",
+      "source": "https://github.com/wests-cmd/kingdom/pull/200",
+      "dependencies": [],
+      "acceptance": "Committed desktop and mobile native lockfiles install reproducibly and npm audit --package-lock-only --audit-level=moderate reports no moderate, high or critical findings; clean Linux/Windows/macOS packaging and Android/iOS build jobs execute only after this gate passes. Preserve package API compatibility, lockfile parity and known-compromise checks.",
+      "evidence": [
+        {
+          "source_sha": "bfe76ce5966b1b6e7a28c0b1bd596353bdb5b852",
+          "evidence_url": "https://github.com/wests-cmd/kingdom/actions/runs/51169622125",
+          "verifier": "GitHub Actions hosted Linux runner; exact-head desktop audit artifact 17592299267 SHA-256 verified from Actions artifact metadata; not a human security review or platform package test.",
+          "platform": "Linux x86_64 hosted desktop dependency audit; native platform packaging skipped",
+          "command": "Exact PR #200 head bfe76ce5966b1b6e7a28c0b1bd596353bdb5b852: npm ci --ignore-scripts --no-audit --no-fund; assert committed tar@8.0.4; npm audit --package-lock-only --audit-level=moderate --json. Download and inspect retained kingdom-desktop-lock-refresh artifact.",
+          "expected": "The committed desktop lock has zero moderate, high or critical advisories and the native platform matrix becomes eligible to run.",
+          "actual": "FAIL. Clean lock install and tar@8.0.4 assertion passed. Audit reported 9 findings: 4 HIGH, 4 MODERATE, 1 LOW. The HIGH path is plist 3.1.0 (<5.0.1; GHSA-rwwr-mcmf-whxp / CVE-2026-124078), propagated through @electron/osx-sign, @electron/universal and app-builder-lib. Moderate findings include semver 7.8.5 (GHSA-rfgr-cjwv-66j6) and builder/DMG/Squirrel effects; minimatch 11.0.9 is LOW. Native package job and all platform jobs were skipped. Artifact 17592299267 SHA-256 097551f983f76112ef444b378342386b247c1ff91b496ec832d2cab2ff4c3ec6.",
+          "observed_at": "2026-12-23T14:02:47Z",
+          "sha256": "097551f983f76112ef444b378342386b247c1ff91b496ec832d2cab2ff4c3ec6"
+        },
+        {
+          "source_sha": "bfe76ce5966b1b6e7a28c0b1bd596353bdb5b852",
+          "evidence_url": "https://github.com/wests-cmd/kingdom/actions/runs/51169622157",
+          "verifier": "GitHub Actions hosted Linux runner; exact-head mobile audit artifact 17591574974 SHA-256 verified from Actions artifact metadata; not a physical-device or distribution-signing test.",
+          "platform": "Linux x86_64 hosted mobile dependency audit; Android/iOS jobs skipped",
+          "command": "Exact PR #200 head bfe76ce5966b1b6e7a28c0b1bd596353bdb5b852: npm ci --ignore-scripts --no-audit --no-fund; assert committed tar@8.0.4; npm audit --package-lock-only --audit-level=moderate --json. Download and inspect retained kingdom-mobile-lock-refresh artifact.",
+          "expected": "The committed mobile native lock has zero moderate, high or critical advisories and Android/iOS build jobs become eligible to run.",
+          "actual": "FAIL. Clean lock install and tar@8.0.4 assertion passed. Audit reported 7 findings: 5 HIGH, 1 MODERATE, 1 LOW. plist 3.1.1 (<5.0.1; GHSA-rwwr-mcmf-whxp / CVE-2026-124078) propagates through @capacitor/cli, native-run, simple-plist and xcode. semver 7.8.5 is MODERATE; minimatch 11.0.9 is LOW. The audit's suggested @capacitor/cli downgrade to 0.0.113 is a semver-major change and was not applied. Android debug, iOS Simulator and signed distribution jobs were skipped. Artifact 17591574974 SHA-256 91694d703066cc3dd8031b1c7f4be27d6af1d56771591915e1742445d4f40494.",
+          "observed_at": "2026-12-23T14:02:47Z",
+          "sha256": "91694d703066cc3dd8031b1c7f4be27d6af1d56771591915e1742445d4f40494"
+        }
+      ]
     }
   ]
 }
