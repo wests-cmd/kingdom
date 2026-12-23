@@ -1543,6 +1543,28 @@
           "actual": "FAIL. Clean install and tar@8.0.4 assertion passed, but npm audit exited 1 at the unchanged moderate threshold. Signed iOS, signed Android, iOS Simulator and Android debug jobs were skipped. Advisory counts and affected mobile dependency paths are not asserted from this run because its JSON artifact has not yet been inspected.",
           "observed_at": "2026-12-23T17:03:28Z",
           "sha256": "953b203e878851e7a89af4128ed12eae15db923031484b30150f9c6d7b65e57a"
+        },
+        {
+          "source_sha": "fbbae6cecead0336acba6808a1e9b1a5e55b196b",
+          "evidence_url": "https://github.com/wests-cmd/kingdom/actions/runs/51400807236/artifacts/17690954296",
+          "verifier": "GitHub Actions Ubuntu runner; downloaded audit JSON inspected and compared with exact committed desktop lock. Artifact digest identifies the ZIP, not signed provenance or a security attestation.",
+          "platform": "Desktop dependency lock; Node 24.24.0 / npm 11.21.3",
+          "command": "Verified native release workflow 51400807236: npm ci --ignore-scripts --no-audit --no-fund; assert locked tar@8.0.4; npm audit --package-lock-only --audit-level=moderate --json.",
+          "expected": "Committed desktop dependency lock has no moderate-or-higher advisories and no known vulnerable transitive package before native packaging.",
+          "actual": "FAIL. Clean install and tar@8.0.4 assertion passed. The exact audit JSON reports 5 moderate and 1 low advisory (app-builder-lib, dmg-builder, electron-builder, electron-builder-squirrel-windows, semver; minimatch). It reports no high plist finding, but direct inspection of the same committed lock confirms node_modules/plist 3.1.0, below the upstream GHSA-rwwr-mcmf-whxp fixed version 5.0.1. This discrepancy is not a pass: the known plist vulnerability remains unresolved and the native platform matrix was skipped at the audit gate.",
+          "observed_at": "2026-12-23T17:59:00Z",
+          "sha256": "f4dfa133e4a1e6c1943f08d84e731148d0c0d97a271ea040775434e9660e4489"
+        },
+        {
+          "source_sha": "fbbae6cecead0336acba6808a1e9b1a5e55b196b",
+          "evidence_url": "https://github.com/wests-cmd/kingdom/actions/runs/51400807246/artifacts/17691278557",
+          "verifier": "GitHub Actions Ubuntu runner; downloaded audit JSON inspected and compared with exact committed mobile lock. Artifact digest identifies the ZIP, not signed provenance or a security attestation.",
+          "platform": "Mobile native dependency lock; Node 24.24.0 / npm 11.21.3",
+          "command": "Verified Kingdom mobile companion workflow 51400807246: npm ci --ignore-scripts --no-audit --no-fund; assert locked tar@8.0.4; npm audit --package-lock-only --audit-level=moderate --json.",
+          "expected": "Committed mobile dependency lock has no moderate-or-higher advisories and no known vulnerable transitive package before native platform validation.",
+          "actual": "FAIL. Clean install and tar@8.0.4 assertion passed. The exact audit JSON reports 1 moderate and 1 low advisory (semver and minimatch). Direct inspection of the same committed lock confirms node_modules/plist 3.1.1, below the upstream GHSA-rwwr-mcmf-whxp fixed version 5.0.1. The audit omission does not close the known vulnerability; Android/iOS validation jobs were skipped at the unchanged audit gate.",
+          "observed_at": "2026-12-23T17:59:06Z",
+          "sha256": "96bd7971e007d24f23d32b977e7b8b75394a5d2f1380b038995bb910851e889d"
         }
       ]
     }
