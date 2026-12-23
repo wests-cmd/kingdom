@@ -1565,6 +1565,28 @@
           "actual": "FAIL. Clean install and tar@8.0.4 assertion passed. The exact audit JSON reports 1 moderate and 1 low advisory (semver and minimatch). Direct inspection of the same committed lock confirms node_modules/plist 3.1.1, below the upstream GHSA-rwwr-mcmf-whxp fixed version 5.0.1. The audit omission does not close the known vulnerability; Android/iOS validation jobs were skipped at the unchanged audit gate.",
           "observed_at": "2026-12-23T17:59:06Z",
           "sha256": "96bd7971e007d24f23d32b977e7b8b75394a5d2f1380b038995bb910851e889d"
+        },
+        {
+          "source_sha": "a0e351e81c8d3bd2b40eb11559bf0661155aa230",
+          "evidence_url": "https://github.com/wests-cmd/kingdom/actions/runs/51414479528/artifacts/17698050162",
+          "verifier": "GitHub Actions hosted Ubuntu runner; exact PR #200 merge checkout 4c7abb556ae98cac76348303b2996a9c6da5b38e; retained audit ZIP digest, not signed provenance or a security attestation.",
+          "platform": "Desktop dependency audit; Node 24.24.0 / npm 11.21.3",
+          "command": "Verified native release workflow 51414479528: npm ci --ignore-scripts --no-audit --no-fund; assert tar@8.0.4; npm audit --package-lock-only --audit-level=moderate --json.",
+          "expected": "Committed desktop lock has no moderate-or-higher advisories and native platform packaging proceeds.",
+          "actual": "FAIL. Clean install and tar@8.0.4 assertion passed; the unchanged moderate audit gate failed and platform package jobs were skipped. Direct inspection of the exact committed lock confirms plist 3.1.0 (<5.0.1 fixed floor), semver 7.8.5, minimatch 11.0.9, glob 7.2.3 and tar 8.0.4. No native platform build or package verification occurred.",
+          "observed_at": "2026-12-23T19:06:14Z",
+          "sha256": "984b45c369841ed636995f747458bda15445ea79ce5a0802dbc0214c449666ad"
+        },
+        {
+          "source_sha": "a0e351e81c8d3bd2b40eb11559bf0661155aa230",
+          "evidence_url": "https://github.com/wests-cmd/kingdom/actions/runs/51414479500/artifacts/17697196401",
+          "verifier": "GitHub Actions hosted Ubuntu runner; exact PR #200 merge checkout 4c7abb556ae98cac76348303b2996a9c6da5b38e; retained audit ZIP digest, not signed provenance or a physical-device test.",
+          "platform": "Mobile native dependency audit; Node 24.24.0 / npm 11.21.3",
+          "command": "Verified Kingdom mobile companion workflow 51414479500: npm ci --ignore-scripts --no-audit --no-fund; assert tar@8.0.4; npm audit --package-lock-only --audit-level=moderate --json.",
+          "expected": "Committed mobile lock has no moderate-or-higher advisories and Android/iOS validation proceeds.",
+          "actual": "FAIL. Clean install and tar@8.0.4 assertion passed; the unchanged moderate audit gate failed and Android/iOS jobs were skipped. Direct inspection of the exact committed lock confirms plist 3.1.1 (<5.0.1 fixed floor), semver 7.8.5, minimatch 11.0.9, glob 14.0.6 and tar 8.0.4. No Android/iOS build, signed distribution or physical-device test occurred.",
+          "observed_at": "2026-12-23T19:06:04Z",
+          "sha256": "ad8f01731dba9462229a3ce045a11f69b50396e3cbc1460f39485c350e87c504"
         }
       ]
     }
