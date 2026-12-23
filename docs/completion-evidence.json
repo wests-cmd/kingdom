@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "as_of": "2026-12-22",
+  "as_of": "2026-12-23",
   "release_classification": "source-candidate",
   "description": "Open source-level workstreams and independent installed security gates. No row is certified solely by source tests.",
   "items": [
@@ -1465,6 +1465,42 @@
         "rollback": "No schema or trust-policy changes. Revert diagnostic implementation and regression tests together; retain the existing readiness endpoint and fail-closed behavior."
       },
       "evidence": []
+    },
+    {
+      "id": "DEP-01",
+      "area": "release-completion",
+      "title": "Desktop and mobile dependency audit and package compatibility",
+      "priority": "P0",
+      "status": "IN_PROGRESS",
+      "source": "https://github.com/wests-cmd/kingdom/issues/277",
+      "acceptance": "Committed desktop and mobile dependency trees install cleanly, pass the unchanged moderate-or-higher npm audit with no advisories, and retain tested native packaging, signing, updater and mobile platform compatibility on the same exact source and dependency identity.",
+      "dependencies": [
+        "COHERENCE-09"
+      ],
+      "evidence": [
+        {
+          "source_sha": "bfe76ce5966b1b6e7a28c0b1bd596353bdb5b852",
+          "evidence_url": "https://github.com/wests-cmd/kingdom/actions/runs/51169622125/artifacts/17592299267",
+          "verifier": "GitHub Actions hosted Ubuntu runner; artifact digest identifies the audit ZIP and is not a signed provenance attestation.",
+          "platform": "ubuntu-latest, Node 24.24.0, npm 11.21.3; desktop dependency audit-only job",
+          "command": "npm ci --ignore-scripts --no-audit --no-fund; verify locked tar@8.0.4; npm audit --package-lock-only --audit-level=moderate --json.",
+          "expected": "Committed desktop dependency lock installs and passes the unchanged moderate-or-higher npm audit.",
+          "actual": "Install and tar@8.0.4 assertion passed. Audit failed with 4 high, 4 moderate, 1 low, 0 critical across 276 dependency records. High plist<5.0.1 flows through @electron/osx-sign, @electron/universal and app-builder-lib; semver 7.0.0–7.8.5 is moderate; minimatch 11.0.6–11.0.9 is low. Desktop packaging and native platform jobs were skipped.",
+          "observed_at": "2026-12-22T21:05:30Z",
+          "sha256": "097551f983f76112ef444b378342386b247c1ff91b496ec832d2cab2ff4c3ec6"
+        },
+        {
+          "source_sha": "bfe76ce5966b1b6e7a28c0b1bd596353bdb5b852",
+          "evidence_url": "https://github.com/wests-cmd/kingdom/actions/runs/51169622157/artifacts/17591574974",
+          "verifier": "GitHub Actions hosted Ubuntu runner; artifact digest identifies the audit ZIP and is not a signed provenance attestation.",
+          "platform": "ubuntu-latest, Node 24.24.0, npm 11.21.3; mobile dependency audit-only job",
+          "command": "npm ci --ignore-scripts --no-audit --no-fund; verify locked tar@8.0.4; npm audit --package-lock-only --audit-level=moderate --json.",
+          "expected": "Committed mobile dependency lock installs and passes the unchanged moderate-or-higher npm audit.",
+          "actual": "Install and tar@8.0.4 assertion passed. Audit failed with 5 high, 1 moderate, 1 low, 0 critical. High plist<5.0.1 and transitive @capacitor/cli, native-run, simple-plist and xcode findings; semver 7.0.0–7.8.5 is moderate; minimatch 11.0.6–11.0.9 is low. Android debug and iOS Simulator jobs were skipped.",
+          "observed_at": "2026-12-22T21:05:27Z",
+          "sha256": "91694d703066cc3dd8031b1c7f4be27d6af1d56771591915e1742445d4f40494"
+        }
+      ]
     }
   ]
 }
