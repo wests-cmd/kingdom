@@ -1521,6 +1521,28 @@
           "actual": "FAIL. Clean install and tar@8.0.4 assertion passed. Audit reports 5 high, 1 moderate, 1 low, 0 critical. High plist<5.0.1 propagates through @capacitor/cli, native-run, simple-plist and xcode; semver 7.8.5 is moderate; minimatch 11.0.9 is low. Android debug, iOS Simulator and signed distribution jobs were skipped. Artifact ZIP SHA-256 6d11a696cefa4c841c0d1c4711bc01bb9e5008410db0558f0be8ba855fe2882e.",
           "observed_at": "2026-12-23T16:01:31Z",
           "sha256": "6d11a696cefa4c841c0d1c4711bc01bb9e5008410db0558f0be8ba855fe2882e"
+        },
+        {
+          "source_sha": "c5c98d187745b953b5da5b5841a8bb3b1e01d876",
+          "evidence_url": "https://github.com/wests-cmd/kingdom/actions/runs/51389259614/artifacts/17686551515",
+          "verifier": "GitHub Actions hosted Ubuntu runner; artifact uploaded by exact PR-head audit job; ZIP digest recorded, not a signed provenance attestation.",
+          "platform": "ubuntu-latest, Node 24.24.0, npm 11.21.3; desktop dependency audit-only job",
+          "command": "npm ci --ignore-scripts --no-audit --no-fund; verify locked tar@8.0.4; npm audit --package-lock-only --audit-level=moderate --json.",
+          "expected": "Committed desktop dependency lock passes the unchanged moderate-or-higher audit before native packaging.",
+          "actual": "FAIL. Clean install and tar@8.0.4 assertion passed. Audit reports 4 high, 4 moderate, 1 low, 0 critical across 276 dependency records. plist <5.0.1 remains high; semver <7.8.6 is moderate and minimatch 11.0.6–11.0.9 is low. Desktop packaging and native platform jobs were skipped.",
+          "observed_at": "2026-12-23T17:03:47Z",
+          "sha256": "fe946e64e001a5598b1a69bd7ef48e11323ab1a54bfbc68e94ce1b6f2e321bea"
+        },
+        {
+          "source_sha": "c5c98d187745b953b5da5b5841a8bb3b1e01d876",
+          "evidence_url": "https://github.com/wests-cmd/kingdom/actions/runs/51389259966/artifacts/17686825968",
+          "verifier": "GitHub Actions hosted Ubuntu runner; artifact uploaded by exact PR-head audit job; ZIP digest recorded, not a signed provenance attestation. Full JSON findings not inspected in this pass.",
+          "platform": "ubuntu-latest, Node 24.24.0, npm 11.21.3; mobile dependency audit-only job",
+          "command": "npm ci --ignore-scripts --no-audit --no-fund; verify locked tar@8.0.4; npm audit --package-lock-only --audit-level=moderate --json.",
+          "expected": "Committed mobile dependency lock passes the unchanged moderate-or-higher audit before Android/iOS validation.",
+          "actual": "FAIL. Clean install and tar@8.0.4 assertion passed, but npm audit exited 1 at the unchanged moderate threshold. Signed iOS, signed Android, iOS Simulator and Android debug jobs were skipped. Advisory counts and affected mobile dependency paths are not asserted from this run because its JSON artifact has not yet been inspected.",
+          "observed_at": "2026-12-23T17:03:28Z",
+          "sha256": "953b203e878851e7a89af4128ed12eae15db923031484b30150f9c6d7b65e57a"
         }
       ]
     }
