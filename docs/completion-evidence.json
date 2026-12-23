@@ -1499,6 +1499,28 @@
           "actual": "Install and tar@8.0.4 assertion passed. Audit failed with 5 high, 1 moderate, 1 low, 0 critical. High plist<5.0.1 and transitive @capacitor/cli, native-run, simple-plist and xcode findings; semver 7.0.0–7.8.5 is moderate; minimatch 11.0.6–11.0.9 is low. Android debug and iOS Simulator jobs were skipped.",
           "observed_at": "2026-12-22T21:05:27Z",
           "sha256": "91694d703066cc3dd8031b1c7f4be27d6af1d56771591915e1742445d4f40494"
+        },
+        {
+          "source_sha": "8444c2392b7947afa8559d6b6d7146c8c42da535",
+          "evidence_url": "https://github.com/wests-cmd/kingdom/actions/runs/51376043971/artifacts/17680858137",
+          "verifier": "GitHub Actions hosted Ubuntu runner; downloaded exact-head audit ZIP and inspected desktop-audit.json; archive SHA-256 recorded, not a signed provenance attestation.",
+          "platform": "ubuntu-latest, Node 24, desktop dependency audit-only job",
+          "command": "npm ci --ignore-scripts --no-audit --no-fund; verify locked tar@8.0.4; npm audit --package-lock-only --audit-level=moderate --json.",
+          "expected": "Committed desktop dependency lock passes the unchanged moderate-or-higher audit before native packaging.",
+          "actual": "FAIL. Clean install and tar@8.0.4 assertion passed. Audit reports 4 high, 4 moderate, 1 low, 0 critical. High plist<5.0.1 propagates through @electron/osx-sign, @electron/universal and app-builder-lib; semver 7.8.5 is moderate; minimatch 11.0.9 is low. Native packaging was skipped. Artifact ZIP SHA-256 27a7673443296b154c6700de8d4d95ae2173ffdb8677e13e71c772c85861e55a.",
+          "observed_at": "2026-12-23T16:01:37Z",
+          "sha256": "27a7673443296b154c6700de8d4d95ae2173ffdb8677e13e71c772c85861e55a"
+        },
+        {
+          "source_sha": "8444c2392b7947afa8559d6b6d7146c8c42da535",
+          "evidence_url": "https://github.com/wests-cmd/kingdom/actions/runs/51376044381/artifacts/17681267113",
+          "verifier": "GitHub Actions hosted Ubuntu runner; downloaded exact-head audit ZIP and inspected mobile-audit.json; archive SHA-256 recorded, not a signed provenance attestation.",
+          "platform": "ubuntu-latest, Node 24, mobile dependency audit-only job",
+          "command": "npm ci --ignore-scripts --no-audit --no-fund; verify locked tar@8.0.4; npm audit --package-lock-only --audit-level=moderate --json.",
+          "expected": "Committed mobile dependency lock passes the unchanged moderate-or-higher audit before Android/iOS validation.",
+          "actual": "FAIL. Clean install and tar@8.0.4 assertion passed. Audit reports 5 high, 1 moderate, 1 low, 0 critical. High plist<5.0.1 propagates through @capacitor/cli, native-run, simple-plist and xcode; semver 7.8.5 is moderate; minimatch 11.0.9 is low. Android debug, iOS Simulator and signed distribution jobs were skipped. Artifact ZIP SHA-256 6d11a696cefa4c841c0d1c4711bc01bb9e5008410db0558f0be8ba855fe2882e.",
+          "observed_at": "2026-12-23T16:01:31Z",
+          "sha256": "6d11a696cefa4c841c0d1c4711bc01bb9e5008410db0558f0be8ba855fe2882e"
         }
       ]
     }
