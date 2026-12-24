@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "as_of": "2026-12-23",
+  "as_of": "2026-12-24",
   "release_classification": "source-candidate",
   "description": "Open source-level workstreams and independent installed security gates. No row is certified solely by source tests.",
   "items": [
@@ -1653,6 +1653,28 @@
           "actual": "FAIL. Clean install and tar@8.0.4 assertion passed; npm audit exited 1. Exact audit JSON and committed lock were preserved in artifact 17723483039 (ZIP SHA-256 c311a9f65e7e3bbce8fe2e94aa1cf8cd39a24b7cb3bca2f066169da8b814bcfe). Android debug, Android signed and iOS simulator/device jobs were skipped. Advisory counts were not emitted in the decoded job log and are not inferred here.",
           "observed_at": "2026-12-24T01:07:22Z",
           "sha256": "c311a9f65e7e3bbce8fe2e94aa1cf8cd39a24b7cb3bca2f066169da8b814bcfe"
+        },
+        {
+          "source_sha": "9c3b9b8dd5f119f74bccb47fac4c3793513312f1",
+          "evidence_url": "https://github.com/wests-cmd/kingdom/actions/runs/51487225426/artifacts/17728141956",
+          "verifier": "GitHub Actions hosted Ubuntu runner; exact PR #200 merge checkout b2672a387ba9f336a1f40659ebbaffc3714be173. Downloaded and inspected desktop audit JSON and committed package-lock; ZIP digest is diagnostic, not signed provenance.",
+          "platform": "Desktop dependency audit; ubuntu-latest, Node 24.24.0, npm 11.21.3",
+          "command": "npm ci --ignore-scripts --no-audit --no-fund; assert locked tar@8.0.4; npm audit --package-lock-only --audit-level=moderate --json.",
+          "expected": "Committed desktop dependency lock passes unchanged moderate-or-higher audit before native packaging.",
+          "actual": "FAIL. Clean install and tar@8.0.4 assertion passed. npm audit reports 5 moderate and 1 low, 0 high/critical: app-builder-lib, dmg-builder, electron-builder and electron-builder-squirrel-windows via the semver chain; semver 7.8.5 is moderate and minimatch 11.0.9 is low. Exact lock also contains plist 3.1.0, below the fixed floor for the known plist binary-parser advisory; npm audit omission is not a security clearance. Desktop package and native platform jobs were skipped.",
+          "observed_at": "2026-12-24T01:59:03Z",
+          "sha256": "ec17fcfd3087ea7ad2e7963535c2d3011cd3f06ab50e9098f2d77921824a5fc3"
+        },
+        {
+          "source_sha": "9c3b9b8dd5f119f74bccb47fac4c3793513312f1",
+          "evidence_url": "https://github.com/wests-cmd/kingdom/actions/runs/51487225378/artifacts/17728235464",
+          "verifier": "GitHub Actions hosted Ubuntu runner; exact PR #200 merge checkout b2672a387ba9f336a1f40659ebbaffc3714be173. Downloaded and inspected mobile audit JSON and committed package-lock; ZIP digest is diagnostic, not signed provenance.",
+          "platform": "Mobile native dependency audit; ubuntu-latest, Node 24.24.0, npm 11.21.3",
+          "command": "npm ci --ignore-scripts --no-audit --no-fund; assert locked tar@8.0.4; npm audit --package-lock-only --audit-level=moderate --json.",
+          "expected": "Committed mobile dependency lock passes unchanged moderate-or-higher audit before Android/iOS validation.",
+          "actual": "FAIL. Clean install and tar@8.0.4 assertion passed. npm audit reports 1 moderate and 1 low: semver 7.8.5 and minimatch 11.0.9. Exact lock also contains plist 3.1.1, below the fixed floor for the known plist binary-parser advisory; npm audit omission is not a security clearance. Android debug, iOS Simulator and signed distribution jobs were skipped.",
+          "observed_at": "2026-12-24T01:58:59Z",
+          "sha256": "f1f3a8a550e2ad51182ab021af739a444577105734aa62ad476ce2b1523148a6"
         }
       ]
     }
