@@ -30,7 +30,7 @@ from backend.cluster.transport import RPCSecureTransport, RPCMessage
 from backend.cluster.task_leasing import TaskLeaseManager, task_lease_manager
 from backend.memory.ingestion import knowledge_ingestor
 from backend.memory.knowledge_domains import knowledge_domain_manager
-from backend.skills.learning_engine import skill_learning_engine
+from backend.skills.learning_engine import SkillLearningEngine
 from backend.integrations.financial import financial_engine
 from backend.storage.db import db
 from backend.state import STATE
@@ -52,6 +52,8 @@ lifecycle_manager = SkillLifecycleManager(
     available_models=[],
     granted_permissions=[]
 )
+# Learning drafts and runtime discovery must share the same existing catalog.
+skill_learning_engine = SkillLearningEngine(lifecycle_manager)
 
 bundle_manager = SkillBundleManager(available_skills=[])
 learning_collector = LearningCollector()
@@ -1517,9 +1519,15 @@ def teach_new_skill(request: TeachSkillRequest):
 
 @router.post("/skills/{skill_id}/promote")
 def promote_learned_skill(skill_id: str, approval_id: str | None = None):
+    # Reject missing or untestable candidates before consuming a single-use approval.
+    if skill_id not in skill_learning_engine.lifecycle_manager.skills:
+        raise HTTPException(status_code=404, detail="Skill not found")
+    blocker = skill_learning_engine.promotion_blocker(skill_id)
+    if blocker:
+        raise HTTPException(status_code=409, detail=blocker)
     if not approval_id or not engine.security.approvals.consume(approval_id, actor_id="owner", capability="system.admin", operation="promote_skill", parameters={"skill_id": skill_id}):
         raise HTTPException(status_code=403, detail="An exact, unused human approval is required to promote this skill")
     res = skill_learning_engine.test_and_promote_skill(skill_id, governance_approved=True)
     if not res.get("success"):
-        raise HTTPException(status_code=400, detail=res.get("error"))
+        raise HTTPException(status_code=409, detail=res.get("error"))
     return res
