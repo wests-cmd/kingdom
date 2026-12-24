@@ -1677,14 +1677,15 @@
           "sha256": "f1f3a8a550e2ad51182ab021af739a444577105734aa62ad476ce2b1523148a6"
         },
         {
-          "source_sha": "d7a41cfa69b0fff2ac1a9ed0105926a957e24a46",
-          "evidence_url": "https://github.com/wests-cmd/kingdom/actions/runs/51497323307",
-          "verifier": "GitHub Actions hosted Ubuntu audit job; exact PR-head dependency lock install and unchanged npm audit gate. No downloadable audit artifact was exposed by the workflow-run artifact listing.",
-          "platform": "Desktop dependency audit; ubuntu-latest, Node 24",
-          "command": "npm ci --ignore-scripts --no-audit --no-fund; assert locked tar@8.0.4; npm audit --package-lock-only --audit-level=moderate --json.",
-          "expected": "Committed desktop dependency lock passes the unchanged moderate-or-higher audit before native packaging.",
-          "actual": "FAIL. Clean install and tar@8.0.4 assertion passed; npm audit exited 1 at the unchanged moderate threshold. Exact committed lock contains plist 3.1.0, semver 7.8.5, minimatch 11.0.9, glob 7.2.3 and tar 8.0.4. Desktop packaging and the native platform/manifest matrix were skipped. No audit exception was added.",
-          "observed_at": "2026-12-24T03:06:46Z"
+          "source_sha": "c748f5e415d2d43613e90409d15542b72e787d4d",
+          "evidence_url": "https://github.com/wests-cmd/kingdom/actions/runs/51506007354/artifacts/17734892486",
+          "verifier": "GitHub Actions hosted Ubuntu runner; artifact digest supplied by GitHub Actions artifact API; not an independent security review",
+          "platform": "Ubuntu 24.04 x86_64 hosted dependency-resolution runner",
+          "command": "Verified native release workflow run 51506007378, job 159175758564; npm ci --ignore-scripts --no-audit --no-fund, committed tar 8.0.4 assertion, then npm audit --package-lock-only --audit-level=moderate --json.",
+          "expected": "Committed desktop lock installs deterministically, retains the unchanged moderate-or-higher audit gate, and completes dependency review before native packaging.",
+          "actual": "FAIL on exact PR head c748f5e415d2d43613e90409d15542b72e787d4d. Clean install and tar 8.0.4 assertion passed; npm audit exited 1. Native release identity, platform matrix, manifest and publication jobs were skipped. Audit JSON, exact lock and dependency tree are preserved in the attached diagnostic artifact; no advisory was waived.",
+          "observed_at": "2026-12-24T04:05:52Z",
+          "sha256": "e52f67a08e4213abfb6cd8d06b8bef0b57091ce567cad450ad3ff771196c4aa9"
         },
         {
           "source_sha": "d7a41cfa69b0fff2ac1a9ed0105926a957e24a46",
