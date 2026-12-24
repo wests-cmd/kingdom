@@ -1730,6 +1730,17 @@
           "actual": "CORRECTION: the official affected range is >=5.0.0 and <5.0.1; patched version is 5.0.1. Locked plist 3.1.0 and 3.1.1 are outside this advisory range. Earlier DEP-01 evidence statements treating all plist versions below 5.0.1 as affected were incorrect and are superseded by this correction. This does not clear npm audit: exact PR #200 desktop and mobile audits still fail on other dependency findings; DEP-01 remains IN_PROGRESS.",
           "observed_at": "2026-12-24T21:05:42Z",
           "sha256": "9d2fb05ca7a91dd48ddbfb567f7dd5cb038672e39fdac04708f9732f57284316"
+        },
+        {
+          "source_sha": "e771f4f604feba2fb1dbf39fbb554d4982538c15",
+          "evidence_url": "https://github.com/isaacs/minimatch/security/advisories/GHSA-x3pc-7mcg-p4r2",
+          "verifier": "Minimatch maintainer's published GitHub security advisory; exact affected and patched version fields reviewed 2026-12-24.",
+          "platform": "Upstream npm advisory scope review against current mobile lock and the separate PR #281 candidate.",
+          "command": "Inspect GHSA-x3pc-7mcg-p4r2 affected and patched version fields; compare the current 11.0.9 lock and PR #281 proposed 11.0.10.",
+          "expected": "Determine the current safe minimatch floor before forward-porting PR #281.",
+          "actual": "The maintainer advisory identifies >=11.0.8 and <11.0.14 as affected, with 11.0.14 patched. Current mobile lock minimatch 11.0.9 and PR #281's proposed 11.0.10 are both affected by this newer advisory; therefore PR #281 is not a safe drop-in and must not be forward-ported as-is. The same mobile audit also reports semver 7.8.5; upstream GHSA-rfgr-cjwv-66j6 fixes the 7.x line at 7.8.6. This is advisory research, not a dependency remediation or audit pass; DEP-01 remains IN_PROGRESS.",
+          "observed_at": "2026-12-24T21:05:42Z",
+          "sha256": "d6356965d046d27d859a0e37064c758330f72839487b07eee3cbee359d3a65f1"
         }
       ]
     }
