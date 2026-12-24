@@ -1719,6 +1719,17 @@
           "actual": "FAIL. Clean install and tar@8.0.4 assertion passed; npm audit exited 1. The exact branch lock contains plist 3.1.1, semver 7.8.5, minimatch 11.0.9, glob 14.0.6 and tar 8.0.4. Upstream advisories identify plist <5.0.1 as affected by GHSA-rwwr-mcmf-whxp (High) and semver <7.8.6 in the 7.x line as affected by GHSA-rfgr-cjwv-66j6 (Moderate). Android debug, Android signed, iOS Simulator and signed device jobs were skipped. Audit artifact ZIP SHA-256 8438f8439e84011ccc4693b7f1a6b374b762aee4be8067595bb58e0d509b9a74; the archive is diagnostic evidence, not a security attestation.",
           "observed_at": "2026-12-24T05:08:18Z",
           "sha256": "8438f8439e84011ccc4693b7f1a6b374b762aee4be8067595bb58e0d509b9a74"
+        },
+        {
+          "source_sha": "ed88033e4001070007c61fdd087025bbb832ac03",
+          "evidence_url": "https://github.com/advisories/GHSA-rwwr-mcmf-whxp",
+          "verifier": "GitHub Advisory Database; manual source-scope review of affected and patched version fields, updated 2026-12-23.",
+          "platform": "Upstream npm advisory scope review against the committed desktop and mobile lockfiles.",
+          "command": "Inspect the GitHub-reviewed GHSA-rwwr-mcmf-whxp affected-version and patched-version fields; compare the declared semver range with locked plist versions.",
+          "expected": "Classify whether plist 3.1.0 and 3.1.1 are within the advisory's affected range.",
+          "actual": "CORRECTION: the official affected range is >=5.0.0 and <5.0.1; patched version is 5.0.1. Locked plist 3.1.0 and 3.1.1 are outside this advisory range. Earlier DEP-01 evidence statements treating all plist versions below 5.0.1 as affected were incorrect and are superseded by this correction. This does not clear npm audit: exact PR #200 desktop and mobile audits still fail on other dependency findings; DEP-01 remains IN_PROGRESS.",
+          "observed_at": "2026-12-24T21:05:42Z",
+          "sha256": "9d2fb05ca7a91dd48ddbfb567f7dd5cb038672e39fdac04708f9732f57284316"
         }
       ]
     }
