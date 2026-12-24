@@ -1631,6 +1631,28 @@
           "actual": "FAIL. Clean lock install and tar@8.0.4 assertion passed; npm audit exited 1 at unchanged moderate threshold. Exact committed lock inspection confirms plist 3.1.1, semver 7.8.5, minimatch 11.0.9, glob 14.0.6, simple-plist 1.3.1, native-run 2.0.3 and xcode 4.0.0. Android debug, iOS Simulator and signed distribution jobs were skipped; no mobile platform build was verified.",
           "observed_at": "2026-12-23T22:08:53Z",
           "sha256": "6732ef8ca74a3f5dad5510297e740df1a1793b9ed780c75691a53373112006a0"
+        },
+        {
+          "source_sha": "b59de056f26d3a4d088d03e448a28d65cf140130",
+          "evidence_url": "https://github.com/wests-cmd/kingdom/actions/runs/51479362095/artifacts/17725141032",
+          "verifier": "GitHub Actions hosted Ubuntu runner; uploaded ZIP digest identifies raw audit evidence, not signed provenance.",
+          "platform": "ubuntu-latest, Node 24.24.0, npm 11.21.3; desktop dependency audit",
+          "command": "npm ci --ignore-scripts --no-audit --no-fund; verify locked tar@8.0.4; npm audit --package-lock-only --audit-level=moderate --json.",
+          "expected": "Committed desktop dependency lock passes unchanged moderate-or-higher npm audit before native packaging.",
+          "actual": "FAIL. Clean install and tar@8.0.4 assertion passed. Audit exited 1 with 5 moderate and 1 low findings. Exact audit JSON and committed lock were preserved in artifact 17725141032 (ZIP SHA-256 2ccb452ee534b23a108780a43260e1cbda8bf80febf87e509b3dd80fcab83a5c). Native packaging jobs were skipped. No advisory was waived.",
+          "observed_at": "2026-12-24T01:07:40Z",
+          "sha256": "2ccb452ee534b23a108780a43260e1cbda8bf80febf87e509b3dd80fcab83a5c"
+        },
+        {
+          "source_sha": "b59de056f26d3a4d088d03e448a28d65cf140130",
+          "evidence_url": "https://github.com/wests-cmd/kingdom/actions/runs/51479361994/artifacts/17723483039",
+          "verifier": "GitHub Actions hosted Ubuntu runner; uploaded ZIP digest identifies raw audit evidence, not signed provenance.",
+          "platform": "ubuntu-latest, Node 24.24.0, npm 11.21.3; mobile dependency audit",
+          "command": "npm ci --ignore-scripts --no-audit --no-fund; verify locked tar@8.0.4; npm audit --package-lock-only --audit-level=moderate --json.",
+          "expected": "Committed mobile dependency lock passes unchanged moderate-or-higher npm audit before Android/iOS validation.",
+          "actual": "FAIL. Clean install and tar@8.0.4 assertion passed; npm audit exited 1. Exact audit JSON and committed lock were preserved in artifact 17723483039 (ZIP SHA-256 c311a9f65e7e3bbce8fe2e94aa1cf8cd39a24b7cb3bca2f066169da8b814bcfe). Android debug, Android signed and iOS simulator/device jobs were skipped. Advisory counts were not emitted in the decoded job log and are not inferred here.",
+          "observed_at": "2026-12-24T01:07:22Z",
+          "sha256": "c311a9f65e7e3bbce8fe2e94aa1cf8cd39a24b7cb3bca2f066169da8b814bcfe"
         }
       ]
     }
