@@ -1708,6 +1708,27 @@
           "actual": "FAIL on exact PR head c748f5e415d2d43613e90409d15542b72e787d4d. Clean install and tar 8.0.4 assertion passed; npm audit reported 1 moderate semver finding (7.0.0–7.8.5) and 1 low minimatch finding (11.0.6–11.0.9). Android debug, Android signed, iOS Simulator and signed device jobs were skipped. Exact audit JSON, committed lock and dependency tree are preserved in this diagnostic artifact; no advisory was waived.",
           "observed_at": "2026-12-24T04:05:53Z",
           "sha256": "3b055ec39d08fcdeb5239383a554ecd23744b5efe2cfbf3c78060bcfa875be0d"
+        },
+        {
+          "source_sha": "6e2937a8dfdd651b8e74468714781b266c65eeb8",
+          "evidence_url": "https://github.com/wests-cmd/kingdom/actions/runs/51514958110",
+          "verifier": "GitHub Actions hosted Ubuntu runner; source lockfiles independently inspected through GitHub contents API; not an independent security review",
+          "platform": "Desktop dependency lock; PR #200 exact merge checkout 3706fa30ff085d42d086d435ceb29b5df194ffc0; Node 24.24.0 / npm 11.21.3",
+          "command": "npm ci --ignore-scripts --no-audit --no-fund; assert locked tar@8.0.4; npm audit --package-lock-only --audit-level=moderate --json.",
+          "expected": "Committed desktop lock passes the unchanged moderate-or-higher audit before native packaging; native platform build and manifest jobs execute.",
+          "actual": "FAIL. Clean install and tar@8.0.4 assertion passed; npm audit exited 1 and the unchanged moderate-or-higher gate failed. Native platform package, manifest and publication jobs were skipped. The exact branch lock contains plist 3.1.0, semver 7.8.5, minimatch 11.0.9, glob 7.2.3 and tar 8.0.4. Upstream advisories identify plist <5.0.1 as affected by GHSA-rwwr-mcmf-whxp (High) and semver <7.8.6 in the 7.x line as affected by GHSA-rfgr-cjwv-66j6 (Moderate). The audit JSON was redirected to a file and the desktop artifact-upload step was skipped, so this run's exact npm audit finding count is not asserted. No native package was produced.",
+          "observed_at": "2026-12-24T05:08:17Z"
+        },
+        {
+          "source_sha": "6e2937a8dfdd651b8e74468714781b266c65eeb8",
+          "evidence_url": "https://github.com/wests-cmd/kingdom/actions/runs/51514958120/artifacts/17738563037",
+          "verifier": "GitHub Actions hosted Ubuntu runner; audit artifact uploaded and ZIP digest recorded; exact lockfile independently inspected through GitHub contents API; not signed provenance or independent security attestation",
+          "platform": "Mobile native dependency lock; PR #200 exact merge checkout 3706fa30ff085d42d086d435ceb29b5df194ffc0; Node 24.24.0 / npm 11.21.3",
+          "command": "npm ci --ignore-scripts --no-audit --no-fund; assert locked tar@8.0.4; npm audit --package-lock-only --audit-level=moderate --json.",
+          "expected": "Committed mobile lock passes unchanged moderate-or-higher audit before Android/iOS validation.",
+          "actual": "FAIL. Clean install and tar@8.0.4 assertion passed; npm audit exited 1. The exact branch lock contains plist 3.1.1, semver 7.8.5, minimatch 11.0.9, glob 14.0.6 and tar 8.0.4. Upstream advisories identify plist <5.0.1 as affected by GHSA-rwwr-mcmf-whxp (High) and semver <7.8.6 in the 7.x line as affected by GHSA-rfgr-cjwv-66j6 (Moderate). Android debug, Android signed, iOS Simulator and signed device jobs were skipped. Audit artifact ZIP SHA-256 8438f8439e84011ccc4693b7f1a6b374b762aee4be8067595bb58e0d509b9a74; the archive is diagnostic evidence, not a security attestation.",
+          "observed_at": "2026-12-24T05:08:18Z",
+          "sha256": "8438f8439e84011ccc4693b7f1a6b374b762aee4be8067595bb58e0d509b9a74"
         }
       ]
     }
