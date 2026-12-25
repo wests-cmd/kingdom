@@ -49,27 +49,21 @@ class RPCSecureTransport:
         self.identity = node_identity
         self._processed_msg_ids: set = set()
 
-    def _is_replayed_msg_id(self, msg_id: str, sender_id: str, timestamp: float) -> bool:
+    def _record_processed_msg_id(self, msg_id: str, sender_id: str, timestamp: float) -> Optional[bool]:
+        # The unique durable insert is the replay authority. A separate SELECT
+        # before it adds a read/close cycle, permits races, and lets unauthenticated
+        # message IDs probe the replay ledger before their signature is checked.
+        # False means a confirmed duplicate; None means durable admission failed.
         if msg_id in self._processed_msg_ids:
-            return True
+            return False
         try:
             from backend.storage.db import db
             with db.get_connection() as conn:
-                cursor = conn.cursor()
-                cursor.execute("SELECT 1 FROM rpc_replay WHERE msg_id = ?", (msg_id,))
-                if cursor.fetchone():
-                    self._processed_msg_ids.add(msg_id)
-                    return True
-        except Exception:
-            return True  # Fail closed when the replay ledger cannot be read.
-        return False
-
-    def _record_processed_msg_id(self, msg_id: str, sender_id: str, timestamp: float):
-        try:
-            from backend.storage.db import db
-            with db.get_connection() as conn:
-                inserted = conn.execute("INSERT INTO rpc_replay(msg_id,sender_id,timestamp,expires_at) VALUES(?,?,?,?) ON CONFLICT(msg_id) DO NOTHING",
-                                        (msg_id, sender_id, timestamp, timestamp + MAX_TIME_SKEW_SECONDS))
+                inserted = conn.execute(
+                    "INSERT INTO rpc_replay(msg_id,sender_id,timestamp,expires_at) "
+                    "VALUES(?,?,?,?) ON CONFLICT(msg_id) DO NOTHING",
+                    (msg_id, sender_id, timestamp, timestamp + MAX_TIME_SKEW_SECONDS),
+                )
                 conn.commit()
                 if inserted.rowcount != 1:
                     return False
@@ -78,7 +72,7 @@ class RPCSecureTransport:
                 self._processed_msg_ids.clear()
             return True
         except Exception:
-            return False
+            return None
 
     def create_signed_message(self, target_id: str, msg_type: str, payload: Dict[str, Any]) -> Dict[str, Any]:
         msg = RPCMessage(sender_id=self.identity.node_id, target_id=target_id, msg_type=msg_type, payload=payload)
@@ -103,10 +97,13 @@ class RPCSecureTransport:
         sender_id = message_dict.get("sender_id", "")
         timestamp = message_dict.get("timestamp", 0)
 
-        if not msg_id or self._is_replayed_msg_id(msg_id, sender_id, timestamp):
-            return {"valid": False, "error": "Replay attack detected or duplicate message ID."}
-
-        timestamp = message_dict.get("timestamp", 0)
+        if not isinstance(msg_id, str) or not msg_id or len(msg_id) > 128 or not isinstance(sender_id, str) or not sender_id:
+            return {"valid": False, "error": "Malformed RPC message identity."}
+        if type(timestamp) not in (int, float):
+            return {"valid": False, "error": "Malformed RPC message timestamp."}
+        import math
+        if not math.isfinite(timestamp):
+            return {"valid": False, "error": "Malformed RPC message timestamp."}
         now = time.time()
         if abs(now - timestamp) > MAX_TIME_SKEW_SECONDS:
             return {"valid": False, "error": f"Message timestamp expired or clock skew too large. Timestamp: {timestamp}, Now: {now}"}
@@ -145,8 +142,8 @@ class RPCSecureTransport:
             return {"valid": False, "error": f"Unknown or unauthenticated sender node {sender_id}. Public identity missing."}
 
         sig_hex = message_dict.get("signature")
-        if not sig_hex:
-            return {"valid": False, "error": "Missing signature in RPC message."}
+        if not isinstance(sig_hex, str) or not sig_hex:
+            return {"valid": False, "error": "Missing signature or invalid signature in RPC message."}
 
         try:
             sig_bytes = bytes.fromhex(sig_hex)
@@ -172,9 +169,14 @@ class RPCSecureTransport:
             event_bus.publish("security.rpc_invalid_signature", {"sender_id": sender_id, "msg_id": msg_id}, source="rpc_transport")
             return {"valid": False, "error": "Invalid cryptographic signature."}
 
-        # Cache and persist msg_id to prevent replay attacks
-        if not self._record_processed_msg_id(msg_id, sender_id, timestamp):
-            return {"valid": False, "error": "Duplicate message or unavailable durable replay ledger"}
+        # Persist replay admission only after the sender's identity and signature
+        # have been verified. The insert's primary-key constraint arbitrates
+        # concurrent duplicates across independent controller processes.
+        replay_admitted = self._record_processed_msg_id(msg_id, sender_id, timestamp)
+        if replay_admitted is False:
+            return {"valid": False, "error": "Replay attack detected: duplicate message ID."}
+        if replay_admitted is None:
+            return {"valid": False, "error": "Durable replay ledger unavailable; RPC rejected."}
 
         return {
             "valid": True,

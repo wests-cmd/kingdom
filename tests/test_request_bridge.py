@@ -120,6 +120,8 @@ def test_real_provider_http_failure_persists_safe_diagnostic(tmp_path, monkeypat
 
     service, _, agents = setup(tmp_path)
     monkeypatch.setattr('backend.storage.db.db', service.db)
+    # This fixture verifies provider-error handling, not model fit on the CI host.
+    monkeypatch.setattr('backend.models.capacity.require_local_headroom', lambda profile: None)
     instance = ThreadingHTTPServer(('127.0.0.1', 0), Handler)
     thread = threading.Thread(target=instance.serve_forever, daemon=True)
     thread.start()
@@ -431,6 +433,7 @@ def test_request_preserves_required_coding_evidence_in_native_session(tmp_path, 
     assert native['model_profile'] == 'explicit-model'
     assert native['allow_process'] is False
     assert native['workspace'] == 'projects/a'
+    assert native['request_origin']=={'request_id':saved['id'],'project_scope':data['project_scope'],'session_scope':data['session_scope']}
     assert native['tool_count'] == 0
 
 def test_request_input_accepts_only_known_required_tools():

@@ -45,7 +45,7 @@ def test_offload_skips_low_battery_even_with_idle_cpu(monkeypatch):
 def test_worker_rechecks_battery_before_executing_a_lease(monkeypatch):
     from backend.cluster.knight_daemon import KnightDaemon
     worker=KnightDaemon.__new__(KnightDaemon);worker.node_id='portable';worker.granted_capabilities=['compute']
-    task={'id':'leased','lease_id':'lease','fencing_token':1,'metadata':{'tool':'text.analyze@1.0.0'}}
+    task={'id':'leased','status':'leased','lease_id':'lease','fencing_token':1,'metadata':{'tool':'text.analyze@1.0.0'}}
     submitted=[]
     def rpc(kind,payload):
         if kind=='task_poll':return {'tasks':[task]}

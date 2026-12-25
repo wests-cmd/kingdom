@@ -23,6 +23,8 @@ class EventBus:
         data: dict[str, Any] | None = None,
         source: str = "system",
         task_id: str | None = None,
+        *,
+        persist: bool = True,
         **extra: Any,
     ) -> dict[str, Any]:
         event_id = str(uuid4())
@@ -51,14 +53,15 @@ class EventBus:
             **extra,
         }
         self._history.append(event)
-        try:
-            repository = self._repository
-            if repository is None:
-                from backend.storage.repository import event_repo
-                repository = event_repo
-            repository.save(event)
-        except Exception:
-            pass
+        if persist:
+            try:
+                repository = self._repository
+                if repository is None:
+                    from backend.storage.repository import event_repo
+                    repository = event_repo
+                repository.save(event)
+            except Exception:
+                pass
 
         for callback in tuple(self._callbacks):
             try:

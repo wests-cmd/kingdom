@@ -6,12 +6,17 @@ from backend.runtime.request_service import RequestService
 from backend.runtime.durable_automation import DurableAutomations
 from backend.runtime.scheduled_runner import ScheduledRunner
 from backend.memory.portable_vault import PortableVault,project_identity,clean_text
+from backend.memory.tiered_vault import configured_vault
 
 class NoInference:
  async def chat(self,*args):raise AssertionError('Deterministic automation invoked inference')
 
 @pytest.mark.asyncio
-async def test_real_scheduled_request_executes_once_then_exports_answer(tmp_path):
+async def test_real_scheduled_request_executes_once_then_exports_answer(tmp_path,monkeypatch):
+ # This test exercises the local configured archive, not an ambient host vault.
+ monkeypatch.delenv('KINGDOM_VAULT_ROOT',raising=False)
+ monkeypatch.delenv('KINGDOM_VAULT_ID',raising=False)
+ monkeypatch.setenv('KINGDOM_HOT_CACHE_BYTES',str(8*1024*1024))
  db=Database(tmp_path/'work.db')
  engine=SimpleNamespace(execution_policy=SimpleNamespace(get=lambda:{'level':4}),events=SimpleNamespace(publish=lambda *a:None),status=lambda:{'running':True},tasks=SimpleNamespace(list=lambda:[]))
  bridge=RequestService(db,engine,NoInference(),None)
@@ -24,7 +29,9 @@ async def test_real_scheduled_request_executes_once_then_exports_answer(tmp_path
  assert len(records)==1 and records[0]['status']=='completed'
  await runner.execute_pending(4)
  assert len(bridge.list('automation-sample','projects/sample'))==1
- files=PortableVault(db).export(project_identity('projects/sample'))
+ vault=configured_vault(db)
+ assert vault.status()['archive']=='local'
+ files=vault.export(project_identity('projects/sample'))
  assert len(files)==1 and '# Answer' in next(iter(files.values()))
  assert scheduled.receipts('sample',item['id'])[0]['autorun'] is True
 

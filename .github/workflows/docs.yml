@@ -6,6 +6,7 @@ on:
       - 'README.md'
       - 'docs/**'
       - 'scripts/check_docs.py'
+      - 'scripts/check_download_inventory.py'
       - '.github/workflows/docs.yml'
   push:
     branches: ['main']
@@ -13,18 +14,29 @@ on:
       - 'README.md'
       - 'docs/**'
       - 'scripts/check_docs.py'
+      - 'scripts/check_download_inventory.py'
       - '.github/workflows/docs.yml'
 
 permissions:
   contents: read
+  actions: read
+  pull-requests: read
 
 jobs:
   documentation:
     runs-on: ubuntu-latest
-    timeout-minutes: 3
+    timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - run: python scripts/check_docs.py
+      - name: Check repository documentation navigation
+        run: python scripts/check_docs.py
+      - name: Check stable and preview channel structure
+        run: python scripts/check_download_inventory.py --offline
+      - name: Compare README against live release and preview artifact inventory
+        if: github.ref == 'refs/heads/main' || (github.event_name == 'pull_request' && github.event.pull_request.number == 200)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python scripts/check_download_inventory.py --live
