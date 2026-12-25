@@ -128,3 +128,45 @@ Report a short audit with **branch and exact commit**, **files changed**, **user
 For each claim use: **CLAIM → SOURCE → REAL PATH → TEST → OBSERVED RESULT → LIMITATION → NEXT ACTION**.
 
 Never write “all fixed” unless all advertised release requirements have evidence. Never make a deadline or iteration count the definition of done. Prefer a small verified improvement over a large unverifiable rewrite. Continue across workstreams until the evidence gates support the desired release scope.
+
+## 10. Owner-authorized v1.3.0 whole-product continuation and source intake (2026-12-25)
+
+This continuation supersedes any narrower track-only priority. It extends the existing loop and ledger; it does not create a second backlog, scheduler, identity system, authorization authority, updater, or evidence store.
+
+### Whole-product scope
+
+Inspect and reconcile the actual callers and state transitions across legacy modules, runtime, authentication/governance, planning, tasks, missions, harnesses, models and Model Matrix, MCP/API/CLI/SDK, Knights and fleet identity, scheduler/resource admission/leases, persistent sessions and agent activity, memory/knowledge/skills, self-building and work programmes, web/frontend/websocket, Electron desktop, mobile companion, Centipede/Segmentor contracts, observability, Docker/deployment, data migration, installation, upgrade, rollback, and all release channels. The user journey to prove is:
+
+`front door → authenticated owner → reviewed objective → durable identity/operation → existing policy/capability/lease → real effect → independent receipt/acceptance → consistent UI/knowledge → restart/recovery`
+
+Reuse and revise existing components before adding any new component. LifeOS and Herdr are design references only. Inspect upstream source and license before any reuse; do not introduce mandatory dependencies or import sibling repositories' private internals.
+
+### Source archive and remaining-file upload protocol
+
+A statement that local work was uploaded requires actual source bytes. Before uploading, inspect current conversation attachments, the user's Library and the mounted workspace for the exact supplied archive or files. Use a real file reference and verify that its bytes can be read. Do not infer a sandbox path from a filename or an earlier conversation summary.
+
+For every supplied archive:
+1. Record the archive name, byte size and SHA-256; inspect the complete archive tree before extraction or upload.
+2. Reject path traversal, symlinks escaping the project, credentials, `.env`, private keys, tokens, owner data, databases, local logs, caches, `node_modules`, build outputs, temporary files and machine-specific state.
+3. Compare candidate paths and contents against the exact current PR head and existing Git blobs. Upload only genuinely missing, reviewed Kingdom source, tests, documentation or required assets; exclude unrelated projects and old audit exports.
+4. Prefer a focused commit on the authorized PR branch or a separate review branch. Use current blob SHAs and the exact expected branch head. For a multi-file commit, create the tree and commit with the inspected head as parent, then advance only with a non-forced expected-SHA update. Never overwrite concurrent changes or force-push.
+5. Run the relevant source, regression, documentation, build and security checks on the resulting exact commit. Record what was uploaded, omitted and not tested in the existing PR discussion.
+
+If no archive or file bytes are available, record the exact missing input and ask the owner to attach it. Do not fabricate files, upload unrelated material, or claim the remainder was transferred. The existing source changes already present on a PR are not evidence that unprovided local modifications were uploaded.
+
+### Security and integration ordering
+
+P0 work includes dependency and CodeQL findings, authorization bypass, unsafe effects, data loss and false-success/release publication. P1 work includes the complete task/harness retry path, controller-owned fleet-wide heavy-job admission, lease/fencing/revocation, process-stop proof, persistent recovery, native/mobile packaging and data migration. P2 usability/performance and P3 optional features follow dependency order. Continue independent safe work when physical hardware, signing, credentials or owner approval is unavailable; record `BLOCKED` or `NEEDS_EXTERNAL_EVIDENCE`, never `VERIFIED`.
+
+For the current dependency investigation, verify maintainer advisories and registry metadata directly, including package tarball integrity and transitive dependency versions. The 2026-12-25 minimatch advisory GHSA-69rp-mmxg-f33g lists 11.0.0–11.0.22 as affected and 11.0.23 as patched metadata, while the advisory narrative and package publication evidence were inconsistent at discovery time. Do not claim a fixed version is published until npm metadata and tarball integrity are verified. Test clean installs, actual Electron/Capacitor consumers, adversarial cache/memory behavior, and unchanged audit thresholds. Resolve all CodeQL alerts by inspecting their actual source locations and dataflows. Never suppress findings or lower the moderate-or-higher audit gate to obtain a green build.
+
+Preserve the single Laptop 2 controller and its authoritative database; DT1 remains a worker and must never open the controller SQLite file. A caller-selected local database is not proof of active controller identity. Keep direct Model Matrix execution fail-closed until it uses an existing authenticated controller-issued task/lease or authenticated local IPC. Do not create a second scheduler or resource coordinator.
+
+### Release and independent review
+
+Keep development, opt-in preview, and stable channels distinct. Stable v1.2.11 tags/assets and rollback path remain immutable. No merge or publication until exact-head required workflows, security review, native/mobile packaging, artifact manifest and expiry checks, real small (≤3B), medium (>3–13B), and large (>13B) model evidence, installed upgrade/rollback, and physical multi-computer acceptance are satisfied. Eight installed-security gates remain unverified until actual installed evidence exists.
+
+Perform a second-stage simulated role review covering Product, Tech Lead, Front-End, Back-End, Full-Stack, UX, QA, Platform/DevOps, Delivery, Business Analysis, Data/AI, Security and Network. This is a structured challenge, not human approval. Security and Network retain veto over unproven sensitive boundaries; QA and Platform veto unverified release claims. Q-Man challenges the source-to-effect proof; D-Man attacks replay, stale identity, concurrency, crash, partial effect, timeout, network partition, revocation, resource exhaustion, migration and rollback.
+
+At each checkpoint report exact source/base SHAs, files actually changed, upload provenance, commands/tests actually executed, observed outcomes, checks not run, artifact URL/expiry, unresolved ledger dependencies, and the next bounded task. Avoid duplicate unchanged reports and never infer a test pass from a skipped job, a documentation update, a source diff, or a prior commit.
+
