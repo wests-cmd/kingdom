@@ -17,6 +17,10 @@ The [repository README](../README.md) provides one-click installer downloads and
 - [Same-connection native analysis](NATIVE_ANALYSIS_RETURN.md): signed results without a reverse worker connection, with existing compute grants and leases.
 - [Automation supervision](automation-handover.md): inspect an explicitly connected runner and bounded handover evidence.
 
+## User workspace product
+
+- [User workspace product blueprint](USER_WORKSPACE_PRODUCT_BLUEPRINT.md), [integration map](USER_WORKSPACE_INTEGRATION.md), [user journeys](USER_WORKSPACE_JOURNEYS.md), [implementation roadmap](USER_WORKSPACE_ROADMAP.md) and [product refinement standard](USER_WORKSPACE_PRODUCT_STANDARD.md): user-facing app direction mapped to existing Kingdom surfaces; proposals remain distinct from implemented evidence.
+
 ## Develop and integrate
 
 - [Architecture](ARCHITECTURE.md) and [development](DEVELOPMENT.md).
