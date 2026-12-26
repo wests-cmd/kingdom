@@ -94,23 +94,36 @@ jobs:
           path: apps/mobile/native/platform-output/android/
   ios-simulator:
     name: iOS Simulator app (not for iPhone distribution)
-    runs-on: macos-15
-
+    runs-on: xcode-27
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 24
+      - name: Record Xcode and SwiftPM toolchain
+        run: |
+          xcodebuild -version
+          swift --version
       - run: npm ci && npm test && npm run build && npx cap sync ios
         working-directory: apps/mobile/native
-      - name: Build simulator app
+      - name: Build simulator app with one isolated SwiftPM resolution
         working-directory: apps/mobile/native
+        shell: bash
         run: |
+          set -euo pipefail
+          test -s ios/App/CapApp-SPM/Package.swift
+          mkdir -p platform-output/ios-simulator
+          mkdir -p "$RUNNER_TEMP/kingdom-swiftpm-cache" "$RUNNER_TEMP/kingdom-swiftpm-checkouts"
+          # Let Xcode resolve the generated local CapApp-SPM reference and its
+          # transitive dependencies in the same build invocation. Disabling
+          # automatic resolution after a separate SwiftPM resolve left Xcode
+          # unable to bind the CapApp-SPM product in the previous CI attempt.
           xcodebuild -project ios/App/App.xcodeproj -scheme App -configuration Release \
             -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' \
+            -packageCachePath "$RUNNER_TEMP/kingdom-swiftpm-cache" \
+            -clonedSourcePackagesDirPath "$RUNNER_TEMP/kingdom-swiftpm-checkouts" \
             -derivedDataPath build/ios-simulator CODE_SIGNING_ALLOWED=NO build
-          mkdir -p platform-output/ios-simulator
           ditto -c -k --sequesterRsrc --keepParent build/ios-simulator/Build/Products/Release-iphonesimulator/App.app platform-output/ios-simulator/kingdom-ios-simulator.zip
           shasum -a 256 platform-output/ios-simulator/kingdom-ios-simulator.zip > platform-output/ios-simulator/SHA256SUMS
       - name: Boot iPhone Simulator and smoke test Kingdom
