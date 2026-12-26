@@ -19,7 +19,9 @@ class DummyRepo:
 
 
 def test_task_lease_manager_fencing_and_expiration(tmp_path):
-    mgr = TaskLeaseManager(default_lease_ttl_sec=0.2, database=Database(tmp_path / "leases.db"))
+    # Keep the fencing assertion independent of slow Windows/macOS CI scheduling.
+    # Expiration is tested deterministically below by advancing the persisted deadline.
+    mgr = TaskLeaseManager(default_lease_ttl_sec=60.0, database=Database(tmp_path / "leases.db"))
 
     # 1. Issue initial lease to Node A
     lease1 = mgr.issue_lease("task_100", "node_A", "compute.gpu")
@@ -44,8 +46,14 @@ def test_task_lease_manager_fencing_and_expiration(tmp_path):
     # Valid execution on Node B with active fencing token 2
     assert mgr.validate_lease_execution("task_100", "node_B", fencing_token=2) is True
 
-    # 5. Lease expiration test
-    time.sleep(0.25)
+    # 5. Lease expiration test: expire the durable row directly rather than
+    # sleeping across a scheduler-dependent wall-clock interval.
+    with mgr.db.get_connection() as conn:
+        conn.execute(
+            "UPDATE leases SET expires_at=? WHERE task_id=? AND fencing_token=?",
+            (time.time() - 1, "task_100", 2),
+        )
+        conn.commit()
     with pytest.raises(PermissionError, match="has expired"):
         mgr.validate_lease_execution("task_100", "node_B", fencing_token=2)
 
