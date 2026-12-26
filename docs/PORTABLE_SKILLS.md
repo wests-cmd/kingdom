@@ -31,3 +31,10 @@ separate requirements for acting on any instruction.
 
 Documents persist in Kingdom SQLite, scoped to the importing identity. They may
 contain private context: do not publish exports without reviewing them for secrets.
+
+
+## Learning from examples
+
+The owner-authenticated `POST /skills/teach` endpoint creates an **untrusted draft descriptor** only. It records a digest and example count, not the submitted example text; it grants no permissions and does not create executable code. Readiness remains blocked while `execution_enabled` is false.
+
+A human approval by itself is not a test result. The current learning endpoint therefore does not promote a descriptor to ACTIVE: it requires an executable artifact, isolated execution, and an independently verified receipt, none of which this metadata-only path currently produces. `SkillTestHarness` reports `NOT_RUN` until a real isolated adapter exists, and `SkillInstaller.execute_skill` reports `NOT_EXECUTED` rather than claiming an effect it did not perform.
