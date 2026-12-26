@@ -10,11 +10,34 @@ router = APIRouter(prefix='/harnesses', dependencies=[Depends(require_owner)])
 @router.get('/discovery')
 def discovery():
     import shutil
-    presets=[('hermes','Hermes',['chat','-q','{prompt}'],'https://hermes-agent.nousresearch.com/docs/user-guide/cli'),
-             ('claude','Claude Code',['-p','{prompt}'],'https://code.claude.com/docs/en/headless'),
-             ('codex','Codex CLI',['exec','--sandbox','read-only','--','{prompt}'],'https://developers.openai.com/codex/noninteractive/')]
-    return {'presets':[{'kind':kind,'name':name,'executable':shutil.which(kind),'arguments':args,'documentation':url} for kind,name,args,url in presets],
-            'notice':'Discovery checks this Kingdom host only. Installed does not mean signed in or tested. Credentials stay in the selected harness. No program is started or permission changed.'}
+    presets = [
+        {'id': 'hermes', 'adapter': 'hermes', 'execution_mode': 'custom',
+         'name': 'Hermes CLI', 'executable': shutil.which('hermes'),
+         'arguments': ['chat', '-q', '{prompt}'],
+         'documentation': 'https://hermes-agent.nousresearch.com/docs/user-guide/cli'},
+        {'id': 'codex-review', 'adapter': 'codex', 'execution_mode': 'read_only',
+         'name': 'Codex · read-only reviewer', 'executable': shutil.which('codex'),
+         'arguments': ['exec', '--sandbox', 'read-only', '--ask-for-approval', 'never', '{prompt}'],
+         'documentation': 'https://developers.openai.com/codex/noninteractive/'},
+        {'id': 'codex-work', 'adapter': 'codex', 'execution_mode': 'workspace_write',
+         'name': 'Codex · workspace implementer', 'executable': shutil.which('codex'),
+         'arguments': ['exec', '--sandbox', 'workspace-write', '--ask-for-approval', 'never', '{prompt}'],
+         'documentation': 'https://developers.openai.com/codex/noninteractive/'},
+        {'id': 'claude-review', 'adapter': 'claude', 'execution_mode': 'read_only',
+         'name': 'Claude Code · plan reviewer', 'executable': shutil.which('claude'),
+         'arguments': ['-p', '--permission-mode', 'plan', '{prompt}'],
+         'documentation': 'https://code.claude.com/docs/en/headless'},
+        {'id': 'claude-work', 'adapter': 'claude', 'execution_mode': 'workspace_write',
+         'name': 'Claude Code · edit worker', 'executable': shutil.which('claude'),
+         'arguments': ['-p', '--permission-mode', 'acceptEdits', '{prompt}'],
+         'documentation': 'https://code.claude.com/docs/en/headless'},
+    ]
+    return {
+        'presets': presets,
+        'notice': ('Discovery checks this Kingdom host only. Installed does not mean authenticated or inference-tested. '
+                   'Profiles use the selected CLI account and its existing limits. No API key is copied into Kingdom. '
+                   'Provider permission modes are not an operating-system sandbox.'),
+    }
 
 def service():
     from backend.api import engine

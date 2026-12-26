@@ -21,11 +21,13 @@ def test_profile_edits_do_not_change_queued_exact_command(tmp_path,monkeypatch):
     monkeypatch.setenv('KINGDOM_WORKSPACE',str(tmp_path/'workspace'))
     service=HarnessService(engine(),Database(tmp_path/'profiles.db'))
     service.save('python',HarnessConfig(name='Example harness',argv=[sys.executable,'-c','print("old")','{prompt}']))
-    task=service.submit('python','literal input')
+    prompt='first line\nsecond line'
+    task=service.submit('python',prompt)
     service.save('python',HarnessConfig(name='Changed',argv=[sys.executable,'-c','print("new")','{prompt}']))
     assert task['metadata']['tool']=='harness.run@1.0.0'
     assert task['metadata']['actor']=='owner'
-    assert task['metadata']['tool_parameters']['argv'][-2:]==['print("old")','literal input']
+    assert 'subtasks' not in task['metadata']
+    assert task['metadata']['tool_parameters']['argv'][-1]==prompt
 
 def test_harness_configuration_rejects_secrets_and_bad_placeholder(tmp_path):
     service=HarnessService(engine(),Database(tmp_path/'profiles.db'))
@@ -75,3 +77,13 @@ def test_structured_harness_real_subprocess_creates_only_bounded_proposals(tmp_p
     result=run_harness({'argv':[sys.executable,'-c',program],'cwd':'projects/fixture','timeout_seconds':5,'output_protocol':'kingdom_jsonl'})
     assert result['exit_code']==0 and result['structured']['answer']=='Review this'
     assert result['structured']['proposals']==[{'tool':events[1]['tool'],'text':events[1]['text']}]
+
+
+
+def test_multiline_harness_prompt_is_one_atomic_swarm_task():
+    from backend.swarm.manager import SwarmManager
+
+    manager = SwarmManager(lambda *_: None)
+    prompt = "first line\nsecond line"
+    task = {"prompt": prompt, "metadata": {"tool": "harness.run@1.0.0"}}
+    assert manager._task_subtasks(task) == [prompt]

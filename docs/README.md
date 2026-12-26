@@ -20,6 +20,7 @@ The [repository README](../README.md) provides one-click installer downloads and
 ## Develop and integrate
 
 - [Unified work projection](UNIFIED_WORK_PROJECTION.md): bounded owner-only work snapshot and migration boundary.
+- [Codex + Claude agent team](AGENT_TEAM.md): cross-provider implementation, read-only review, bounded repair and evidence gates.
 
 - [Architecture](ARCHITECTURE.md) and [development](DEVELOPMENT.md).
 - [Adaptive cluster design](ADAPTIVE_CLUSTER_CORE.md) and [coordination workspace](COORDINATION_WORKSPACE.md).
