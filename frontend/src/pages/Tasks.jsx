@@ -206,7 +206,7 @@ export default function Tasks() {
 
       <label><input type="checkbox" checked={developerView} onChange={event => setDeveloperView(event.target.checked)}/>Show developer diagnostics for these owner-authorized tasks</label>
 
-      {taskData === null ? <p>Loading tasks…</p> : tasks.length === 0 ? <p style={{ color: "var(--text-muted)" }}>{loadError ? 'No current task records available; last refresh failed.' : 'No tasks submitted yet.'}</p> : (
+      {taskData === null ? null : tasks.length === 0 ? <p style={{ color: "var(--text-muted)" }}>No tasks submitted yet.</p> : (
 
         <ul style={{ listStyle: "none", padding: 0 }}>
 
