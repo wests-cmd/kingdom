@@ -128,3 +128,14 @@ Report a short audit with **branch and exact commit**, **files changed**, **user
 For each claim use: **CLAIM → SOURCE → REAL PATH → TEST → OBSERVED RESULT → LIMITATION → NEXT ACTION**.
 
 Never write “all fixed” unless all advertised release requirements have evidence. Never make a deadline or iteration count the definition of done. Prefer a small verified improvement over a large unverifiable rewrite. Continue across workstreams until the evidence gates support the desired release scope.
+
+
+## 11. User workspace product refinement
+
+Use [the user workspace product blueprint](USER_WORKSPACE_PRODUCT_BLUEPRINT.md), [integration map](USER_WORKSPACE_INTEGRATION.md), [acceptance journeys](USER_WORKSPACE_JOURNEYS.md), [implementation roadmap](USER_WORKSPACE_ROADMAP.md) and [product refinement standard](USER_WORKSPACE_PRODUCT_STANDARD.md) as the user-facing product direction.
+
+Every cycle should make one real journey clearer and more complete: first launch, task creation and follow-up, agent/device inspection, result review, model selection, interactive handoff, device recovery or automation management. Trace the current route, API response and runtime owner before changing the UI. Prefer improving an existing screen or contract over introducing parallel services.
+
+Use generic user-facing labels (Project, Task, Agent, Device, Workspace, Model, Approval, Evidence, Memory, Automation, Usage and Connections) while preserving existing route and storage compatibility. Make `unknown`, `stale`, `offline`, `needs approval`, `failed` and `not verified` explicit. Do not invent counters, device telemetry, installed models, task completion or provider costs. Keep Standard, Power and Admin modes as information-density choices, not new authority levels.
+
+Validate responsive layout, keyboard navigation, accessible labels, task/result continuity across supported clients, and all loading/empty/error/reconnect states. Record exact commit and test evidence. Product documents and screenshots are design artifacts, not proof that a feature has been implemented or installed.
