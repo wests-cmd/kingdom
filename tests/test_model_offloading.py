@@ -1057,3 +1057,91 @@ async def test_legacy_remote_profiles_with_mixed_auto_and_cloud_consent_fail_clo
         await service.generate("private prompt", model="tiny", provider="ollama")
     assert failure.value.code == "model_capacity_configuration_conflict"
     assert calls == []
+
+
+@pytest.mark.asyncio
+async def test_direct_model_service_stream_rejects_local_pressure_and_recovers(profiles, monkeypatch):
+    from backend.models.capacity import capacity
+    from backend.runtime.agent_activity import AgentRejection
+
+    endpoint = "http://127.0.0.1:11434"
+    service = ModelService()
+    service.ollama.base_url = endpoint
+    calls = []
+
+    async def fake_stream(model, prompt):
+        calls.append((model, prompt))
+        yield "READY"
+
+    monkeypatch.setattr(service.ollama, "stream", fake_stream)
+    memory_snapshot(monkeypatch, available=750 * 2**20, swap_used=2**30)
+    with pytest.raises(AgentRejection) as failure:
+        _ = [token async for token in service.stream("hello", model="tiny", provider="ollama")]
+    assert failure.value.code == "model_resource_pressure"
+    assert calls == []
+
+    candidate = {"id": "legacy-ollama", "endpoint": endpoint, "max_parallel": 1}
+    assert capacity.status([candidate])[0]["active"] == 0
+
+    memory_snapshot(monkeypatch)
+    received = [token async for token in service.stream("hello", model="tiny", provider="ollama")]
+    assert received == ["READY"]
+    assert calls == [("tiny", "hello")]
+    assert capacity.status([candidate])[0]["active"] == 0
+
+
+@pytest.mark.asyncio
+async def test_direct_remote_model_service_stream_never_measures_controller_memory(profiles, monkeypatch):
+    import psutil
+    from backend.models.capacity import capacity
+
+    endpoint = "https://worker.example"
+    save(profiles, "remote", endpoint, hosting="cloud")
+    service = ModelService()
+    service.ollama.base_url = endpoint
+    calls = []
+
+    def must_not_measure():
+        raise AssertionError("Controller RAM is not remote Ollama host evidence")
+
+    async def fake_stream(model, prompt):
+        calls.append((model, prompt))
+        yield "READY"
+
+    monkeypatch.setattr(psutil, "virtual_memory", must_not_measure)
+    monkeypatch.setattr(psutil, "swap_memory", must_not_measure)
+    monkeypatch.setattr(service.ollama, "stream", fake_stream)
+
+    received = [token async for token in service.stream("hello", model="tiny", provider="ollama")]
+    assert received == ["READY"]
+    assert calls == [("tiny", "hello")]
+    candidate = {"id": "legacy-ollama", "endpoint": endpoint, "max_parallel": 1}
+    assert capacity.status([candidate])[0]["active"] == 0
+
+
+@pytest.mark.asyncio
+async def test_direct_remote_model_service_stream_rejects_without_saved_cloud_consent(profiles, monkeypatch):
+    import psutil
+    from backend.runtime.agent_activity import AgentRejection
+
+    endpoint = "https://worker.example"
+    save(profiles, "remote-auto", endpoint, hosting="auto")
+    service = ModelService()
+    service.ollama.base_url = endpoint
+    calls = []
+
+    def must_not_measure():
+        raise AssertionError("Remote consent rejection must not inspect controller RAM")
+
+    async def fake_stream(model, prompt):
+        calls.append((model, prompt))
+        yield "SHOULD NOT RUN"
+
+    monkeypatch.setattr(psutil, "virtual_memory", must_not_measure)
+    monkeypatch.setattr(psutil, "swap_memory", must_not_measure)
+    monkeypatch.setattr(service.ollama, "stream", fake_stream)
+
+    with pytest.raises(AgentRejection) as failure:
+        _ = [token async for token in service.stream("hello", model="tiny", provider="ollama")]
+    assert failure.value.code == "model_remote_requires_cloud_consent"
+    assert calls == []
