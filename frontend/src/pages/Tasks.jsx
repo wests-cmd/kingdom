@@ -3,6 +3,7 @@ import React, { useState, useEffect } from "react"
 import api from "../api"
 
 import useLiveData from "../hooks/useLiveData"
+import TaskSnapshotStatus from '../components/TaskSnapshotStatus'
 
 import TaskResult, {DebugDetails, scrubText} from '../components/common/TaskResult'
 import TaskInsights from '../components/TaskInsights'
@@ -18,7 +19,7 @@ import ProblemGuide from '../components/ProblemGuide'
 
 export default function Tasks() {
 
-  const {data: taskData, error: loadError, refresh: loadTasks} = useLiveData("/tasks", 3000)
+  const {data: taskData, error: loadError, updated: tasksUpdated, refresh: loadTasks} = useLiveData("/tasks", 3000)
 
   const tasks = taskData || []
   const counts = taskCounts(tasks)
@@ -153,7 +154,7 @@ export default function Tasks() {
       </details>
       <details><summary>Understand how Kingdom handles your work</summary><ol><li><strong>Saved:</strong> the task enters a queue.</li><li><strong>Assigned or running:</strong> an approved worker may be executing; there is no completed result yet.</li><li><strong>Waiting for approval:</strong> you review the exact action before it proceeds.</li><li><strong>Completed:</strong> inspect the result and verification evidence. A completed model response alone does not prove external actions succeeded.</li><li><strong>Failed or recovery needed:</strong> read the recorded error and decide whether to retry or revise the request.</li></ol></details>
 
-      {loadError && <p role="alert">{loadError}</p>}
+      <TaskSnapshotStatus data={taskData} error={loadError} updated={tasksUpdated}/>
 
       <ParallelChats/>
       <form className="task-form" onSubmit={handleCreateTask} style={{ marginBottom: "24px" }}>
