@@ -12,5 +12,5 @@ pytest-asyncio==1.4.0
 pyinstaller==6.22.3
 
 pypdf==7.4.2
-# Keep the published wheel until the fixed Pillow release is available.
-Pillow==13.0.0
+# Pure-Python, cross-platform screen capture; removes the optional Pillow runtime dependency.
+mss==10.2.0
