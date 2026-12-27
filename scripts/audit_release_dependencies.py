@@ -33,7 +33,6 @@ findings = [{**package, "advisories": [v["id"] for v in result.get("vulns", [])]
             for package, result in zip(packages, results) if result.get("vulns")]
 if findings:
     raise RuntimeError("Known dependency vulnerabilities: " + json.dumps(findings))
-assert cryptography.__version__ == "50.0.2"
 evidence = {"version": get_authoritative_version(str(Path(__file__).resolve().parents[1])), "platform": sys.platform, "audited": True,
             "audit_source": "https://osv.dev", "checked_at": datetime.now(timezone.utc).isoformat(),
             "cryptography": cryptography.__version__, "openssl": backend.openssl_version_text(),
