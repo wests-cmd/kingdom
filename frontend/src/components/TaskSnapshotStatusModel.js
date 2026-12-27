@@ -1,0 +1,25 @@
+function recordedTime(value) {
+  if (!(value instanceof Date) || !Number.isFinite(value.getTime())) return 'Time unavailable'
+  return value.toLocaleString()
+}
+
+export function getTaskSnapshotStatus({data, error, updated}) {
+  if (data === null || data === undefined) {
+    if (error) return {role: 'alert', text: `Task records are unavailable. ${error}`}
+    return {role: 'status', ariaLive: 'polite', text: 'Loading task records…'}
+  }
+
+  if (error) {
+    return {
+      role: 'status',
+      ariaLive: 'polite',
+      text: `Showing the last saved task snapshot from ${recordedTime(updated)}. It may be out of date. ${error}`
+    }
+  }
+
+  return {
+    role: 'status',
+    className: 'muted',
+    text: `Task records updated ${recordedTime(updated)}.`
+  }
+}
