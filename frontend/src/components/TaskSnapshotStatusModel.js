@@ -4,8 +4,14 @@ function recordedTime(value) {
 }
 
 export function getTaskSnapshotStatus({data, error, updated}) {
-  if (data === null || data === undefined) {
+  if (!Array.isArray(data)) {
     if (error) return {role: 'alert', text: `Task records are unavailable. ${error}`}
+    if (data !== null && data !== undefined) {
+      return {
+        role: 'alert',
+        text: 'Task records are unavailable because the response did not contain a valid task list.'
+      }
+    }
     return {role: 'status', ariaLive: 'polite', text: 'Loading task records…'}
   }
 
