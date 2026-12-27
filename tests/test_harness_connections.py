@@ -133,7 +133,9 @@ def test_harness_executable_is_resolved_from_path_not_a_user_path(tmp_path, monk
     monkeypatch.setenv('PATH', str(tmp_path) + os.pathsep + os.environ.get('PATH', ''))
     config = HarnessConfig(name='Linked Python', argv=[executable_link.name, '-c', 'print(1)', '{prompt}'])
     validate_config(config)
-    assert config.argv[0] == shutil.which(executable_link.name)
+    assert config.argv[0] == executable_link.name
+    from backend.runtime.harnesses import _resolve_executable
+    assert _resolve_executable(config.argv[0]) == shutil.which(executable_link.name)
 
 
 def test_harness_rejects_path_fragments_and_unknown_commands():
