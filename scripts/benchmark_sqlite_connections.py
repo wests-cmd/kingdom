@@ -10,6 +10,7 @@ request latency or justify a durability-policy change.
 from __future__ import annotations
 
 import argparse
+import itertools
 import json
 import sqlite3
 import statistics
@@ -62,23 +63,27 @@ def main() -> int:
                 finally:
                     connection.close()
 
+        write_ids = itertools.count(1)
+
         def pooled_writes(count: int) -> None:
-            for index in range(count):
+            for _ in range(count):
+                index = next(write_ids)
                 with database.get_connection() as connection:
                     connection.execute(
                         "INSERT INTO benchmark_writes(id,payload) VALUES(?,?)",
-                        (index + 1, "kingdom-benchmark"),
+                        (index, "kingdom-benchmark"),
                     )
 
         def fresh_writes(count: int) -> None:
-            for index in range(count):
+            for _ in range(count):
+                index = next(write_ids)
                 connection = sqlite3.connect(path, timeout=5.0)
                 try:
                     connection.execute("PRAGMA synchronous=FULL")
                     with connection:
                         connection.execute(
                             "INSERT INTO benchmark_writes(id,payload) VALUES(?,?)",
-                            (count + index + 1, "kingdom-benchmark"),
+                            (index, "kingdom-benchmark"),
                         )
                 finally:
                     connection.close()
