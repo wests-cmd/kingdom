@@ -1,7 +1,9 @@
 import copy
+import os
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 from types import SimpleNamespace
 
 from backend.cluster.identity import KingdomIdentity
@@ -13,6 +15,9 @@ from backend.storage.repository import KnightRepository
 
 class MembershipTests(unittest.TestCase):
     def setUp(self):
+        allowlist = patch.dict(os.environ, {'KINGDOM_PEER_ALLOWED_HOSTS': '.example'})
+        allowlist.start()
+        self.addCleanup(allowlist.stop)
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         self.now = 2000000000.0
