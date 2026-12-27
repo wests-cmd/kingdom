@@ -19,17 +19,20 @@ class HarnessConfig(BaseModel):
     timeout_seconds: int = Field(default=600, ge=1, le=1800)
     output_protocol: Literal['text','kingdom_jsonl'] = 'text'
 
-def validate_config(config):
-    executable = config.argv[0]
+def _resolve_executable(command):
     # Accept a command name only. shutil.which resolves it through the server's
     # configured PATH; user-supplied path fragments never reach a path operation.
-    if (not isinstance(executable, str)
-            or not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9._+-]{0,127}', executable)):
+    if (not isinstance(command, str)
+            or not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9._+-]{0,127}', command)):
         raise ValueError('Choose an executable command name available on the server PATH')
-    resolved = shutil.which(executable)
+    resolved = shutil.which(command)
     if not resolved:
         raise ValueError('Choose an installed executable available on the server PATH')
-    config.argv[0] = resolved
+    return resolved
+
+
+def validate_config(config):
+    _resolve_executable(config.argv[0])
     if sum(arg == '{prompt}' for arg in config.argv) != 1:
         raise ValueError('Include exactly one standalone {prompt} argument')
     for arg in config.argv:
@@ -81,7 +84,7 @@ class HarnessService:
             raise ValueError('Describe the job in 1–4000 characters')
         config = validate_config(HarnessConfig.model_validate({key: value for key, value in profile.items() if key not in {'id', 'revision'}}))
         work = workspace_path(cwd, create_root=False)
-        argv = [prompt if arg == '{prompt}' else str(work) if arg == '{workspace}' else arg for arg in config.argv]
+        argv = [_resolve_executable(config.argv[0])] + [prompt if arg == '{prompt}' else str(work) if arg == '{workspace}' else arg for arg in config.argv[1:]]
         return self.engine.submit_task(prompt, metadata={'actor': 'owner', 'tool': 'harness.run@1.0.0',
             'harness_id': ident, 'harness_revision': profile['revision'],
             'tool_parameters': {'argv': argv, 'cwd': cwd, 'timeout_seconds': config.timeout_seconds, 'environment': config.environment, 'output_protocol': config.output_protocol},
