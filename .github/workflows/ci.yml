@@ -1,5 +1,8 @@
 name: Kingdom CI & Release Pipeline
 
+permissions:
+  contents: read
+
 on:
   push:
     branches: [ main, master, phase-* ]
