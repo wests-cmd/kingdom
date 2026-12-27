@@ -74,6 +74,8 @@ def _redact_quoted_secrets(value):
             break
     output.append(value[cursor:])
     return ''.join(output)
+
+
 _BEARER = re.compile(r'(?i)\bBearer\s+[^\s,;"\'}]+')
 _KEY = re.compile(r'\b(?:sk-[A-Za-z0-9_-]{12,}|gh[pousr]_[A-Za-z0-9_]{12,}|eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+)\b')
 _PEM = re.compile(r'-----BEGIN [^-]*PRIVATE KEY-----.*?(?:-----END [^-]*PRIVATE KEY-----|$)', re.S)
