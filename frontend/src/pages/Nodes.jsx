@@ -10,6 +10,7 @@ import ComputerIdentity from '../components/ComputerIdentity';
 import ComputerTopology from '../components/ComputerTopology';
 import KingdomUpdates from '../components/KingdomUpdates';
 import {deviceLabel,capabilityLabel,fingerprintLabel,nodeStateLabel,isMobileCompanion} from '../components/common/presentation';
+import DeviceSnapshotStatus from '../components/DeviceSnapshotStatus';
 
 function powerLabel(power) {
   if (power?.status === 'no_battery') return 'No battery reported';
@@ -26,6 +27,8 @@ export function Nodes() {
   const [mobileBusy,setMobileBusy] = useState(''),[mobileMessage,setMobileMessage] = useState('');
   const [loading, setLoading] = useState(true);
   const [error,setError] = useState("");
+  const [hasDeviceSnapshot, setHasDeviceSnapshot] = useState(false);
+  const [deviceSnapshotUpdated, setDeviceSnapshotUpdated] = useState(null);
   const [showPairModal, setShowPairModal] = useState(false);
   const [invitation, setInvitation] = useState(null);
   const [activeTab, setActiveTab] = useState('nodes');
@@ -44,6 +47,8 @@ export function Nodes() {
       setNodes((nodesData || []).filter(node => !node.is_local && !isMobileCompanion(node) && node.public_identity && node.fingerprint));
       setCompanions((nodesData || []).filter(node => !node.is_local && isMobileCompanion(node)));
       setPendingNodes((pendingData || []).filter(node => !isMobileCompanion(node)));
+      setHasDeviceSnapshot(true);
+      setDeviceSnapshotUpdated(new Date());
     } catch (err) {
       setError('Could not refresh device records. Check the Kingdom connection.');
     } finally {
@@ -112,7 +117,7 @@ export function Nodes() {
 
   return (
     <div style={{ minWidth:0, overflowWrap:"anywhere", padding: "clamp(8px, 3vw, 24px)", display: "flex", flexDirection: "column", gap: "24px" }}>
-      {error && <p role="alert">{error}</p>}
+      <DeviceSnapshotStatus hasSnapshot={hasDeviceSnapshot} loading={loading} error={error} updated={deviceSnapshotUpdated} />
       <ComputerIdentity data={hierarchy} error={hierarchyError}/>
       <KingdomUpdates/>
       <ComputerTopology hierarchy={hierarchy}/>
