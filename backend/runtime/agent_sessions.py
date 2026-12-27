@@ -574,8 +574,8 @@ class AgentSessionService:
                 # event adapter cannot register an in-process subscriber.
                 subscribed=False
 
-        active_task_states={'queued','created','running','leased','assigned',
-                            'starting','cancel_requested','waiting_power'}
+        terminal_task_states={'completed','succeeded','failed','cancelled','blocked',
+                              'denied','recovery_required','unknown'}
         try:
             while time.monotonic()-started<max_seconds:
                 # Clear before reading durable state. If an event arrives during
@@ -606,7 +606,10 @@ class AgentSessionService:
                     task_status=str(task.get('status','')).lower()
                     if task_status=='waiting_approval':
                         return state
-                    if task_status in active_task_states:
+                    if task_status not in terminal_task_states:
+                        # Mirror _collect(): every state other than a known
+                        # terminal outcome is still in progress or awaiting a
+                        # transition, including future runtime states.
                         waiting_for_task=True
 
                 if waiting_for_task:
