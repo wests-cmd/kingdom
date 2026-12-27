@@ -33,3 +33,10 @@ test('missing or invalid update time remains explicit', () => {
   assert.match(getTaskSnapshotStatus({data:[],error:'',updated:null}).text, /Time unavailable/)
   assert.match(getTaskSnapshotStatus({data:[],error:'offline',updated:new Date(NaN)}).text, /Time unavailable/)
 })
+
+test('malformed successful responses are unavailable, not reported as empty lists', () => {
+  const status = getTaskSnapshotStatus({data:{tasks:[]},error:'',updated:time})
+  assert.equal(status.role, 'alert')
+  assert.match(status.text, /response did not contain a valid task list/)
+  assert.doesNotMatch(status.text, /Task records updated/)
+})
