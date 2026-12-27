@@ -10,7 +10,7 @@ from backend.storage.db import Database
 
 
 def python_command():
-    name = os.path.basename(python_command())
+    name = os.path.basename(sys.executable)
     assert shutil.which(name), f'{name} must be available on PATH for harness tests'
     return name
 
@@ -26,7 +26,7 @@ def install_test_ssh(monkeypatch, tmp_path):
     bindir = tmp_path / 'bin'
     bindir.mkdir()
     executable = bindir / ('ssh.exe' if os.name == 'nt' else 'ssh')
-    shutil.copy2(python_command(), executable)
+    shutil.copy2(sys.executable, executable)
     monkeypatch.setenv('PATH', str(bindir) + os.pathsep + os.environ.get('PATH', ''))
     return key
 
@@ -57,7 +57,7 @@ def test_harness_configuration_rejects_secrets_and_bad_placeholder(tmp_path):
     with pytest.raises(ValueError):service.save('bad',HarnessConfig(name='bad',argv=[python_command(),'prefix{prompt}']))
     with pytest.raises(ValueError):service.save('bad',HarnessConfig(name='bad',argv=[python_command(),'{prompt}'],environment={'API_KEY':'secret'}))
 
-def test_laptop_service_actions_are_allowlisted_governed_tasks(tmp_path):
+def test_laptop_service_actions_are_allowlisted_governed_tasks(tmp_path, monkeypatch):
     key=install_test_ssh(monkeypatch, tmp_path)
     service=ServiceNodes(engine(),Database(tmp_path/'services.db'))
     service.save('node',ServiceNode(name='Node',ssh_executable='ssh',identity_file='ed25519',destination='user@node.example',units=['example.service']))
@@ -65,7 +65,7 @@ def test_laptop_service_actions_are_allowlisted_governed_tasks(tmp_path):
     assert task['metadata']['tool']=='process.run@1.0.0'
     assert task['metadata']['tool_parameters']['argv'][-1]=='systemctl --user restart example.service'
     with pytest.raises(ValueError):service.action('node','other.service','restart')
-    with pytest.raises(ValueError):service.save('unsafe',ServiceNode(name='bad',ssh_executable=python_command(),identity_file=str(key),destination='user@node.example',units=['x.service;id']))
+    with pytest.raises(ValueError):service.save('unsafe',ServiceNode(name='bad',ssh_executable='ssh',identity_file='ed25519',destination='user@node.example',units=['x.service;id']))
 
 def test_new_tools_remain_high_risk():
     from backend.runtime.execution import native_tools
@@ -103,7 +103,7 @@ def test_structured_harness_real_subprocess_creates_only_bounded_proposals(tmp_p
 
 
 
-def test_service_node_paths_are_canonical_and_destinations_are_bounded(tmp_path):
+def test_service_node_paths_are_canonical_and_destinations_are_bounded(tmp_path, monkeypatch):
     key = install_test_ssh(monkeypatch, tmp_path)
     service = ServiceNodes(engine(), Database(tmp_path / 'services.db'))
     node = ServiceNode(name='Node', ssh_executable='ssh',
