@@ -1,37 +1,45 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import React from 'react'
-import {renderToStaticMarkup} from 'react-dom/server'
-import DeviceSnapshotStatus from '../src/components/DeviceSnapshotStatus.jsx'
+import {getDeviceSnapshotStatus} from '../src/components/DeviceSnapshotStatusModel.js'
 
 const updated = new Date('2026-12-27T08:00:00.000Z')
-const render = props => renderToStaticMarkup(React.createElement(DeviceSnapshotStatus, props))
 
 test('initial device loading is announced', () => {
-  assert.match(render({hasSnapshot:false,loading:true,error:'',updated:null}), /role="status"[^>]*>Loading device records/)
+  const status = getDeviceSnapshotStatus({hasSnapshot:false,loading:true,error:'',updated:null})
+  assert.equal(status.role, 'status')
+  assert.equal(status.ariaLive, 'polite')
+  assert.match(status.text, /Loading device records/)
 })
 
 test('initial failure is not presented as an empty device list', () => {
-  const output = render({hasSnapshot:false,loading:false,error:'Check the Kingdom connection.',updated:null})
-  assert.match(output, /role="alert"/)
-  assert.match(output, /Device records are unavailable/)
-  assert.doesNotMatch(output, /No paired/)
+  const status = getDeviceSnapshotStatus({hasSnapshot:false,loading:false,error:'Check the Kingdom connection.',updated:null})
+  assert.equal(status.role, 'alert')
+  assert.match(status.text, /Device records are unavailable/)
+  assert.doesNotMatch(status.text, /No paired/)
 })
 
 test('refresh failure identifies retained records as stale', () => {
-  const output = render({hasSnapshot:true,loading:false,error:'Could not refresh device records.',updated})
-  assert.match(output, /last successful device snapshot/)
-  assert.match(output, /may be out of date/)
-  assert.match(output, /Could not refresh device records/)
+  const status = getDeviceSnapshotStatus({hasSnapshot:true,loading:false,error:'Could not refresh device records.',updated})
+  assert.equal(status.role, 'status')
+  assert.equal(status.ariaLive, 'polite')
+  assert.match(status.text, /last successful device snapshot/)
+  assert.match(status.text, /may be out of date/)
+  assert.match(status.text, /Could not refresh device records/)
+})
+
+test('stale warning remains visible during an in-progress refresh', () => {
+  const status = getDeviceSnapshotStatus({hasSnapshot:true,loading:true,error:'Previous refresh failed.',updated})
+  assert.match(status.text, /may be out of date/)
+  assert.match(status.text, /Previous refresh failed/)
 })
 
 test('successful refresh reports its client-observed time', () => {
-  const output = render({hasSnapshot:true,loading:false,error:'',updated})
-  assert.match(output, /Device records updated/)
-  assert.doesNotMatch(output, /out of date/)
+  const status = getDeviceSnapshotStatus({hasSnapshot:true,loading:false,error:'',updated})
+  assert.match(status.text, /Device records updated/)
+  assert.doesNotMatch(status.text, /out of date/)
 })
 
 test('missing or invalid refresh time is explicit', () => {
-  assert.match(render({hasSnapshot:true,loading:false,error:'offline',updated:null}), /Time unavailable/)
-  assert.match(render({hasSnapshot:true,loading:false,error:'offline',updated:new Date(NaN)}), /Time unavailable/)
+  assert.match(getDeviceSnapshotStatus({hasSnapshot:true,loading:false,error:'offline',updated:null}).text, /Time unavailable/)
+  assert.match(getDeviceSnapshotStatus({hasSnapshot:true,loading:false,error:'offline',updated:new Date(NaN)}).text, /Time unavailable/)
 })
