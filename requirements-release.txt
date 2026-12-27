@@ -12,4 +12,4 @@ pytest-asyncio==1.4.0
 pyinstaller==6.22.3
 
 pypdf==7.4.2
-Pillow==13.1.0
+Pillow==13.0.0
