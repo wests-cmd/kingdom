@@ -225,12 +225,38 @@ async def test_desktop_target_cannot_complete_without_any_real_observation(setup
     assert not engine.records
 
 
+class TestEventBus:
+    def __init__(self, events_seen):
+        self.events_seen = events_seen
+        self.callbacks = set()
+
+    def publish(self, event_type, data=None, **extra):
+        self.events_seen.append((event_type, data, extra))
+        payload = data or {}
+        task_id = None
+        if isinstance(event_type, str) and event_type.startswith('task.') and isinstance(payload, dict):
+            task_id = payload.get('id') or payload.get('task_id')
+        event = {'type': event_type, 'event_type': event_type, 'data': payload,
+                 'payload': payload, 'task_id': task_id, **extra}
+        for callback in tuple(self.callbacks):
+            callback(event)
+
+    def subscribe(self, consumer_or_max_size=100):
+        if callable(consumer_or_max_size):
+            self.callbacks.add(consumer_or_max_size)
+            return None
+        return None
+
+    def unsubscribe(self, consumer_or_queue):
+        self.callbacks.discard(consumer_or_queue)
+
+
 class Engine:
     def __init__(self, replies):
         self.records, self.requests, self.events_seen = {}, [], []
         self.replies = iter(replies)
         self.tasks = SimpleNamespace(get=lambda ident: self.records.get(ident))
-        self.events = SimpleNamespace(publish=lambda *args: self.events_seen.append(args))
+        self.events = TestEventBus(self.events_seen)
         self.execution_policy = SimpleNamespace(get=lambda: {'level': 3})
         self.models = SimpleNamespace(chat=self.chat)
 
@@ -244,12 +270,15 @@ class Engine:
         return self.records[ident]
 
     def cancel_task(self, ident):
-        self.records[ident]['status'] = 'cancelled'
+        task = self.records[ident]
+        task['status'] = 'cancelled'
+        self.events.publish('task.cancelled', task)
 
     def finish(self, ident, output, verified=True):
         task = self.records[ident]
         task.update(status='completed', result={'results': [{'outcome': {'tool': task['metadata']['tool'], 'output': output},
             'verification': {'state': 'VERIFIED' if verified else 'UNVERIFIED', 'scope': 'test evidence'}}]})
+        self.events.publish('task.completed', task)
 
 
 @pytest.fixture
@@ -451,3 +480,63 @@ async def test_provider_http_failure_has_safe_status_and_no_request_body_leak(se
     state=await service.advance(service.create('Work','local')['id'])
     assert state['error_code']=='model_unavailable' and state['provider_status']==429
     assert 'never-save' not in json.dumps(state) and not engine.records
+
+
+@pytest.mark.asyncio
+async def test_run_wakes_on_task_completion_event_and_unsubscribes(setup):
+    service, engine, _ = setup([
+        reply(calls=[call('workspace_list', {})]),
+        reply('The directory was read.')
+    ])
+    original_submit = engine.submit_task
+
+    def submit_running(prompt, metadata):
+        task = original_submit(prompt, metadata)
+        task['status'] = 'running'
+        return task
+
+    engine.submit_task = submit_running
+    state = service.create('Inspect the workspace', 'local')
+    running = asyncio.create_task(service.run(state['id'], 2, 5))
+
+    for _ in range(200):
+        if engine.records:
+            break
+        await asyncio.sleep(0)
+    assert engine.records
+    assert engine.events.callbacks, 'run() should subscribe before dispatching work'
+    task_id = next(iter(engine.records))
+    engine.finish(task_id, {'entries': []})
+
+    result = await asyncio.wait_for(running, timeout=0.5)
+    assert result['status'] == 'completed'
+    assert not engine.events.callbacks, 'run() must unsubscribe after completion'
+
+
+@pytest.mark.asyncio
+async def test_run_wakes_when_session_is_cancelled_and_unsubscribes(setup):
+    service, engine, _ = setup([
+        reply(calls=[call('workspace_write', {'path': 'cancel.txt', 'content': 'x'})])
+    ])
+    original_submit = engine.submit_task
+
+    def submit_running(prompt, metadata):
+        task = original_submit(prompt, metadata)
+        task['status'] = 'running'
+        return task
+
+    engine.submit_task = submit_running
+    state = service.create('Write a file', 'local')
+    running = asyncio.create_task(service.run(state['id'], 2, 5))
+
+    for _ in range(200):
+        if engine.records:
+            break
+        await asyncio.sleep(0)
+    assert engine.records and engine.events.callbacks
+
+    service.cancel(state['id'])
+    result = await asyncio.wait_for(running, timeout=0.5)
+    assert result['status'] == 'cancelled'
+    assert not engine.events.callbacks, 'run() must unsubscribe after cancellation'
+
