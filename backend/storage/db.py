@@ -1,34 +1,106 @@
+import os
 import sqlite3
 import json
+import threading
 import time
 from pathlib import Path
 
 DEFAULT_DB_PATH = Path("data/kingdom.db")
 
 class ClosingConnection(sqlite3.Connection):
+    """Connection with optional close-on-context-exit for transient leases."""
+
+    def __enter__(self):
+        self._kingdom_context_depth += 1
+        return super().__enter__()
+
     def __exit__(self, exc_type, exc_value, traceback):
         try:
             return super().__exit__(exc_type, exc_value, traceback)
         finally:
-            self.close()
+            self._kingdom_context_depth = max(0, self._kingdom_context_depth - 1)
+            if self._kingdom_close_on_exit and self._kingdom_context_depth == 0:
+                self.close()
 
 
 class Database:
+    """SQLite access with one idle connection per Database instance/thread.
+
+    Repository calls are synchronous and use a context-managed connection.
+    Reuse removes repeated sqlite3.connect/PRAGMA setup while keeping
+    connections thread-confined. Nested use and manually-open transactions
+    receive a transient connection so they cannot finish their caller's
+    transaction. Connections are reopened after a process fork.
+    """
 
     def __init__(self, db_path=DEFAULT_DB_PATH):
         self.db_path = Path(db_path)
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
-        self.init_db()
+        self._local = threading.local()
+        try:
+            self.init_db()
+        finally:
+            # Do not retain the import-time schema/migration connection. Runtime
+            # work opens its own thread-local connection on first use.
+            self.close()
 
-    def get_connection(self):
+    def _open_connection(self, *, close_on_exit):
         conn = sqlite3.connect(self.db_path, timeout=5.0, factory=ClosingConnection)
         try:
+            # Preserve the existing crash-durability policy. FULL is connection
+            # local, so it is configured once for each newly opened connection.
             conn.execute("PRAGMA synchronous=FULL")
             conn.row_factory = sqlite3.Row
+            conn._kingdom_context_depth = 0
+            conn._kingdom_close_on_exit = close_on_exit
             return conn
         except Exception:
             conn.close()
             raise
+
+    def get_connection(self):
+        pid = os.getpid()
+        conn = getattr(self._local, "connection", None)
+        conn_pid = getattr(self._local, "pid", None)
+
+        if conn is not None and conn_pid != pid:
+            # A connection inherited over fork must never be reused in a child.
+            try:
+                conn.close()
+            except sqlite3.Error:
+                pass
+            conn = None
+            self._local.connection = None
+
+        if conn is not None:
+            try:
+                context_depth = conn._kingdom_context_depth
+                in_transaction = conn.in_transaction
+            except sqlite3.Error:
+                # A caller explicitly closed the cached connection.
+                conn = None
+                self._local.connection = None
+            else:
+                if context_depth > 0 or in_transaction:
+                    # Do not hand an active transaction to a nested operation.
+                    return self._open_connection(close_on_exit=True)
+                return conn
+
+        conn = self._open_connection(close_on_exit=False)
+        self._local.connection = conn
+        self._local.pid = pid
+        return conn
+
+    def close(self):
+        """Close the current thread's idle connection, if one exists."""
+        conn = getattr(self._local, "connection", None)
+        self._local.connection = None
+        self._local.pid = None
+        if conn is not None:
+            try:
+                conn.close()
+            except sqlite3.Error:
+                pass
 
     def init_db(self):
         with self.get_connection() as conn:
