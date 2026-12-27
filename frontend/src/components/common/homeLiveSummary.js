@@ -61,8 +61,11 @@ export function deviceSnapshotSummary(data, error, updated) {
     }
   }
 
+  // The node registry also contains local built-in worker records. Count only
+  // explicitly remote records so local agents are not misreported as devices.
+  const remoteNodes = data.filter(node => node && node.is_local === false)
   const counts = {
-    total: data.length,
+    total: remoteNodes.length,
     connected: 0,
     approved: 0,
     pendingApproval: 0,
@@ -70,7 +73,7 @@ export function deviceSnapshotSummary(data, error, updated) {
     reconnecting: 0,
     other: 0
   }
-  for (const node of data) {
+  for (const node of remoteNodes) {
     const state = typeof node?.node_state === 'string' ? node.node_state.trim().toUpperCase() : ''
     if (state === 'CONNECTED') counts.connected++
     else if (state === 'APPROVED') counts.approved++
@@ -80,8 +83,8 @@ export function deviceSnapshotSummary(data, error, updated) {
     else counts.other++
   }
 
-  const breakdown = data.length === 0
-    ? 'No device records in this snapshot.'
+  const breakdown = remoteNodes.length === 0
+    ? 'No remote device records in this snapshot.'
     : 'Connected ' + counts.connected + ' · approved ' + counts.approved +
       ' · awaiting approval ' + counts.pendingApproval +
       ' · disconnected ' + counts.disconnected +
