@@ -1,7 +1,7 @@
 """Explicit SSH service inventory; mutations become exact governed process tasks."""
 import json
+import os
 import re
-from pathlib import Path
 import subprocess
 import shutil
 from typing import Literal
@@ -32,17 +32,30 @@ def _valid_destination(value):
     return True
 
 
-def _existing_file(value):
-    if not isinstance(value, str) or not value or len(value) > 4096 or '\x00' in value:
+SSH_IDENTITY_FILES = {
+    'ed25519': 'id_ed25519',
+    'ecdsa': 'id_ecdsa',
+    'rsa': 'id_rsa',
+}
+
+
+def _configured_identity_file(value):
+    """Resolve a named, standard SSH key from the operator-owned ~/.ssh directory."""
+    ssh_directory = os.path.join(os.path.expanduser('~'), '.ssh')
+    # The input is used only to select one of these fixed filenames. It is never
+    # appended to a filesystem path or passed to a path-resolution function.
+    filename = SSH_IDENTITY_FILES.get(value)
+    if filename is None:
+        for known_filename in SSH_IDENTITY_FILES.values():
+            if value == os.path.join(ssh_directory, known_filename):
+                filename = known_filename
+                break
+    if filename is None:
         return None
-    candidate = Path(value)
-    if not candidate.is_absolute():
+    candidate = os.path.join(ssh_directory, filename)
+    if os.path.islink(candidate) or not os.path.isfile(candidate):
         return None
-    try:
-        resolved = candidate.resolve(strict=True)
-    except (OSError, RuntimeError):
-        return None
-    return resolved if resolved.is_file() else None
+    return candidate
 
 
 def validate(node):
@@ -52,12 +65,14 @@ def validate(node):
     else:
         if not _valid_destination(node.destination):
             raise ValueError('Use a bounded user@hostname SSH destination')
-        executable = _existing_file(node.ssh_executable)
-        identity = _existing_file(node.identity_file)
-        if executable is None or identity is None:
-            raise ValueError('Use existing absolute SSH executable and identity-key files')
-        node.ssh_executable = str(executable)
-        node.identity_file = str(identity)
+        executable = shutil.which('ssh')
+        if not executable or node.ssh_executable not in {'ssh', executable}:
+            raise ValueError('Use the installed SSH client command name')
+        identity = _configured_identity_file(node.identity_file)
+        if identity is None:
+            raise ValueError('Choose an existing ed25519, ecdsa, or rsa key from ~/.ssh')
+        node.ssh_executable = executable
+        node.identity_file = identity
     if (not node.units or len(node.units) > 30
             or any(not isinstance(unit, str) or not unit.endswith('.service')
                    or len(unit) > 129 or not unit[0].isalnum()
