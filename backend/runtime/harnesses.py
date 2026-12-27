@@ -20,8 +20,19 @@ class HarnessConfig(BaseModel):
     output_protocol: Literal['text','kingdom_jsonl'] = 'text'
 
 def validate_config(config):
-    if not Path(config.argv[0]).is_absolute() or not Path(config.argv[0]).is_file():
+    executable = config.argv[0]
+    if not isinstance(executable, str) or not executable or len(executable) > 4096 or '\x00' in executable:
         raise ValueError('Choose an installed executable by absolute path')
+    candidate = Path(executable)
+    if not candidate.is_absolute():
+        raise ValueError('Choose an installed executable by absolute path')
+    try:
+        resolved = candidate.resolve(strict=True)
+    except (OSError, RuntimeError):
+        raise ValueError('Choose an existing installed executable') from None
+    if not resolved.is_file():
+        raise ValueError('Choose an existing installed executable')
+    config.argv[0] = str(resolved)
     if sum(arg == '{prompt}' for arg in config.argv) != 1:
         raise ValueError('Include exactly one standalone {prompt} argument')
     for arg in config.argv:
