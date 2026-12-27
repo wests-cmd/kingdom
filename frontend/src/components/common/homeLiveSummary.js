@@ -4,21 +4,24 @@ function snapshotTime(value) {
     : 'Time not recorded'
 }
 
-export function getSnapshotFreshness({hasSnapshot, error, updated, sourceLabel}) {
+export function getSnapshotFreshness({hasSnapshot, hasResponse, error, updated, sourceLabel}) {
   if (!hasSnapshot) {
-    return error
-      ? {
-          state: 'unavailable',
-          updatedAt: null,
-          stale: false,
-          detail: sourceLabel + ' information is unavailable. The refresh failed and no successful snapshot is available.'
-        }
-      : {
-          state: 'loading',
-          updatedAt: null,
-          stale: false,
-          detail: 'Loading ' + sourceLabel + ' information.'
-        }
+    if (error || hasResponse) {
+      return {
+        state: 'unavailable',
+        updatedAt: null,
+        stale: false,
+        detail: error
+          ? sourceLabel + ' information is unavailable. The refresh failed and no successful snapshot is available.'
+          : sourceLabel + ' information is unavailable because the response did not contain a usable snapshot.'
+      }
+    }
+    return {
+      state: 'loading',
+      updatedAt: null,
+      stale: false,
+      detail: 'Loading ' + sourceLabel + ' information.'
+    }
   }
 
   const updatedAt = snapshotTime(updated)
@@ -43,6 +46,7 @@ export function deviceSnapshotSummary(data, error, updated) {
   const hasSnapshot = Array.isArray(data)
   const freshness = getSnapshotFreshness({
     hasSnapshot,
+    hasResponse: data !== null && data !== undefined,
     error,
     updated,
     sourceLabel: 'device'
@@ -99,6 +103,7 @@ export function agentSnapshotSummary(data, error, updated) {
     : null
   const freshness = getSnapshotFreshness({
     hasSnapshot: agents !== null,
+    hasResponse: data !== null && data !== undefined,
     error,
     updated,
     sourceLabel: 'agent'
@@ -136,6 +141,7 @@ export function approvalSnapshotSummary(data, error, updated) {
     : null
   const freshness = getSnapshotFreshness({
     hasSnapshot: count !== null,
+    hasResponse: data !== null && data !== undefined,
     error,
     updated,
     sourceLabel: 'approval'
