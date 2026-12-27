@@ -659,13 +659,12 @@ def test_transport_failure_never_escalates(tmp_path):
 
 
 def test_explicit_screen_region_is_not_sent_to_other_provider(tmp_path):
-    import base64,io
-    from PIL import Image
+    import base64
+    from backend.runtime.computer_tools import _encode_png_rgb
     service,models,agents=setup(tmp_path)
     _chat_profiles(service)
-    raw=io.BytesIO()
-    Image.new('RGB',(80,80),'red').save(raw,format='JPEG')
-    crop='data:image/jpeg;base64,'+base64.b64encode(raw.getvalue()).decode()
+    raw=_encode_png_rgb(bytes([255,0,0])*(80*80),80,80)
+    crop='data:image/png;base64,'+base64.b64encode(raw).decode()
     calls=[]
     async def chat(profile,request):
         calls.append((profile,request))
