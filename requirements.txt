@@ -4,10 +4,10 @@ pyyaml
 pydantic
 websockets
 httpx
-asyncio
 cryptography
 psutil
 
-pypdf==6.21.4
-Pillow==13.0.0
+pypdf>=7.4.2
+# Pillow 13.1.0 is not released yet; pin the verified upstream fix commit.
+Pillow @ git+https://github.com/python-pillow/Pillow.git@f1d7ae17507a9131ee5f7599dd045a6ef4d40e08
 pywinauto==0.6.9; sys_platform == "win32"
