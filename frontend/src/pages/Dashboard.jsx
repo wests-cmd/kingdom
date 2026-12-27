@@ -75,6 +75,7 @@ export default function Dashboard({onNavigate,interfaceMode='easy'}) {
   const current=!!dataReady
   const taskSnapshot=getSnapshotFreshness({
     hasSnapshot:Array.isArray(tasks),
+    hasResponse:tasksFeed.data !== null && tasksFeed.data !== undefined,
     error:tasksFeed.error,
     updated:tasksFeed.updated,
     sourceLabel:'task'
