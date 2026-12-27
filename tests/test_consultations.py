@@ -186,3 +186,16 @@ def test_training_export_requires_selection_and_current_bound_evidence(runtime):
     assert 'claim_token' not in str(line)
     store.verifier.revoked = True
     assert store.export_training(project='kingdom') == ''
+
+
+
+def test_secret_redaction_handles_adversarial_bounded_prefixes_without_backtracking():
+    import subprocess
+    import sys
+
+    code = (
+        "from backend.runtime.consultations import redact_text; "
+        "value = 'A' * 5000 + '_PASSWORD=\"' + ('x\\\\\"' * 3000) + 'tail\"'; "
+        "redact_text(value, maximum=16000)"
+    )
+    subprocess.run([sys.executable, '-c', code], check=True, timeout=3, capture_output=True)
