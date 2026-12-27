@@ -37,7 +37,6 @@ export function Nodes() {
 
   const fetchClusterState = async () => {
     try {
-      setError("");
       const [idData, nodesData, pendingData] = await Promise.all([
         api.getKingdomIdentity(),
         api.listClusterNodes(),
@@ -47,6 +46,7 @@ export function Nodes() {
       setNodes((nodesData || []).filter(node => !node.is_local && !isMobileCompanion(node) && node.public_identity && node.fingerprint));
       setCompanions((nodesData || []).filter(node => !node.is_local && isMobileCompanion(node)));
       setPendingNodes((pendingData || []).filter(node => !isMobileCompanion(node)));
+      setError("");
       setHasDeviceSnapshot(true);
       setDeviceSnapshotUpdated(new Date());
     } catch (err) {
