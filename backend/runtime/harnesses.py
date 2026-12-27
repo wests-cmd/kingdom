@@ -14,7 +14,7 @@ class HarnessConfig(BaseModel):
     model_config = ConfigDict(extra='forbid')
     name: str = Field(min_length=1, max_length=100)
     kind: str = Field(default='custom-cli', pattern=r'^[a-z][a-z0-9_-]{0,40}$')
-    argv: list[str] = Field(min_length=2, max_length=40)
+    argv: list[str] = Field(min_length=2, max_length=40, description='argv[0] must be a command name available on the Kingdom server PATH, not an absolute or relative filesystem path.')
     environment: dict[str, str] = Field(default_factory=dict)
     timeout_seconds: int = Field(default=600, ge=1, le=1800)
     output_protocol: Literal['text','kingdom_jsonl'] = 'text'
