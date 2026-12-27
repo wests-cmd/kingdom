@@ -22,19 +22,20 @@ test('an empty device list is a valid zero-record snapshot',()=>{
   assert.equal(summary.state,'fresh')
   assert.equal(summary.total,0)
   assert.equal(summary.connected,0)
-  assert.match(summary.breakdown,/No device records/)
+  assert.match(summary.breakdown,/No remote device records/)
   assert.match(summary.detail,/Last successful device refresh/)
 })
 
 test('device counts use explicit node states and do not infer connectivity',()=>{
   const summary=deviceSnapshotSummary([
-    {node_state:'CONNECTED'},
-    {node_state:'APPROVED'},
-    {node_state:'PENDING_APPROVAL'},
-    {node_state:'DISCONNECTED'},
-    {node_state:'RECONNECTING'},
-    {node_state:'REVOKED'},
-    {status:'idle'}
+    {is_local:false,node_state:'CONNECTED'},
+    {is_local:false,node_state:'APPROVED'},
+    {is_local:false,node_state:'PENDING_APPROVAL'},
+    {is_local:false,node_state:'DISCONNECTED'},
+    {is_local:false,node_state:'RECONNECTING'},
+    {is_local:false,node_state:'REVOKED'},
+    {is_local:false,status:'idle'},
+    {is_local:true,node_state:'CONNECTED'}
   ],'',updated)
   assert.equal(summary.total,7)
   assert.equal(summary.connected,1)
@@ -46,7 +47,7 @@ test('device counts use explicit node states and do not infer connectivity',()=>
 })
 
 test('device refresh failure preserves the last records but marks them stale',()=>{
-  const summary=deviceSnapshotSummary([{node_state:'CONNECTED'}],'Could not refresh',updated)
+  const summary=deviceSnapshotSummary([{is_local:false,node_state:'CONNECTED'}],'Could not refresh',updated)
   assert.equal(summary.state,'stale')
   assert.equal(summary.stale,true)
   assert.equal(summary.total,1)
