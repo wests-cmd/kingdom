@@ -11,9 +11,9 @@ class ServiceNode(BaseModel):
     model_config = ConfigDict(extra='forbid')
     name: str = Field(min_length=1,max_length=100)
     mode: Literal['ssh','local'] = 'ssh'
-    ssh_executable: str = ''
+    ssh_executable: str = Field(default='ssh', description='Installed OpenSSH command resolved from the Kingdom server PATH; do not supply a filesystem path.')
     destination: str = Field(default='', max_length=318)
-    identity_file: str = ''
+    identity_file: str = Field(default='ed25519', description='SSH identity alias stored under the operator home .ssh directory: ed25519, ecdsa, or rsa.')
     units: list[str] = Field(min_length=1,max_length=30)
 
 def _valid_destination(value):
