@@ -18,6 +18,8 @@ from backend.storage.repository import KnightRepository
 
 @pytest.fixture
 def context(tmp_path, monkeypatch):
+    monkeypatch.setenv('KINGDOM_PEER_ALLOWED_HOSTS', '.example')
+    monkeypatch.setenv('KINGDOM_PEER_ALLOWED_NETWORKS', '10.0.0.0/8')
     local, authority = [KingdomIdentity(kingdom_id=name) for name in ('local', 'authority')]
     db = Database(tmp_path/'mesh.db')
     mesh = MeshMembership(db, NodeRegistry(KnightRepository(db)), local,
