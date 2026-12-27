@@ -161,18 +161,21 @@ export default function Dashboard({onNavigate,interfaceMode='easy'}) {
       <div className="section-heading"><div><h2>Needs your attention</h2>
         <p className="muted">Decisions, failures, or work that cannot safely continue.</p></div>
         <button type="button" onClick={()=>onNavigate?.('Governance')}>Review approvals</button></div>
-      {!current ? <p role="status">Waiting for current approval and task information.</p> : <>
-        {pendingApprovals>0 && <div className="home-attention-message" role="status">
+      {approvalsSummary.state==='loading' || approvalsSummary.state==='unavailable'
+        ? <p role="status">{approvalsSummary.detail}</p>
+        : pendingApprovals>0 ? <div className="home-attention-message" role="status">
           <strong>{pendingApprovals} approval request{pendingApprovals===1?'':'s'} waiting for review.</strong>
           <p>Open Approvals & permissions to check the action, scope, and requesting computer before deciding.</p>
           <button type="button" onClick={()=>onNavigate?.('Governance')}>Review each request</button>
-        </div>}
+        </div> : <p className="muted">{approvalsSummary.detail}</p>}
+      {Array.isArray(tasks) ? <>
         {groups?.attention.length ? <ul className="home-task-list">
           {groups.attention.map((task,index)=><TaskRow key={task.id || index} task={task} onNavigate={onNavigate}/>)}
-        </ul> : pendingApprovals===0 ? <p className="muted">No recorded task alerts or pending approvals in this snapshot.</p> : null}
+        </ul> : <p className="muted">No task alerts in this task snapshot.</p>}
+        {taskSnapshot.state==='stale' && <p role="status">{taskSnapshot.detail}</p>}
         {counts?.unknown>0 && <p className="muted">{counts.unknown} task state{counts.unknown===1?' is':'s are'} unknown. Check the full task record before interpreting the result.</p>}
-        <button type="button" onClick={()=>onNavigate?.('Recovery')}>Review recovery options</button>
-      </>}
+      </> : <p role="status">{taskSnapshot.detail}</p>}
+      <button type="button" onClick={()=>onNavigate?.('Recovery')}>Review recovery options</button>
     </section>
 
     <WorkSection heading="Working now" description="Tasks queued, assigned, or executing. Assigned does not mean completed."
