@@ -164,8 +164,10 @@ export default function Dashboard({onNavigate,interfaceMode='easy'}) {
       {approvalsSummary.state==='loading' || approvalsSummary.state==='unavailable'
         ? <p role="status">{approvalsSummary.detail}</p>
         : pendingApprovals>0 ? <div className="home-attention-message" role="status">
-          <strong>{pendingApprovals} approval request{pendingApprovals===1?'':'s'} waiting for review.</strong>
-          <p>Open Approvals & permissions to check the action, scope, and requesting computer before deciding.</p>
+          <strong>{pendingApprovals} approval request{pendingApprovals===1?'':'s'} {approvalsSummary.state==='stale'?'were recorded in the last successful snapshot':'waiting for review'}.</strong>
+          <p>{approvalsSummary.state==='stale'
+            ? 'This count may be out of date. Refresh the information and inspect the current request before deciding.'
+            : 'Open Approvals & permissions to check the action, scope, and requesting computer before deciding.'}</p>
           <button type="button" onClick={()=>onNavigate?.('Governance')}>Review each request</button>
         </div> : <p className="muted">{approvalsSummary.detail}</p>}
       {Array.isArray(tasks) ? <>
@@ -179,10 +181,10 @@ export default function Dashboard({onNavigate,interfaceMode='easy'}) {
     </section>
 
     <WorkSection heading="Working now" description="Tasks queued, assigned, or executing. Assigned does not mean completed."
-      tasks={groups?.active || []} dataReady={current} onNavigate={onNavigate}
+      tasks={groups?.active || []} dataReady={Array.isArray(tasks)} onNavigate={onNavigate}
       emptyMessage="No tasks are recorded as waiting or in progress."/>
     <WorkSection heading="Recently finished" description="Recorded task outcomes and the evidence available for each."
-      tasks={groups?.finished || []} dataReady={current} onNavigate={onNavigate} finished
+      tasks={groups?.finished || []} dataReady={Array.isArray(tasks)} onNavigate={onNavigate} finished
       emptyMessage="No completed or cancelled tasks recorded yet."/>
 
     <NotificationCenter onNavigate={onNavigate}/>
