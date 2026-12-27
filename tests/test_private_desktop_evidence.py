@@ -2,7 +2,7 @@
 import hashlib
 import json
 
-from PIL import Image
+from backend.runtime.computer_tools import _encode_png_rgb
 import pytest
 
 from scripts.verify_private_desktop_evidence import verify
@@ -20,7 +20,7 @@ def evidence(tmp_path):
     (tmp_path / "host-config.json").write_text(json.dumps(config), encoding="utf-8")
     (tmp_path / "input-confirmation.txt").write_text("kingdom-private-control-ok", encoding="utf-8")
     capture = tmp_path / "private-desktop.png"
-    Image.new("RGB", (800, 600)).save(capture, "PNG")
+    capture.write_bytes(_encode_png_rgb(bytes(800 * 600 * 3), 800, 600))
     report = {
         "result": "PASS", "display": ":99", "worker_uid": 10001,
         "network_egress": "blocked", "native_gui_input": "observed",
