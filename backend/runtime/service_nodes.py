@@ -20,7 +20,7 @@ def _valid_destination(value):
     if not isinstance(value, str) or len(value) > 318 or value.count('@') != 1:
         return False
     username, hostname = value.split('@')
-    if (not 1 <= len(username) <= 64 or not username[0].islower()
+    if (not 1 <= len(username) <= 64 or not (username[0].islower() or username[0] == '_')
             or any(not (char.islower() or char.isdigit() or char in '_-') for char in username)):
         return False
     if not 1 <= len(hostname) <= 253:
@@ -60,7 +60,7 @@ def validate(node):
         node.identity_file = str(identity)
     if (not node.units or len(node.units) > 30
             or any(not isinstance(unit, str) or not unit.endswith('.service')
-                   or len(unit) > 130 or not unit[0].isalnum()
+                   or len(unit) > 129 or not unit[0].isalnum()
                    or any(not (char.isalnum() or char in '_.@-') for char in unit[:-8])
                    for unit in node.units)):
         raise ValueError('Use explicit bounded systemd service names')
