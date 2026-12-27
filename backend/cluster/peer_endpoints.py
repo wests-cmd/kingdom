@@ -79,7 +79,8 @@ def endpoint(value):
             )
         loopback = host == 'localhost'
     else:
-        address = address.ipv4_mapped or address
+        if isinstance(address, ipaddress.IPv6Address) and address.ipv4_mapped:
+            address = address.ipv4_mapped
         if address.is_link_local or address.is_multicast or address.is_unspecified or address.is_reserved:
             raise ValueError('Link-local, multicast, reserved and unspecified peer addresses are blocked')
         allowed_private = any(address.version == network.version and address in network
