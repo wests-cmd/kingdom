@@ -16,14 +16,31 @@ TOOL_CAPABILITIES['computer.input@1.0.0'] = 'computer.control'
 
 
 def workspace_path(name='.', *, create_root=True):
-    root = Path(os.environ.get('KINGDOM_WORKSPACE', 'data/workspace')).resolve()
+    if not isinstance(name, str) or len(name) > 4096 or '\x00' in name:
+        raise ValueError('Use a bounded relative path within the Kingdom workspace')
+    normalized = name.replace('\\', '/')
+    if normalized in {'', '.'}:
+        parts = []
+    else:
+        parts = normalized.split('/')
+        if any(not part or part in {'.', '..'} for part in parts):
+            raise ValueError('Use normalized relative path segments')
+        if any(any(ord(char) < 32 or char in '<>:"|?*' for char in part)
+               or part.endswith((' ', '.')) for part in parts):
+            raise ValueError('Workspace path contains an unsupported segment')
+    configured_root = os.environ.get('KINGDOM_WORKSPACE', 'data/workspace')
+    if not configured_root or '\x00' in configured_root:
+        raise ValueError('Kingdom workspace root is invalid')
+    root = Path(configured_root).expanduser().resolve()
     if create_root:
         root.mkdir(parents=True, exist_ok=True)
-    relative = Path(name)
-    if relative.is_absolute() or ':' in str(name) or '..' in relative.parts:
-        raise ValueError('Use a relative path within the Kingdom workspace')
+    root = root.resolve()
+    relative = Path(*parts) if parts else Path('.')
     target = (root / relative).resolve()
-    if not target.is_relative_to(root): raise ValueError('Workspace path escapes its root')
+    try:
+        target.relative_to(root)
+    except ValueError:
+        raise ValueError('Workspace path escapes its root') from None
     return target
 
 
