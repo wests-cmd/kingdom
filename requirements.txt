@@ -8,6 +8,6 @@ cryptography
 psutil
 
 pypdf>=7.4.2
-# Keep the published wheel until the fixed Pillow release is available.
-Pillow==13.0.0
+# Pure-Python, cross-platform screen capture; removes the optional Pillow runtime dependency.
+mss==10.2.0
 pywinauto==0.6.9; sys_platform == "win32"
