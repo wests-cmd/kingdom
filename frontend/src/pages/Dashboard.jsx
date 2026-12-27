@@ -86,7 +86,7 @@ export default function Dashboard({onNavigate,interfaceMode='easy'}) {
   const pendingApprovals=approvalsSummary.pendingCount
 
   async function refreshAll(){
-    await Promise.all([
+    await Promise.allSettled([
       statusFeed.refresh(),tasksFeed.refresh(),securityFeed.refresh(),
       devicesFeed.refresh(),agentsFeed.refresh()
     ])
