@@ -19,14 +19,61 @@ CONTEXT_FIELDS = frozenset({'source_revision', 'runtime_version', 'tool', 'error
 POLICY_VERSION = 'consultation.v1'
 _ID = re.compile(r'^[A-Za-z0-9_.:-]{1,160}$')
 _PROJECT = re.compile(r'^[A-Za-z0-9_-]{1,80}$')
+_SECRET_FIELD = re.compile(
+    r'(?i)(?<![A-Za-z0-9_])(?:[A-Za-z][A-Za-z0-9]{0,31}_)?'
+    r'(?:api[_-]?key|access[_-]?token|refresh[_-]?token|id[_-]?token|'
+    r'password|passwd|secret|authorization|cookie)\b'
+)
 _SECRET = re.compile(
-    r'(?i)(\b(?:[A-Za-z][A-Za-z0-9_]*_)?(?:api[_-]?key|access[_-]?token|refresh[_-]?token|id[_-]?token|'
-    r'password|passwd|secret|authorization|cookie)\b["\']?\s*[:=]\s*["\']?)'
+    r'(?i)(\b(?:[A-Za-z][A-Za-z0-9]{0,31}_)?(?:api[_-]?key|access[_-]?token|'
+    r'refresh[_-]?token|id[_-]?token|password|passwd|secret|authorization|cookie)'
+    r'\b["\']?\s*[:=]\s*["\']?)'
     r'([^\r\n,;"\'}]+)')
-_QUOTED_SECRET = re.compile(
-    r'(?is)(\b(?:[A-Za-z][A-Za-z0-9_]*_)?(?:api[_-]?key|access[_-]?token|refresh[_-]?token|'
-    r'id[_-]?token|password|passwd|secret|authorization|cookie)\b["\']?\s*[:=]\s*)'
-    r'(["\'])(?:\\.|(?!\2).)*\2')
+
+
+def _redact_quoted_secrets(value):
+    """Redact quoted values with a single forward scan; no nested backtracking."""
+    output = []
+    cursor = 0
+    for match in _SECRET_FIELD.finditer(value):
+        if match.start() < cursor:
+            continue
+        position = match.end()
+        # JSON-like quoted property names are supported: "password": "value".
+        if position < len(value) and value[position] in {'"', "'"}:
+            position += 1
+        while position < len(value) and value[position].isspace():
+            position += 1
+        if position >= len(value) or value[position] not in {':', '='}:
+            continue
+        position += 1
+        while position < len(value) and value[position].isspace():
+            position += 1
+        if position >= len(value) or value[position] not in {'"', "'"}:
+            continue
+        quote = value[position]
+        value_start = position + 1
+        position = value_start
+        escaped = False
+        while position < len(value):
+            character = value[position]
+            if escaped:
+                escaped = False
+            elif character == '\\':
+                escaped = True
+            elif character == quote:
+                break
+            position += 1
+        output.append(value[cursor:value_start])
+        output.append('[REDACTED]')
+        if position < len(value):
+            output.append(quote)
+            cursor = position + 1
+        else:
+            cursor = len(value)
+            break
+    output.append(value[cursor:])
+    return ''.join(output)
 _BEARER = re.compile(r'(?i)\bBearer\s+[^\s,;"\'}]+')
 _KEY = re.compile(r'\b(?:sk-[A-Za-z0-9_-]{12,}|gh[pousr]_[A-Za-z0-9_]{12,}|eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+)\b')
 _PEM = re.compile(r'-----BEGIN [^-]*PRIVATE KEY-----.*?(?:-----END [^-]*PRIVATE KEY-----|$)', re.S)
@@ -40,7 +87,7 @@ def redact_text(value, *, maximum=6000):
     value = _PEM.sub('[REDACTED PRIVATE KEY]', value)
     value = _COOKIE.sub('Cookie: [REDACTED]', value)
     value = _URL_CREDENTIAL.sub(r'\1[REDACTED]@', value)
-    value = _QUOTED_SECRET.sub(lambda m: m[1]+m[2]+'[REDACTED]'+m[2], value)
+    value = _redact_quoted_secrets(value)
     value = _SECRET.sub(r'\1[REDACTED]', value)
     value = _BEARER.sub('Bearer [REDACTED]', value)
     value = _KEY.sub('[REDACTED]', value)
