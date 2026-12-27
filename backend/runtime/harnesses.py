@@ -2,8 +2,8 @@
 import hashlib
 import json
 import os
-from pathlib import Path
 import re
+import shutil
 from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -21,18 +21,15 @@ class HarnessConfig(BaseModel):
 
 def validate_config(config):
     executable = config.argv[0]
-    if not isinstance(executable, str) or not executable or len(executable) > 4096 or '\x00' in executable:
-        raise ValueError('Choose an installed executable by absolute path')
-    candidate = Path(executable)
-    if not candidate.is_absolute():
-        raise ValueError('Choose an installed executable by absolute path')
-    try:
-        resolved = candidate.resolve(strict=True)
-    except (OSError, RuntimeError):
-        raise ValueError('Choose an existing installed executable') from None
-    if not resolved.is_file():
-        raise ValueError('Choose an existing installed executable')
-    config.argv[0] = str(resolved)
+    # Accept a command name only. shutil.which resolves it through the server's
+    # configured PATH; user-supplied path fragments never reach a path operation.
+    if (not isinstance(executable, str)
+            or not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9._+-]{0,127}', executable)):
+        raise ValueError('Choose an executable command name available on the server PATH')
+    resolved = shutil.which(executable)
+    if not resolved:
+        raise ValueError('Choose an installed executable available on the server PATH')
+    config.argv[0] = resolved
     if sum(arg == '{prompt}' for arg in config.argv) != 1:
         raise ValueError('Include exactly one standalone {prompt} argument')
     for arg in config.argv:
