@@ -10,8 +10,8 @@ import {
 const updated = new Date('2026-12-27T08:00:00.000Z')
 
 test('a first-load failure is unavailable, not an empty snapshot',()=>{
-  const loading=getSnapshotFreshness({hasSnapshot:false,error:'',updated:null,sourceLabel:'device'})
-  const unavailable=getSnapshotFreshness({hasSnapshot:false,error:'Connection failed',updated:null,sourceLabel:'device'})
+  const loading=getSnapshotFreshness({hasSnapshot:false,hasResponse:false,error:'',updated:null,sourceLabel:'device'})
+  const unavailable=getSnapshotFreshness({hasSnapshot:false,hasResponse:false,error:'Connection failed',updated:null,sourceLabel:'device'})
   assert.equal(loading.state,'loading')
   assert.equal(unavailable.state,'unavailable')
   assert.match(unavailable.detail,/no successful snapshot/)
@@ -74,7 +74,7 @@ test('agent summaries accept the existing knights response shape',()=>{
 test('agent summaries distinguish an empty roster from an unavailable response',()=>{
   assert.equal(agentSnapshotSummary({knights:[]},'',updated).total,0)
   assert.equal(agentSnapshotSummary(null,'Connection failed',null).state,'unavailable')
-  assert.equal(agentSnapshotSummary({unexpected:[]},'',null).state,'loading')
+  assert.equal(agentSnapshotSummary({unexpected:[]},'',null).state,'unavailable')
 })
 
 test('an approval count of zero is explicit and not inferred from missing data',()=>{
