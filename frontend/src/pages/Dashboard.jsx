@@ -134,12 +134,12 @@ export default function Dashboard({onNavigate,interfaceMode='easy'}) {
           {counts?counts.completed:'—'}</div>
           <small>{taskSnapshot.detail} Check each result's evidence.</small>
         </div>
-        <div className="card"><div className="card-title">Device records</div><div className="card-value">
+        <div className="card"><div className="card-title">Remote devices</div><div className="card-value">
           {deviceSummary.total??'—'}</div>
           <small>{deviceSummary.breakdown}</small>
           <small>{deviceSummary.detail}</small>
         </div>
-        <div className="card"><div className="card-title">Agents</div><div className="card-value">
+        <div className="card"><div className="card-title">Built-in agents</div><div className="card-value">
           {agentSummary.total??'—'}</div>
           <small>{agentSummary.breakdown}</small>
           <small>{agentSummary.detail}</small>
