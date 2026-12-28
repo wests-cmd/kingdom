@@ -683,6 +683,7 @@ def test_explicit_screen_region_is_not_sent_to_other_provider(tmp_path):
 
 def _harness_fixture(tmp_path,monkeypatch):
     import sys
+    from pathlib import Path
     from backend.runtime.harnesses import HarnessService,HarnessConfig
     service,models,agents=setup(tmp_path)
     monkeypatch.setenv('KINGDOM_WORKSPACE',str(tmp_path/'workspace'))
@@ -693,7 +694,7 @@ def _harness_fixture(tmp_path,monkeypatch):
     service.engine.submit_task=service.engine.tasks.create
     service.engine.cancel_task=service.engine.tasks.cancel
     harness=HarnessService(service.engine,service.db)
-    harness.save('example',HarnessConfig(name='Example',argv=[sys.executable,'-c','print("ok")','{prompt}']))
+    harness.save('example',HarnessConfig(name='Example',argv=[Path(sys.executable).name,'-c','print("ok")','{prompt}']))
     return service,harness,models,agents
 
 
@@ -719,11 +720,12 @@ def test_harness_chat_links_one_approved_task_and_collects_verified_exit(tmp_pat
 
 def test_harness_revision_drift_or_interrupted_admission_never_submits(tmp_path,monkeypatch):
     import sys
+    from pathlib import Path
     from backend.runtime.harnesses import HarnessConfig
     service,harness,_,_=_harness_fixture(tmp_path,monkeypatch)
     data=dict(body(),mode='harness',harness_id='example',allow_process=True,prompt='literal')
     saved=service.create(data)
-    harness.save('example',HarnessConfig(name='Changed',argv=[sys.executable,'-c','print("changed")','{prompt}']))
+    harness.save('example',HarnessConfig(name='Changed',argv=[Path(sys.executable).name,'-c','print("changed")','{prompt}']))
     with pytest.raises(ValueError,match='changed'):
         asyncio.run(service.run(saved['id']))
     saved=service.create(dict(data,idempotency_key='new'))

@@ -81,7 +81,9 @@ def endpoint(value):
     else:
         if isinstance(address, ipaddress.IPv6Address) and address.ipv4_mapped:
             address = address.ipv4_mapped
-        if address.is_link_local or address.is_multicast or address.is_unspecified or address.is_reserved:
+        loopback = address.is_loopback
+        if (address.is_link_local or address.is_multicast or address.is_unspecified
+                or (address.is_reserved and not loopback)):
             raise ValueError('Link-local, multicast, reserved and unspecified peer addresses are blocked')
         allowed_private = any(address.version == network.version and address in network
                               for network in _allowed_networks())
@@ -89,8 +91,6 @@ def endpoint(value):
             raise ValueError(
                 'Private peer IPs require an explicit KINGDOM_PEER_ALLOWED_NETWORKS CIDR'
             )
-        loopback = address.is_loopback
-
     if parsed.scheme == 'http' and not loopback:
         raise ValueError('Remote Kingdoms require HTTPS')
     return value.rstrip('/')
