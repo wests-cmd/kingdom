@@ -34,33 +34,43 @@ jobs:
       - name: Start commander; Compose must migrate volume ownership first
         run: |
           set -euo pipefail
-          trap 'docker compose down --volumes --remove-orphans || true' EXIT
+          cleanup_compose() {
+            local exit_code=$?
+            trap - EXIT
+            if [ "$exit_code" -ne 0 ]; then
+              echo "::group::Commander smoke failure diagnostics (before teardown)"
+              docker compose ps -a || true
+              docker inspect --format='{{json .State}}' kingdom-commander || true
+              docker compose logs --no-color --tail=300 kingdom-volume-permissions || true
+              docker compose logs --no-color --tail=500 kingdom-commander || true
+              echo "::endgroup::"
+            fi
+            docker compose down --volumes --remove-orphans || true
+            exit "$exit_code"
+          }
+          trap cleanup_compose EXIT
           if ! docker compose up -d --build kingdom-commander; then
-            docker compose ps -a || true
-            docker compose logs --no-color kingdom-volume-permissions || true
-            docker compose logs --no-color kingdom-commander || true
+            echo "Commander Compose startup failed"
             exit 1
           fi
           ready=0
-          for attempt in {1..90}; do
-            echo "Commander readiness attempt $attempt"
-            if curl --fail --silent --show-error --max-time 3 http://127.0.0.1:8000/health/ready > "$RUNNER_TEMP/kingdom-health.json"; then
+          for attempt in $(seq 1 30); do
+            echo "Commander readiness attempt $attempt/30"
+            if curl -fsS --retry 1 --retry-connrefused --retry-delay 0 --retry-max-time 4 --max-time 3 \
+              http://127.0.0.1:8000/health/ready > "$RUNNER_TEMP/kingdom-health.json"; then
               ready=1
               break
             fi
             state="$(docker inspect --format='{{.State.Status}}' kingdom-commander 2>/dev/null || true)"
             echo "Commander container state after readiness failure: $state"
             if [ "$state" != running ]; then
-              docker inspect --format='{{json .State}}' kingdom-commander || true
-              docker compose logs --no-color kingdom-commander || true
-              docker compose logs --no-color kingdom-volume-permissions || true
+              echo "Commander exited before readiness"
               exit 1
             fi
             sleep 1
           done
           if [ "$ready" != 1 ]; then
-            docker inspect --format='{{json .State}}' kingdom-commander || true
-            docker compose logs --no-color kingdom-commander || true
+            echo "Commander did not become ready within 30 attempts"
             exit 1
           fi
           test "$(docker compose exec -T kingdom-commander id -u)" = "10001"
