@@ -37,6 +37,13 @@ COPY requirements*.txt ./
 RUN python -m pip install --no-cache-dir --upgrade pip==26.3 \
     && python -m pip install --no-cache-dir -r requirements.txt
 
+# Retain all checked-in npm manifests/locks for the installed-image compromise
+# audit. These are metadata only; frontend assets are built in the separate stage.
+COPY desktop/package.json desktop/package-lock.json ./desktop/
+COPY frontend/package.json frontend/package-lock.json ./frontend/
+COPY apps/mobile/package.json ./apps/mobile/
+COPY apps/mobile/native/package.json apps/mobile/native/package-lock.json ./apps/mobile/native/
+
 COPY backend ./backend
 COPY configs ./configs
 COPY extensions ./extensions
