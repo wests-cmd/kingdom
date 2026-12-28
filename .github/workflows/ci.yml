@@ -17,6 +17,46 @@ jobs:
       - uses: actions/checkout@v4
       - name: Build Docker audit stage only (no pip or npm execution)
         run: docker build --file Dockerfile --target dependency-audit --tag kingdom-dependency-audit .
+  docker-runtime-smoke:
+    name: Build and smoke-test non-root Compose runtime
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate Compose configuration
+        run: docker compose config --quiet
+      - name: Build the volume initializer image
+        run: docker compose build kingdom-volume-permissions
+      - name: Seed a legacy root-owned file in the existing commander volume
+        run: |
+          docker compose run --rm --no-deps --user 0:0 --entrypoint /bin/sh \
+            kingdom-volume-permissions -c 'printf "legacy-volume-data\\n" > /data/commander/legacy-root-owned-marker'
+      - name: Start commander; Compose must migrate volume ownership first
+        run: |
+          set -euo pipefail
+          trap 'docker compose down --volumes --remove-orphans || true' EXIT
+          docker compose up -d --build kingdom-commander
+          ready=0
+          for attempt in $(seq 1 90); do
+            if curl --fail --silent --show-error http://127.0.0.1:8000/health/ready > "$RUNNER_TEMP/kingdom-health.json"; then
+              ready=1
+              break
+            fi
+            if [ "$(docker inspect --format='{{.State.Running}}' kingdom-commander 2>/dev/null || true)" != true ]; then
+              docker compose logs kingdom-commander
+              exit 1
+            fi
+            sleep 1
+          done
+          test "$ready" = 1
+          test "$(docker compose exec -T kingdom-commander id -u)" = "10001"
+          test "$(docker compose exec -T kingdom-commander stat -c '%u:%g' /app/data/kingdom.db)" = "10001:10001"
+          test "$(docker compose exec -T kingdom-commander stat -c '%u:%g' /app/data/owner-token)" = "10001:10001"
+          test "$(docker compose exec -T kingdom-commander stat -c '%a' /app/data/owner-token)" = "600"
+          test "$(docker compose exec -T kingdom-commander stat -c '%u:%g' /app/data/legacy-root-owned-marker)" = "10001:10001"
+          test "$(docker compose exec -T kingdom-commander cat /app/data/legacy-root-owned-marker)" = "legacy-volume-data"
+          docker inspect --format='{{.State.Health.Status}}' kingdom-commander | grep -Fx healthy
+
   test-backend:
     name: Backend Tests & Distributed E2E
     runs-on: ubuntu-latest
@@ -70,7 +110,7 @@ jobs:
   build-desktop-release:
     name: Package Desktop Release
     runs-on: ubuntu-latest
-    needs: [test-backend, build-frontend, audit-docker-preinstall]
+    needs: [test-backend, build-frontend, audit-docker-preinstall, docker-runtime-smoke]
     steps:
       - uses: actions/checkout@v4
       - name: Set up Node.js 24 & Python 3.12
