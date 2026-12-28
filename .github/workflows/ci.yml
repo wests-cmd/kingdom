@@ -48,7 +48,9 @@ jobs:
               break
             fi
             if [ "$(docker inspect --format='{{.State.Running}}' kingdom-commander 2>/dev/null || true)" != true ]; then
-              docker compose logs kingdom-commander
+              docker inspect --format='{{json .State}}' kingdom-commander || true
+              docker compose logs --no-color kingdom-commander || true
+              docker compose logs --no-color kingdom-volume-permissions || true
               exit 1
             fi
             sleep 1
