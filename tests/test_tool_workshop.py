@@ -47,9 +47,9 @@ def workshop(tmp_path, monkeypatch):
 def proposal(**updates):
     data = dict(name='Echo helper', objective='Prepare a portable command helper', source='owner-authored',
         files={'helper.py': 'import sys\nprint(sys.argv[1])\n'},
-        build={'argv': [sys.executable, '-c', 'from pathlib import Path;assert Path("helper.py").exists()']},
-        test={'argv': [sys.executable, 'helper.py', 'verified']},
-        connection={'name': 'Echo helper', 'argv': [sys.executable, '{staging}/helper.py', '{prompt}']})
+        build={'argv': [Path(sys.executable).name, '-c', 'from pathlib import Path;assert Path("helper.py").exists()']},
+        test={'argv': [Path(sys.executable).name, 'helper.py', 'verified']},
+        connection={'name': 'Echo helper', 'argv': [Path(sys.executable).name, '{staging}/helper.py', '{prompt}']})
     data.update(updates)
     return ToolProposal.model_validate(data)
 
@@ -82,7 +82,7 @@ def test_real_build_test_evidence_then_explicit_registration(workshop):
 
 
 def test_unverified_or_nonzero_output_never_ready(workshop):
-    state = workshop.propose(proposal(build={'argv': [sys.executable, '-c', 'raise SystemExit(7)']}))
+    state = workshop.propose(proposal(build={'argv': [Path(sys.executable).name, '-c', 'raise SystemExit(7)']}))
     workshop.review(state['id'], state['checksum'])
     waiting = workshop.advance(state['id'])
     workshop.engine.run_approved(waiting['task_id'])
