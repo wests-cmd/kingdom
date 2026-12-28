@@ -373,7 +373,7 @@ async function runReleaseSmoke(reportPath) {
     })()`);
     await until(()=>view.executeJavaScript("Boolean(document.querySelector('canvas[aria-label]'))"),'reviewed region canvas');
     await view.executeJavaScript("Array.from(document.querySelectorAll('button')).find(b=>b.textContent==='Preview marked region').click()");
-    await until(()=>view.executeJavaScript("Boolean(document.querySelector('img[alt=\\\"Reviewed region crop\\\"]')?.src.startsWith('data:image/jpeg;base64,'))"),'bounded crop preview');
+    await until(()=>view.executeJavaScript("Boolean(document.querySelector('img[alt=\\\"Reviewed region crop\\\"]')?.src.startsWith('data:image/png;base64,'))"),'bounded crop preview');
     await view.executeJavaScript("Array.from(document.querySelectorAll('button')).find(b=>b.textContent==='Attach reviewed crop').click()");
     await until(()=>view.executeJavaScript("document.body.textContent.includes('Reviewed crop attached')"),'explicit crop attachment');
     const unchanged=await mainWindow.webContents.executeJavaScript("fetch('/requests?session_scope=native-quick-smoke&project_scope=projects%2Fnative-quick-smoke').then(r=>r.json()).then(rows=>rows.length===1)");
