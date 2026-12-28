@@ -9,6 +9,7 @@ import SwarmGraph from '../components/graphs/SwarmGraph'
 import ComputerIdentity from '../components/ComputerIdentity'
 import {plainLanguageOverview, taskCounts, taskStatusInfo} from '../components/common/userStatus'
 import {homeTaskGroups, homeTaskTitle, homeTaskEvidence} from '../components/common/homeSummary'
+import {getSnapshotFreshness, deviceSnapshotSummary, agentSnapshotSummary, approvalSnapshotSummary} from '../components/common/homeLiveSummary'
 
 function AdvancedHomeDetails() {
   const {data:hierarchy,error} = useLiveData('/hierarchy',10000)
@@ -53,6 +54,8 @@ export default function Dashboard({onNavigate,interfaceMode='easy'}) {
   const statusFeed=useLiveData('/status',3000)
   const tasksFeed=useLiveData('/tasks',3000)
   const securityFeed=useLiveData('/security/status',5000)
+  const devicesFeed=useLiveData('/nodes',10000)
+  const agentsFeed=useLiveData('/knights',4000)
   const [advancedOverride,setAdvancedOverride]=useState(null)
   const [showHealth,setShowHealth]=useState(false)
   const advanced=advancedOverride===null ? interfaceMode==='advanced' : advancedOverride
@@ -70,11 +73,23 @@ export default function Dashboard({onNavigate,interfaceMode='easy'}) {
   const counts=taskCounts(tasks)
   const groups=homeTaskGroups(tasks)
   const current=!!dataReady
-  const pendingApprovals=current && Number.isInteger(security?.pending_approvals_count)
-    ? security.pending_approvals_count : null
+  const taskSnapshot=getSnapshotFreshness({
+    hasSnapshot:Array.isArray(tasks),
+    hasResponse:tasksFeed.data !== null && tasksFeed.data !== undefined,
+    error:tasksFeed.error,
+    updated:tasksFeed.updated,
+    sourceLabel:'task'
+  })
+  const deviceSummary=deviceSnapshotSummary(devicesFeed.data,devicesFeed.error,devicesFeed.updated)
+  const agentSummary=agentSnapshotSummary(agentsFeed.data,agentsFeed.error,agentsFeed.updated)
+  const approvalsSummary=approvalSnapshotSummary(security,securityFeed.error,securityFeed.updated)
+  const pendingApprovals=approvalsSummary.pendingCount
 
   async function refreshAll(){
-    await Promise.all([statusFeed.refresh(),tasksFeed.refresh(),securityFeed.refresh()])
+    await Promise.allSettled([
+      statusFeed.refresh(),tasksFeed.refresh(),securityFeed.refresh(),
+      devicesFeed.refresh(),agentsFeed.refresh()
+    ])
   }
   async function changeRuntime(action) {
     if (!current || busy) return
@@ -94,7 +109,7 @@ export default function Dashboard({onNavigate,interfaceMode='easy'}) {
     <section className="panel home-overview" aria-label="Kingdom system status">
       <div className="section-heading">
         <div><h2>Kingdom right now</h2>
-          <p className="muted">{lastUpdated?`Last synchronized at ${lastUpdated.toLocaleTimeString()}`:'Waiting for a complete status report'}</p>
+          <p className="muted">{lastUpdated ? 'Last synchronized at ' + lastUpdated.toLocaleTimeString() : 'Waiting for a complete status report'}</p>
         </div>
         <span className="status-chip">{connection==='LIVE'?'Information current':connection==='OFFLINE'?'Update failed':'Connecting'}</span>
       </div>
@@ -109,13 +124,26 @@ export default function Dashboard({onNavigate,interfaceMode='easy'}) {
           <small>{current?'Task processing switch on this computer':'Cannot confirm the current state'}</small>
         </div>
         <div className="card"><div className="card-title">Waiting / assigned</div><div className="card-value">
-          {current&&counts?counts.queued+counts.running:'—'}</div><small>Not verified as finished</small>
+          {counts?counts.queued+counts.running:'—'}</div>
+          <small>{taskSnapshot.detail}</small>
         </div>
-        <div className="card"><div className="card-title">Security requests</div><div className="card-value">
-          {pendingApprovals??'—'}</div><small>Actions requiring your decision</small>
+        <div className="card"><div className="card-title">Approvals waiting</div><div className="card-value">
+          {pendingApprovals??'—'}</div>
+          <small>{approvalsSummary.detail}</small>
         </div>
         <div className="card"><div className="card-title">Recorded as finished</div><div className="card-value">
-          {current&&counts?counts.completed:'—'}</div><small>Check each result's evidence</small>
+          {counts?counts.completed:'—'}</div>
+          <small>{taskSnapshot.detail} Check each result's evidence.</small>
+        </div>
+        <div className="card"><div className="card-title">Remote devices</div><div className="card-value">
+          {deviceSummary.total??'—'}</div>
+          <small>{deviceSummary.breakdown}</small>
+          <small>{deviceSummary.detail}</small>
+        </div>
+        <div className="card"><div className="card-title">Built-in agents</div><div className="card-value">
+          {agentSummary.total??'—'}</div>
+          <small>{agentSummary.breakdown}</small>
+          <small>{agentSummary.detail}</small>
         </div>
       </div>
       <div className="action-row">
@@ -133,25 +161,30 @@ export default function Dashboard({onNavigate,interfaceMode='easy'}) {
       <div className="section-heading"><div><h2>Needs your attention</h2>
         <p className="muted">Decisions, failures, or work that cannot safely continue.</p></div>
         <button type="button" onClick={()=>onNavigate?.('Governance')}>Review approvals</button></div>
-      {!current ? <p role="status">Waiting for current approval and task information.</p> : <>
-        {pendingApprovals>0 && <div className="home-attention-message" role="status">
-          <strong>{pendingApprovals} security request{pendingApprovals===1?'':'s'} waiting for review.</strong>
-          <p>Open Approvals & permissions to check the action, scope, and requesting computer before deciding.</p>
+      {approvalsSummary.state==='loading' || approvalsSummary.state==='unavailable'
+        ? <p role="status">{approvalsSummary.detail}</p>
+        : pendingApprovals>0 ? <div className="home-attention-message" role="status">
+          <strong>{pendingApprovals} approval request{pendingApprovals===1?'':'s'} {approvalsSummary.state==='stale'?'were recorded in the last successful snapshot':'waiting for review'}.</strong>
+          <p>{approvalsSummary.state==='stale'
+            ? 'This count may be out of date. Refresh the information and inspect the current request before deciding.'
+            : 'Open Approvals & permissions to check the action, scope, and requesting computer before deciding.'}</p>
           <button type="button" onClick={()=>onNavigate?.('Governance')}>Review each request</button>
-        </div>}
+        </div> : <p className="muted">{approvalsSummary.detail}</p>}
+      {Array.isArray(tasks) ? <>
         {groups?.attention.length ? <ul className="home-task-list">
           {groups.attention.map((task,index)=><TaskRow key={task.id || index} task={task} onNavigate={onNavigate}/>)}
-        </ul> : pendingApprovals===0 ? <p className="muted">No recorded task alerts or pending security requests in this snapshot.</p> : null}
+        </ul> : <p className="muted">No task alerts in this task snapshot.</p>}
+        {taskSnapshot.state==='stale' && <p role="status">{taskSnapshot.detail}</p>}
         {counts?.unknown>0 && <p className="muted">{counts.unknown} task state{counts.unknown===1?' is':'s are'} unknown. Check the full task record before interpreting the result.</p>}
-        <button type="button" onClick={()=>onNavigate?.('Recovery')}>Review recovery options</button>
-      </>}
+      </> : <p role="status">{taskSnapshot.detail}</p>}
+      <button type="button" onClick={()=>onNavigate?.('Recovery')}>Review recovery options</button>
     </section>
 
     <WorkSection heading="Working now" description="Tasks queued, assigned, or executing. Assigned does not mean completed."
-      tasks={groups?.active || []} dataReady={current} onNavigate={onNavigate}
+      tasks={groups?.active || []} dataReady={Array.isArray(tasks)} onNavigate={onNavigate}
       emptyMessage="No tasks are recorded as waiting or in progress."/>
     <WorkSection heading="Recently finished" description="Recorded task outcomes and the evidence available for each."
-      tasks={groups?.finished || []} dataReady={current} onNavigate={onNavigate} finished
+      tasks={groups?.finished || []} dataReady={Array.isArray(tasks)} onNavigate={onNavigate} finished
       emptyMessage="No completed or cancelled tasks recorded yet."/>
 
     <NotificationCenter onNavigate={onNavigate}/>
