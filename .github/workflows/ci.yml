@@ -41,6 +41,7 @@ jobs:
               echo "::group::Commander smoke failure diagnostics (before teardown)"
               docker compose ps -a || true
               docker inspect --format='{{json .State}}' kingdom-commander || true
+              docker compose exec -T kingdom-commander sh -c 'id; find /app/data -maxdepth 2 -printf "%u:%g %m %p\\n"' || true
               docker compose logs --no-color --tail=300 kingdom-volume-permissions || true
               docker compose logs --no-color --tail=500 kingdom-commander || true
               echo "::endgroup::"
@@ -73,13 +74,40 @@ jobs:
             echo "Commander did not become ready within 30 attempts"
             exit 1
           fi
-          test "$(docker compose exec -T kingdom-commander id -u)" = "10001"
-          test "$(docker compose exec -T kingdom-commander stat -c '%u:%g' /app/data/kingdom.db)" = "10001:10001"
-          test "$(docker compose exec -T kingdom-commander stat -c '%u:%g' /app/data/owner-token)" = "10001:10001"
-          test "$(docker compose exec -T kingdom-commander stat -c '%a' /app/data/owner-token)" = "600"
-          test "$(docker compose exec -T kingdom-commander stat -c '%u:%g' /app/data/legacy-root-owned-marker)" = "10001:10001"
-          test "$(docker compose exec -T kingdom-commander cat /app/data/legacy-root-owned-marker)" = "legacy-volume-data"
-          docker inspect --format='{{.State.Health.Status}}' kingdom-commander | grep -Fx healthy
+          assert_command_value() {
+            local label="$1" expected="$2" actual
+            shift 2
+            if ! actual="$("$@")"; then
+              echo "::error::$label command failed: $*"
+              return 1
+            fi
+            if [ "$actual" != "$expected" ]; then
+              echo "::error::$label expected '$expected'; got '$actual'"
+              return 1
+            fi
+            echo "PASS: $label = $actual"
+          }
+          assert_command_value "commander effective UID" "10001" docker compose exec -T kingdom-commander id -u
+          assert_command_value "database owner" "10001:10001" docker compose exec -T kingdom-commander stat -c '%u:%g' /app/data/kingdom.db
+          assert_command_value "owner-token owner" "10001:10001" docker compose exec -T kingdom-commander stat -c '%u:%g' /app/data/owner-token
+          assert_command_value "owner-token mode" "600" docker compose exec -T kingdom-commander stat -c '%a' /app/data/owner-token
+          assert_command_value "migrated marker owner" "10001:10001" docker compose exec -T kingdom-commander stat -c '%u:%g' /app/data/legacy-root-owned-marker
+          assert_command_value "migrated marker content" "legacy-volume-data" docker compose exec -T kingdom-commander cat /app/data/legacy-root-owned-marker
+          health=starting
+          for attempt in $(seq 1 30); do
+            health="$(docker inspect --format='{{.State.Health.Status}}' kingdom-commander 2>/dev/null || echo missing)"
+            echo "Commander Docker health check attempt $attempt/30: $health"
+            if [ "$health" = healthy ]; then break; fi
+            if [ "$health" = unhealthy ] || [ "$health" = missing ]; then
+              echo "Commander Docker health check entered terminal state: $health"
+              exit 1
+            fi
+            sleep 1
+          done
+          if [ "$health" != healthy ]; then
+            echo "Commander did not reach Docker health=healthy within 30 seconds (last state: $health)"
+            exit 1
+          fi
 
   test-backend:
     name: Backend Tests & Distributed E2E
