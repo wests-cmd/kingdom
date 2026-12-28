@@ -7,8 +7,17 @@ services:
     user: "0:0"
     network_mode: none
     restart: "no"
-    entrypoint: ["/bin/sh", "-ec"]
-    command: "chown -R 10001:10001 /data/commander /data/knight-a /data/knight-b"
+    entrypoint: ["/bin/sh"]
+    command:
+      - "-c"
+      - |
+        set -eux
+        id
+        for path in /data/commander /data/knight-a /data/knight-b; do
+          test -d "$path"
+          chown -R 10001:10001 "$path"
+          stat -c '%u:%g %n' "$path"
+        done
     volumes:
       - commander-data:/data/commander
       - knight-a-data:/data/knight-a
