@@ -1,4 +1,4 @@
-# Multi-stage Docker build for Kingdom v1.0.0 production runtime
+# Multi-stage Docker build for Kingdom production runtime
 
 # Stage 0: Audit all checked-in dependency manifests before any package scripts run.
 # The audited stage is a prerequisite for BOTH the npm and Python installs.
@@ -37,7 +37,13 @@ COPY requirements.txt .
 RUN python -m pip install --no-cache-dir --upgrade pip==26.3 \
     && python -m pip install --no-cache-dir -r requirements.txt
 
-COPY . .
+COPY backend ./backend
+COPY configs ./configs
+COPY extensions ./extensions
+COPY migrations ./migrations
+COPY scripts ./scripts
+COPY sdk ./sdk
+COPY skills ./skills
 
 # Copy prebuilt frontend static distribution
 COPY --from=frontend-builder /app/frontend/dist /app/frontend/dist
@@ -46,6 +52,14 @@ COPY --from=frontend-builder /app/frontend/dist /app/frontend/dist
 # Native installer audits cannot prove this separate container inventory is safe.
 RUN python scripts/audit_known_compromises.py --installed \
     && python scripts/audit_release_dependencies.py
+
+RUN groupadd --system --gid 10001 kingdom \
+    && useradd --system --uid 10001 --gid 10001 --home-dir /home/kingdom --create-home kingdom \
+    && mkdir -p /app/data \
+    && chown -R 10001:10001 /app/data /home/kingdom
+
+ENV HOME=/home/kingdom
+USER 10001:10001
 
 EXPOSE 8000
 
