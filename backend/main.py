@@ -19,8 +19,8 @@ async def lifespan(_app):
         await application_supervisor.stop()
 
 app = FastAPI(
-    title="Kingdom v1TAS",
-    version=STATE.get("version", "1.0.0"), lifespan=lifespan
+    title="Kingdom",
+    version=STATE.get("version", "1.2.11"), lifespan=lifespan
 )
 
 
