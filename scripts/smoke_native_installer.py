@@ -122,7 +122,7 @@ launchHandoff(handoffScript(process.pid,installer,exe,digest,version,receipt),re
                             str(root / f"desktop/dist/Kingdom-{version}.dmg")], check=True, timeout=120)
             mounted = True
             app = mountpoint / "Kingdom.app/Contents/MacOS/Kingdom"
-            assert sha(destination / "Kingdom.app/Contents/Resources/bin/kingdom-backend") == sha(root / "desktop/bin/kingdom-backend")
+            assert sha(mountpoint / "Kingdom.app/Contents/Resources/bin/kingdom-backend") == sha(root / "desktop/bin/kingdom-backend")
             run_application([str(app)], env=env, timeout=120)
         elif platform == "linux":
             appimage = root / f"desktop/dist/Kingdom-{version}.AppImage"
