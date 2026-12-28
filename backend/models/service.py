@@ -89,6 +89,8 @@ class ModelService:
             return result
 
     async def _generate_connection(self, prompt, profile, images):
+        if images is None:
+            images = []
         from backend.runtime.attachments import compact_text
         from backend.models.profiles import model_tls_context
         import base64
