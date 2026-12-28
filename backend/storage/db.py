@@ -1,5 +1,6 @@
 import sqlite3
 import json
+import os
 import time
 from pathlib import Path
 
@@ -23,7 +24,10 @@ class Database:
     def get_connection(self):
         conn = sqlite3.connect(self.db_path, timeout=5.0, factory=ClosingConnection)
         try:
-            conn.execute("PRAGMA synchronous=FULL")
+            sync_mode = os.environ.get("KINGDOM_SQLITE_SYNC", "NORMAL").upper()
+            if sync_mode not in {"OFF", "NORMAL", "FULL", "EXTRA"}:
+                sync_mode = "NORMAL"
+            conn.execute(f"PRAGMA synchronous={sync_mode}")
             conn.row_factory = sqlite3.Row
             return conn
         except Exception:
