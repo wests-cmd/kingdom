@@ -39,6 +39,7 @@ jobs:
       version: ${{ steps.release.outputs.version }}
       tag: ${{ steps.release.outputs.tag }}
       notes: ${{ steps.release.outputs.notes }}
+      publish: ${{ steps.publication.outputs.publish }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -48,6 +49,32 @@ jobs:
         run: python scripts/check_completion_evidence.py
       - id: release
         run: python scripts/validate_version.py --release-identity >> "$GITHUB_OUTPUT"
+      - name: Classify whether this commit requires publication
+        id: publication
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RELEASE_TAG: ${{ steps.release.outputs.tag }}
+        run: |
+          set -euo pipefail
+          error_file="$(mktemp)"
+          if IS_DRAFT="$(gh api "repos/$GH_REPO/releases/tags/$RELEASE_TAG" --jq .draft 2>"$error_file")"; then
+            if [ "$IS_DRAFT" = true ]; then
+              echo "publish=true" >> "$GITHUB_OUTPUT"
+              echo "A draft $RELEASE_TAG exists; it may be replaced after independent artifact verification."
+            else
+              echo "publish=false" >> "$GITHUB_OUTPUT"
+              echo "::notice::$RELEASE_TAG is already published. This commit does not require another release; stable assets will remain untouched. Bump the canonical version and provide matching release notes to publish new binaries."
+            fi
+          elif grep -Eq '404|Not Found' "$error_file"; then
+            echo "publish=true" >> "$GITHUB_OUTPUT"
+            echo "No release exists for $RELEASE_TAG; publication will proceed after native verification."
+          else
+            cat "$error_file" >&2
+            echo "Unable to determine whether $RELEASE_TAG already exists; refusing to guess." >&2
+            exit 1
+          fi
+          rm -f "$error_file"
 
   native-build:
     name: Verify ${{ matrix.platform }} x86_64
@@ -163,7 +190,7 @@ jobs:
 
   publish:
     name: Publish verified release
-    if: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/main' }}
+    if: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && needs.identity.outputs.publish == 'true' }}
     needs: [identity, native-build]
     env:
       RELEASE_VERSION: ${{ needs.identity.outputs.version }}
