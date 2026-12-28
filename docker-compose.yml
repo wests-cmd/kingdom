@@ -13,11 +13,15 @@ services:
       - |
         set -eux
         id
-        for path in /data/commander /data/knight-a /data/knight-b; do
-          test -d "$path"
-          chown -R 10001:10001 "$path"
-          stat -c '%u:%g %n' "$path"
-        done
+        test -d /data/commander
+        chown -R 10001:10001 /data/commander
+        stat -c '%u:%g %n' /data/commander
+        test -d /data/knight-a
+        chown -R 10001:10001 /data/knight-a
+        stat -c '%u:%g %n' /data/knight-a
+        test -d /data/knight-b
+        chown -R 10001:10001 /data/knight-b
+        stat -c '%u:%g %n' /data/knight-b
     volumes:
       - commander-data:/data/commander
       - knight-a-data:/data/knight-a
