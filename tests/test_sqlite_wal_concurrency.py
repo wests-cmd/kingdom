@@ -84,8 +84,9 @@ def test_journal_mode_persists_across_database_reopen(tmp_path):
         ).fetchone()[0] == '{"ok":true}'
 
 
-def test_online_backup_retains_committed_wal_authority_state(tmp_path):
+def test_online_backup_retains_committed_wal_authority_state(tmp_path, monkeypatch):
     import sqlite3
+    monkeypatch.setenv("KINGDOM_SQLITE_SYNC", "FULL")
     database = Database(tmp_path / "source.sqlite")
     with database.get_connection() as reader:
         reader.execute("BEGIN")

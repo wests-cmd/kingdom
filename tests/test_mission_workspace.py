@@ -8,7 +8,7 @@ import pytest
 
 from backend.storage.db import Database
 from backend.runtime.attachments import AttachmentStore, compact_text
-from backend.runtime.computer_tools import workspace_path, write_file, read_file, run_process, package_workspace
+from backend.runtime.computer_tools import workspace_path, write_file, read_file, run_process, package_workspace, _encode_png_rgb
 from backend.runtime.missions import MissionPlan, MissionService, validate_plan
 from backend.runtime.policy import ExecutionPolicy
 from backend.models.profiles import ModelProfiles
@@ -49,11 +49,10 @@ def test_zip_inspects_code_without_executing(database,tmp_path):
 
 
 def test_image_and_blank_pdf_are_honest(database,tmp_path):
-    from PIL import Image
     from pypdf import PdfWriter
     store=AttachmentStore(database,tmp_path/'inputs')
-    output=io.BytesIO();Image.new('RGB',(12,15)).save(output,format='JPEG')
-    item=store.put('photo.jpg',output.getvalue())
+    png = _encode_png_rgb(bytes(12 * 15 * 3), 12, 15)
+    item = store.put('photo.png', png)
     assert (item['width'],item['height'])==(12,15)
     assert 'requires a vision-capable model' in store.get(item['id'],True)['text']
     output=io.BytesIO();writer=PdfWriter();writer.add_blank_page(width=100,height=100);writer.write(output)

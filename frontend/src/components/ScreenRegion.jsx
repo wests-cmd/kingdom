@@ -42,11 +42,11 @@ export default function ScreenRegion({onRegion,disabled=false}){
  function preview(){
    if(!source.current||!size||!Object.values(box).every(Number.isInteger)||box.x<0||box.y<0||box.w<1||box.h<1||box.x+box.w>size.w||box.y+box.h>size.h){setNotice('Rectangle must fit inside the image.');return}
    const output=document.createElement('canvas')
-   for(const max of [640,480,320,240,160]){
+   for(const max of [640,480,320,240,160,128,96]){
      const scale=Math.min(1,max/Math.max(box.w,box.h));output.width=Math.max(1,Math.round(box.w*scale));output.height=Math.max(1,Math.round(box.h*scale))
      output.getContext('2d').drawImage(source.current,box.x,box.y,box.w,box.h,0,0,output.width,output.height)
-     const url=output.toDataURL('image/jpeg',0.72)
-     if(url.length<=18000){setCrop(url);setNotice('Review this compressed crop. Only the crop will be sent to your selected model after Send.');return}
+     const url=output.toDataURL('image/png')
+     if(url.length<=100000){setCrop(url);setNotice('Review this compressed crop. Only the crop will be sent to your selected model after Send.');return}
    }
    setNotice('Crop is too detailed for this budget; choose a smaller region.')
  }

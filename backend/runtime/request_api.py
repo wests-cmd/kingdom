@@ -28,7 +28,7 @@ class RequestInput(BaseModel):
     model_profile:str=Field(default='auto',min_length=1,max_length=100)
     allow_process:bool=False
     prefer_benchmarked:bool=False
-    screen_region:str|None=Field(default=None,max_length=18000)
+    screen_region:str|None=Field(default=None,max_length=100000)
     guide_region:bool=False
     group_id:str|None=Field(default=None,min_length=1,max_length=128)
     target_knight:str|None=Field(default=None,min_length=1,max_length=128)

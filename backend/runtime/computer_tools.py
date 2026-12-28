@@ -2,6 +2,8 @@
 import hashlib
 import json
 import os
+import struct
+import zlib
 from pathlib import Path
 import subprocess
 import tempfile
@@ -16,14 +18,31 @@ TOOL_CAPABILITIES['computer.input@1.0.0'] = 'computer.control'
 
 
 def workspace_path(name='.', *, create_root=True):
-    root = Path(os.environ.get('KINGDOM_WORKSPACE', 'data/workspace')).resolve()
+    if not isinstance(name, str) or len(name) > 4096 or '\x00' in name:
+        raise ValueError('Use a bounded relative path within the Kingdom workspace')
+    normalized = name.replace('\\', '/')
+    if normalized in {'', '.'}:
+        parts = []
+    else:
+        parts = normalized.split('/')
+        if any(not part or part in {'.', '..'} for part in parts):
+            raise ValueError('Use normalized relative path segments')
+        if any(any(ord(char) < 32 or char in '<>:"|?*' for char in part)
+               or part.endswith((' ', '.')) for part in parts):
+            raise ValueError('Workspace path contains an unsupported segment')
+    configured_root = os.environ.get('KINGDOM_WORKSPACE', 'data/workspace')
+    if not configured_root or '\x00' in configured_root:
+        raise ValueError('Kingdom workspace root is invalid')
+    root = Path(configured_root).expanduser().resolve()
     if create_root:
         root.mkdir(parents=True, exist_ok=True)
-    relative = Path(name)
-    if relative.is_absolute() or ':' in str(name) or '..' in relative.parts:
-        raise ValueError('Use a relative path within the Kingdom workspace')
+    root = root.resolve()
+    relative = Path(*parts) if parts else Path('.')
     target = (root / relative).resolve()
-    if not target.is_relative_to(root): raise ValueError('Workspace path escapes its root')
+    try:
+        target.relative_to(root)
+    except ValueError:
+        raise ValueError('Workspace path escapes its root') from None
     return target
 
 
@@ -103,13 +122,44 @@ def run_process(params, *, max_timeout=120, environment=None, progress=None, cre
             'scope': 'Host process with an approved command. Workspace working directory is not an OS sandbox.'}
 
 
+def _png_chunk(kind, payload):
+    return (struct.pack('>I', len(payload)) + kind + payload
+            + struct.pack('>I', zlib.crc32(kind + payload) & 0xFFFFFFFF))
+
+
+def _encode_png_rgb(rgb, width, height):
+    if (not isinstance(width, int) or isinstance(width, bool) or not 1 <= width <= 32768
+            or not isinstance(height, int) or isinstance(height, bool) or not 1 <= height <= 32768
+            or width * height > 50_000_000):
+        raise ValueError('Screenshot dimensions exceed the PNG encoding budget')
+    rgb = bytes(rgb)
+    row_bytes = width * 3
+    if len(rgb) != row_bytes * height:
+        raise ValueError('Screenshot RGB buffer does not match its dimensions')
+    scanlines = bytearray()
+    for row in range(height):
+        scanlines.append(0)  # PNG filter: None
+        offset = row * row_bytes
+        scanlines.extend(rgb[offset:offset + row_bytes])
+    header = struct.pack('>IIBBBBB', width, height, 8, 2, 0, 0, 0)
+    return (b'\x89PNG\r\n\x1a\n' + _png_chunk(b'IHDR', header)
+            + _png_chunk(b'IDAT', zlib.compress(scanlines, level=6))
+            + _png_chunk(b'IEND', b''))
+
+
 def screenshot(params):
-    from PIL import ImageGrab
-    image = ImageGrab.grab()
+    from mss import MSS
+    with MSS() as capture:
+        # Monitor zero is the full virtual desktop, matching ImageGrab's default
+        # all-screen capture behavior on multi-monitor systems.
+        image = capture.grab(capture.monitors[0])
+        width, height = image.width, image.height
+        png = _encode_png_rgb(image.rgb, width, height)
     target = workspace_path('captures/' + hashlib.sha256(params['_receipt_id'].encode()).hexdigest() + '.png')
-    target.parent.mkdir(parents=True, exist_ok=True); image.save(target, format='PNG')
-    return {'path': str(target), 'sha256': hashlib.sha256(target.read_bytes()).hexdigest(),
-            'width': image.width, 'height': image.height, 'scope': 'Local desktop capture; not uploaded to a model'}
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_bytes(png)
+    return {'path': str(target), 'sha256': hashlib.sha256(png).hexdigest(),
+            'width': width, 'height': height, 'scope': 'Local desktop capture; not uploaded to a model'}
 
 
 def package_workspace(params):

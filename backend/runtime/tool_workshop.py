@@ -8,7 +8,7 @@ from uuid import uuid4
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from backend.runtime.computer_tools import workspace_path
-from backend.runtime.harnesses import HarnessConfig, HarnessService, validate_config
+from backend.runtime.harnesses import HarnessConfig, HarnessService, validate_config, _resolve_executable
 
 _lock = RLock()
 
@@ -189,7 +189,7 @@ class ToolWorkshop:
                 state['task_id'] = None
                 if state['stage'] == 'test':
                     connection = self._connection(state)
-                    state.update(status='ready', connection_executable_sha256=file_digest(connection.argv[0]),
+                    state.update(status='ready', connection_executable_sha256=file_digest(_resolve_executable(connection.argv[0])),
                                  artifacts=self._artifacts(state))
                     return self._save(state)
                 state['status'] = 'built'
@@ -220,7 +220,7 @@ class ToolWorkshop:
             if self._artifacts(state) != state['artifacts']:
                 raise ValueError('Tool artifacts changed after testing')
             config = self._connection(state)
-            if file_digest(config.argv[0]) != state['connection_executable_sha256']:
+            if file_digest(_resolve_executable(config.argv[0])) != state['connection_executable_sha256']:
                 raise ValueError('Connection executable changed after testing')
             if HarnessService(self.engine, self.db).get(connection_id):
                 raise ValueError('Choose a new connection identifier; existing connections are never overwritten')

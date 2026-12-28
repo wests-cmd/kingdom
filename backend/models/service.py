@@ -89,6 +89,8 @@ class ModelService:
             return result
 
     async def _generate_connection(self, prompt, profile, images):
+        if images is None:
+            images = []
         from backend.runtime.attachments import compact_text
         from backend.models.profiles import model_tls_context
         import base64
@@ -98,6 +100,18 @@ class ModelService:
         limit = min(400000, max(4000, profile.get('context_characters', 24000)))
         context = compact_text(prompt, budget=limit)
         headers = {'Authorization': 'Bearer ' + profile['api_key']} if profile['api_key'] else {}
+        encoded_images = []
+        for image in images:
+            if isinstance(image, dict):
+                data = image.get('data')
+                media_type = image.get('mime_type')
+            else:
+                data, media_type = image, 'image/png'
+            if (not isinstance(data, bytes) or not data
+                    or media_type not in {'image/jpeg', 'image/png', 'image/webp'}):
+                raise ValueError('Vision inputs must be non-empty JPEG, PNG or WebP bytes')
+            encoded_images.append((media_type, base64.b64encode(data).decode()))
+
         if profile['provider'] == 'ollama':
             body = {'model': profile['model'], 'prompt': context['text'], 'stream': False}
             if profile.get('ollama_think') is not None:
@@ -106,11 +120,12 @@ class ModelService:
             if 'num_ctx' in profile: options['num_ctx'] = profile['num_ctx']
             if 'max_output_tokens' in profile: options['num_predict'] = profile['max_output_tokens']
             if options: body['options'] = options
-            if images: body['images'] = [base64.b64encode(data).decode() for data in images]
+            if encoded_images: body['images'] = [encoded for _, encoded in encoded_images]
             path = '/api/generate'
         else:
-            content = context['text'] if not images else [{'type': 'text', 'text': context['text']}] + [
-                {'type': 'image_url', 'image_url': {'url': 'data:image/png;base64,' + base64.b64encode(data).decode()}} for data in images]
+            content = context['text'] if not encoded_images else [{'type': 'text', 'text': context['text']}] + [
+                {'type': 'image_url', 'image_url': {'url': f'data:{media_type};base64,{encoded}'}}
+                for media_type, encoded in encoded_images]
             body = {'model': profile['model'], 'messages': [{'role': 'user', 'content': content}], 'stream': False}
             if 'max_output_tokens' in profile: body['max_tokens'] = profile['max_output_tokens']
             path = '/chat/completions'

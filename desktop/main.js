@@ -373,7 +373,7 @@ async function runReleaseSmoke(reportPath) {
     })()`);
     await until(()=>view.executeJavaScript("Boolean(document.querySelector('canvas[aria-label]'))"),'reviewed region canvas');
     await view.executeJavaScript("Array.from(document.querySelectorAll('button')).find(b=>b.textContent==='Preview marked region').click()");
-    await until(()=>view.executeJavaScript("Boolean(document.querySelector('img[alt=\\\"Reviewed region crop\\\"]')?.src.startsWith('data:image/jpeg;base64,'))"),'bounded crop preview');
+    await until(()=>view.executeJavaScript("Boolean(document.querySelector('img[alt=\\\"Reviewed region crop\\\"]')?.src.startsWith('data:image/png;base64,'))"),'bounded crop preview');
     await view.executeJavaScript("Array.from(document.querySelectorAll('button')).find(b=>b.textContent==='Attach reviewed crop').click()");
     await until(()=>view.executeJavaScript("document.body.textContent.includes('Reviewed crop attached')"),'explicit crop attachment');
     const unchanged=await mainWindow.webContents.executeJavaScript("fetch('/requests?session_scope=native-quick-smoke&project_scope=projects%2Fnative-quick-smoke').then(r=>r.json()).then(rows=>rows.length===1)");
@@ -565,9 +565,7 @@ async function runReleaseSmoke(reportPath) {
   await until(() => !mainWindow.webContents.isLoading() && mainWindow.webContents.executeJavaScript("document.documentElement.dataset.theme === 'light' && document.querySelector('.brand-mark')?.naturalWidth === 512"), 'persisted native appearance');
   await mainWindow.webContents.executeJavaScript("Array.from(document.querySelectorAll('.sidebar-item')).find(e => e.textContent === 'Settings').click()");
   await until(() => mainWindow.webContents.executeJavaScript("Boolean(document.querySelector('#accessibility-scale'))"), 'native accessibility controls');
-  for (const [id, value] of [['accessibility-contrast','high'],['accessibility-scale','200']]) {
-    await mainWindow.webContents.executeJavaScript(`(() => {const select=document.getElementById(${JSON.stringify(id)}); select.value=${JSON.stringify(value)}; select.dispatchEvent(new Event('change',{bubbles:true}));})()`);
-  }
+  await mainWindow.webContents.executeJavaScript("(() => { for (const [id, value] of [['accessibility-contrast','high'],['accessibility-scale','200']]) { const select = document.getElementById(id); if (!select) throw new Error('Missing accessibility control'); select.value = value; select.dispatchEvent(new Event('change', {bubbles: true})); } })()");
   await until(() => mainWindow.webContents.executeJavaScript("document.documentElement.dataset.contrast === 'high' && document.documentElement.dataset.largeDisplay === 'true' && document.documentElement.scrollWidth <= document.documentElement.clientWidth"), 'native high contrast and 200 percent layout');
   await until(() => mainWindow.webContents.executeJavaScript("fetch('/preferences/accessibility').then(r => {if(!r.ok) throw new Error('Owner preference read failed');return r.json()}).then(p => p.preferences?.scale === 200 && p.preferences?.contrast === 'high')"), 'durable native accessibility preferences');
   mainWindow.webContents.reload();

@@ -3,14 +3,13 @@
 
 Reproducible from tracked source. Does not claim live UI footage or launch
 Kingdom, install executables, read credentials, or make network requests.
-Requires Pillow, ffmpeg, ffprobe and espeak (for narration).
+Requires ffmpeg with drawtext/libx264, ffprobe, DejaVu Sans fonts and espeak (for narration).
 """
 import argparse
 import shutil
 import subprocess
 import tempfile
 from pathlib import Path
-from PIL import Image, ImageDraw, ImageFont
 
 W, H = 1280, 720
 BG = (12, 17, 29)
@@ -81,44 +80,73 @@ SCENES = [
      "For later updates, Windows offers desktop updates in Settings, while Mac and Linux use new published packages. For help, check the Read Me, documentation or GitHub Issues. This video is an illustrated walkthrough, not a recording of the live application.")
 ]
 
-def font(size, bold=False):
-    name = "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf" if bold else "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"
-    return ImageFont.truetype(name, size)
+def hex_color(value):
+    return ''.join(f'{channel:02x}' for channel in value)
 
-def txt(draw, pos, value, size=24, color=INK, bold=False):
-    draw.text(pos, value, font=font(size, bold), fill=color)
 
-def rounded(draw, coords, fill=CARD, border=None, radius=16):
-    draw.rounded_rectangle(coords, radius=radius, fill=fill, outline=border)
+def add_box(filters, x, y, width, height, fill, border=None, radius=16):
+    # Draw a filled panel and optional outline. Radius is retained in the
+    # The parameter is retained for stable scene-builder calls; ffmpeg drawbox is square.
+    filters.append(
+        f'drawbox=x={x}:y={y}:w={width}:h={height}:color=0x{hex_color(fill)}:t=fill'
+    )
+    if border is not None:
+        filters.append(
+            f'drawbox=x={x}:y={y}:w={width}:h={height}:color=0x{hex_color(border)}:t=2'
+        )
 
-def slide(i, scene):
+
+def add_text(filters, text_paths, work, value, x, y, size=24, color=INK, bold=False):
+    text_path = work / f'text-{len(text_paths):03d}.txt'
+    text_path.write_text(str(value), encoding='utf-8')
+    text_paths.append(text_path)
+    font_path = (
+        '/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf'
+        if bold else '/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf'
+    )
+    filters.append(
+        f'drawtext=fontfile={font_path}:textfile={text_path}:expansion=none:'
+        f'fontcolor=0x{hex_color(color)}:fontsize={size}:x={x}:y={y}'
+    )
+
+
+def slide_filters(index, scene, work, text_paths):
     category, title, subtitle, items, speech = scene
-    canvas = Image.new("RGB", (W, H), BG)
-    d = ImageDraw.Draw(canvas)
-    d.rectangle((0, 0, W, 9), fill=RED)
-    txt(d, (70, 36), "KINGDOM   /   GETTING STARTED", 19, BLUE, True)
-    txt(d, (70, 88), title, 44, INK, True)
-    txt(d, (72, 149), subtitle, 21, MUTED)
-    rounded(d, (69, 194, 1211, 604), (17, 24, 37), (79, 94, 117), 20)
-    rounded(d, (69, 194, 1211, 244), (42, 53, 70), None, 20)
-    d.rectangle((70, 221, 1210, 246), fill=(42, 53, 70))
-    for x, c in ((98, RED), (123, (236, 184, 91)), (148, GREEN)):
-        d.ellipse((x, 208, x+13, 221), fill=c)
-    rounded(d, (197, 204, 1127, 235), (18, 25, 38), (78, 93, 115), 9)
-    txt(d, (219, 208), "https://" + BASE if i <= 2 or i == len(SCENES)-1 else "Kingdom native desktop app", 18, MUTED)
-    txt(d, (101, 268), category, 19, BLUE, True)
-    width = 1047
-    for n, item in enumerate(items):
-        y = 318 + n * (61 if len(items) == 4 else 76)
-        rounded(d, (111, y, 1155, y+53), (41, 62, 86) if n == 0 else CARD,
-                BLUE if n == 0 else (65, 82, 107), 11)
-        txt(d, (136, y + 13), item, 21, INK if n == 0 else MUTED, n == 0)
-    rounded(d, (50, 620, 1230, 676), (25, 35, 50), (63, 78, 96), 10)
-    txt(d, (77, 633), "Illustrated walkthrough • published v1.2.6 • not live footage", 17, MUTED)
-    txt(d, (1060, 633), f"{i+1:02d} / {len(SCENES):02d}", 18, BLUE, True)
-    d.rectangle((0, 701, W, 720), fill=(31, 44, 63))
-    d.rectangle((0, 701, W*(i+1)//len(SCENES), 720), fill=BLUE)
-    return canvas
+    filters = []
+    add_box(filters, 0, 0, W, 9, RED)
+    add_text(filters, text_paths, work, 'KINGDOM   /   GETTING STARTED', 70, 36, 19, BLUE, True)
+    add_text(filters, text_paths, work, title, 70, 88, 44, INK, True)
+    add_text(filters, text_paths, work, subtitle, 72, 149, 21, MUTED)
+
+    add_box(filters, 69, 194, 1142, 410, (17, 24, 37), (79, 94, 117), 20)
+    add_box(filters, 69, 194, 1142, 52, (42, 53, 70), None, 20)
+    add_text(filters, text_paths, work, '●', 96, 205, 15, RED, True)
+    add_text(filters, text_paths, work, '●', 121, 205, 15, (236, 184, 91), True)
+    add_text(filters, text_paths, work, '●', 146, 205, 15, GREEN, True)
+    add_box(filters, 197, 204, 930, 31, (18, 25, 38), (78, 93, 115), 9)
+    address = 'https://' + BASE if index <= 2 or index == len(SCENES) - 1 else 'Kingdom native desktop app'
+    add_text(filters, text_paths, work, address, 219, 208, 18, MUTED)
+    add_text(filters, text_paths, work, category, 101, 268, 19, BLUE, True)
+
+    spacing = 61 if len(items) == 4 else 76
+    for number, item in enumerate(items):
+        y = 318 + number * spacing
+        fill = (41, 62, 86) if number == 0 else CARD
+        border = BLUE if number == 0 else (65, 82, 107)
+        add_box(filters, 111, y, 1044, 53, fill, border, 11)
+        add_text(filters, text_paths, work, item, 136, y + 13, 21,
+                 INK if number == 0 else MUTED, number == 0)
+
+    add_box(filters, 50, 620, 1180, 56, (25, 35, 50), (63, 78, 96), 10)
+    add_text(filters, text_paths, work,
+             'Illustrated walkthrough • published v1.2.6 • not live footage',
+             77, 633, 17, MUTED)
+    add_text(filters, text_paths, work,
+             f'{index + 1:02d} / {len(SCENES):02d}', 1060, 633, 18, BLUE, True)
+    add_box(filters, 0, 701, W, 19, (31, 44, 63))
+    add_box(filters, 0, 701, W * (index + 1) // len(SCENES), 19, BLUE)
+    return filters
+
 
 def cmd(args):
     try:
@@ -135,41 +163,70 @@ def clip_length(path):
          "-of", "default=noprint_wrappers=1:nokey=1", str(path)], text=True).strip())
 
 def create(out):
-    if not shutil.which("ffmpeg") or not shutil.which("espeak"):
-        raise RuntimeError("ffmpeg and espeak required; install via Ubuntu apt")
+    missing = [name for name in ('ffmpeg', 'ffprobe', 'espeak') if not shutil.which(name)]
+    if missing:
+        raise RuntimeError('Required video tools are missing: ' + ', '.join(missing))
     out.mkdir(parents=True, exist_ok=True)
-    with tempfile.TemporaryDirectory(prefix="kingdom-guide-") as dirname:
+    with tempfile.TemporaryDirectory(prefix='kingdom-guide-') as dirname:
         work = Path(dirname)
-        videos, frames = [], []
-        for i, scene in enumerate(SCENES):
-            img = slide(i, scene)
-            frame = work / f"frame-{i:02d}.png"
-            img.save(frame, optimize=True)
-            if i in (0, 1, 2, 4):
-                frames.append(img.resize((800, 450), Image.Resampling.LANCZOS).quantize(colors=48))
-            voice = work / f"narration-{i:02d}.wav"
-            cmd(["espeak", "-v", "en-us", "-s", "155", "-a", "155", "-w", str(voice), scene[4]])
-            seconds = clip_length(voice) + .5
-            segment = work / f"segment-{i:02d}.mp4"
-            cmd(["ffmpeg", "-y", "-hide_banner", "-loglevel", "error",
-                 "-loop", "1", "-framerate", "24", "-i", str(frame), "-i", str(voice),
-                 "-t", f"{seconds:.3f}", "-vf",
-                 f"fade=t=in:st=0:d=0.2,fade=t=out:st={seconds-0.25:.3f}:d=0.25,format=yuv420p",
-                 "-c:v", "libx264", "-preset", "veryfast", "-crf", "27",
-                 "-r", "24", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "96k",
-                 str(segment)])
+        videos, preview_frames, text_paths = [], [], []
+        for index, scene in enumerate(SCENES):
+            frame = work / f'frame-{index:02d}.png'
+            filters = slide_filters(index, scene, work, text_paths)
+            cmd([
+                'ffmpeg', '-y', '-hide_banner', '-loglevel', 'error',
+                '-f', 'lavfi', '-i', f'color=c=0x{hex_color(BG)}:s={W}x{H}:r=1',
+                '-vf', ','.join(filters), '-frames:v', '1', str(frame)
+            ])
+            if index in (0, 1, 2, 4):
+                preview_frames.append(frame)
+
+            voice = work / f'narration-{index:02d}.wav'
+            cmd(['espeak', '-v', 'en-us', '-s', '155', '-a', '155',
+                 '-w', str(voice), scene[4]])
+            seconds = clip_length(voice) + 0.5
+            segment = work / f'segment-{index:02d}.mp4'
+            cmd([
+                'ffmpeg', '-y', '-hide_banner', '-loglevel', 'error',
+                '-loop', '1', '-framerate', '24', '-i', str(frame), '-i', str(voice),
+                '-t', f'{seconds:.3f}', '-vf',
+                f'fade=t=in:st=0:d=0.2,fade=t=out:st={seconds - 0.25:.3f}:d=0.25,format=yuv420p',
+                '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '27',
+                '-r', '24', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-b:a', '96k',
+                str(segment)
+            ])
             videos.append(segment)
-        sources = work / "concat.txt"
-        sources.write_text("".join("file '" + str(video) + "'\n" for video in videos),
-                           encoding="utf-8")
-        cmd(["ffmpeg", "-y", "-hide_banner", "-loglevel", "error", "-f", "concat",
-             "-safe", "0", "-i", str(sources), "-c", "copy", "-movflags", "+faststart",
-             str(out / "kingdom-getting-started.mp4")])
-        frames[0].save(out / "kingdom-getting-started-preview.gif", save_all=True,
-                       append_images=frames[1:], duration=1300, loop=0,
-                       optimize=True, disposal=2)
+
+        concat_file = work / 'concat.txt'
+        concat_file.write_text(
+            ''.join("file '" + str(path) + "'\n" for path in videos),
+            encoding='utf-8'
+        )
+        cmd([
+            'ffmpeg', '-y', '-hide_banner', '-loglevel', 'error',
+            '-f', 'concat', '-safe', '0', '-i', str(concat_file),
+            '-c', 'copy', '-movflags', '+faststart',
+            str(out / 'kingdom-getting-started.mp4')
+        ])
+
+        preview_file = work / 'preview.txt'
+        preview_file.write_text(
+            ''.join("file '" + str(path) + "'\nduration 1.3\n" for path in preview_frames)
+            + "file '" + str(preview_frames[-1]) + "'\n",
+            encoding='utf-8'
+        )
+        cmd([
+            'ffmpeg', '-y', '-hide_banner', '-loglevel', 'error',
+            '-f', 'concat', '-safe', '0', '-i', str(preview_file),
+            '-filter_complex',
+            '[0:v]fps=1,scale=800:450:flags=lanczos,split[s0][s1];'
+            '[s0]palettegen=max_colors=48[p];[s1][p]paletteuse=dither=bayer[v]',
+            '-map', '[v]', '-loop', '0',
+            str(out / 'kingdom-getting-started-preview.gif')
+        ])
         for file in sorted(out.iterdir()):
-            print(f"{file}: {file.stat().st_size} bytes")
+            print(f'{file}: {file.stat().st_size} bytes')
+
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()

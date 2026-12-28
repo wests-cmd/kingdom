@@ -17,6 +17,12 @@ class KingdomSDK:
             headers["Authorization"] = "Bearer " + owner_token
         self.client = httpx.Client(base_url=self.base_url, timeout=10.0, headers=headers, follow_redirects=False)
 
+    def __enter__(self) -> "KingdomSDK":
+        return self
+
+    def __exit__(self, exc_type, exc, tb) -> None:
+        self.close()
+
     def close(self):
         self.client.close()
 
@@ -52,7 +58,7 @@ class KingdomSDK:
         return res.json()
 
     def get_task(self, task_id: str) -> Dict[str, Any]:
-        res = self.client.get(f"/tasks/{task_id}")
+        res = self.client.get(f"/tasks/{quote(task_id, safe='')}")
         res.raise_for_status()
         return res.json()
 
@@ -62,7 +68,7 @@ class KingdomSDK:
         return res.json()
 
     def check_skill_readiness(self, skill_id: str) -> Dict[str, Any]:
-        res = self.client.get(f"/skills/{skill_id}/readiness")
+        res = self.client.get(f"/skills/{quote(skill_id, safe='')}/readiness")
         res.raise_for_status()
         return res.json()
 

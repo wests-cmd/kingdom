@@ -1,6 +1,6 @@
 """Explicit SSH service inventory; mutations become exact governed process tasks."""
 import json
-from pathlib import Path
+import os
 import re
 import subprocess
 import shutil
@@ -11,20 +11,74 @@ class ServiceNode(BaseModel):
     model_config = ConfigDict(extra='forbid')
     name: str = Field(min_length=1,max_length=100)
     mode: Literal['ssh','local'] = 'ssh'
-    ssh_executable: str = ''
-    destination: str = ''
-    identity_file: str = ''
+    ssh_executable: str = Field(default='ssh', description='Installed OpenSSH command resolved from the Kingdom server PATH; do not supply a filesystem path.')
+    destination: str = Field(default='', max_length=318)
+    identity_file: str = Field(default='ed25519', description='SSH identity alias stored under the operator home .ssh directory: ed25519, ecdsa, or rsa.')
     units: list[str] = Field(min_length=1,max_length=30)
 
+def _valid_destination(value):
+    if not isinstance(value, str) or len(value) > 318 or value.count('@') != 1:
+        return False
+    username, hostname = value.split('@')
+    if (not 1 <= len(username) <= 64 or not (username[0].islower() or username[0] == '_')
+            or any(not (char.islower() or char.isdigit() or char in '_-') for char in username)):
+        return False
+    if not 1 <= len(hostname) <= 253:
+        return False
+    for label in hostname.split('.'):
+        if (not 1 <= len(label) <= 63 or not label[0].isalnum() or not label[-1].isalnum()
+                or any(not (char.isalnum() or char == '-') for char in label)):
+            return False
+    return True
+
+
+SSH_IDENTITY_FILES = {
+    'ed25519': 'id_ed25519',
+    'ecdsa': 'id_ecdsa',
+    'rsa': 'id_rsa',
+}
+
+
+def _configured_identity_file(value):
+    """Resolve a named, standard SSH key from the operator-owned ~/.ssh directory."""
+    ssh_directory = os.path.join(os.path.expanduser('~'), '.ssh')
+    # The input is used only to select one of these fixed filenames. It is never
+    # appended to a filesystem path or passed to a path-resolution function.
+    filename = SSH_IDENTITY_FILES.get(value)
+    if filename is None:
+        for known_filename in SSH_IDENTITY_FILES.values():
+            if value == os.path.join(ssh_directory, known_filename):
+                filename = known_filename
+                break
+    if filename is None:
+        return None
+    candidate = os.path.join(ssh_directory, filename)
+    if os.path.islink(candidate) or not os.path.isfile(candidate):
+        return None
+    return candidate
+
+
 def validate(node):
-    if node.mode=='local':
-        if not shutil.which('systemctl'):raise ValueError('Local service control requires systemd')
+    if node.mode == 'local':
+        if not shutil.which('systemctl'):
+            raise ValueError('Local service control requires systemd')
     else:
-        if not re.fullmatch(r'[a-z_][a-z0-9_-]*@[a-zA-Z0-9][a-zA-Z0-9.-]{0,252}',node.destination):raise ValueError('Use a user@hostname SSH destination')
-        for path in (node.ssh_executable,node.identity_file):
-            if not Path(path).is_absolute() or not Path(path).is_file(): raise ValueError('Use installed SSH and key files by absolute path')
-    if any(not re.fullmatch(r'[a-zA-Z0-9][a-zA-Z0-9_.@-]{0,120}\.service',unit) for unit in node.units):
-        raise ValueError('Use explicit systemd service names')
+        if not _valid_destination(node.destination):
+            raise ValueError('Use a bounded user@hostname SSH destination')
+        executable = shutil.which('ssh')
+        if not executable or node.ssh_executable not in {'ssh', executable}:
+            raise ValueError('Use the installed SSH client command name')
+        identity = _configured_identity_file(node.identity_file)
+        if identity is None:
+            raise ValueError('Choose an existing ed25519, ecdsa, or rsa key from ~/.ssh')
+        node.ssh_executable = executable
+        node.identity_file = identity
+    if (not node.units or len(node.units) > 30
+            or any(not isinstance(unit, str) or not unit.endswith('.service')
+                   or len(unit) > 129 or not unit[0].isalnum()
+                   or any(not (char.isalnum() or char in '_.@-') for char in unit[:-8])
+                   for unit in node.units)):
+        raise ValueError('Use explicit bounded systemd service names')
     return node
 
 class ServiceNodes:

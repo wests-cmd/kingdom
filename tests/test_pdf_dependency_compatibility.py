@@ -10,8 +10,8 @@ from backend.storage.db import Database
 
 
 def test_pdf_dependency_patched_version():
-    """Verify pypdf is at least 6.21.4 to ensure known OSV advisories are resolved."""
-    assert Version(pypdf.__version__) >= Version("6.21.4")
+    """Verify pypdf is at least 7.2.0 to ensure known OSV advisories are resolved."""
+    assert Version(pypdf.__version__) >= Version("7.2.0")
 
 
 def test_pdf_text_and_provenance_survive_parser_dependency_upgrade(tmp_path):

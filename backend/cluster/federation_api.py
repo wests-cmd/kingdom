@@ -89,7 +89,7 @@ async def connect_peer(address,invitation,capabilities,local=None):
     address=endpoint(address)
     expected={'node_id':invitation.get('kingdom_id'),'fingerprint':invitation.get('kingdom_fingerprint'),
               'public_key_hex':invitation.get('kingdom_public_key_hex')}
-    async with httpx.AsyncClient(timeout=15,follow_redirects=False) as client:
+    async with httpx.AsyncClient(timeout=15, follow_redirects=False, trust_env=False) as client:
         response=await client.get(address+'/nodes/identity');response.raise_for_status()
         check_identity(response.json(),expected,local)
         code=invitation['code']

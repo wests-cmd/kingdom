@@ -2,6 +2,25 @@
 
 Docker Compose starts a commander and two independent worker daemons. Starting containers does **not** enroll or approve workers. Each worker has its own identity and data volume. Neither worker runs an HTTP server, so their inherited commander HTTP healthcheck is disabled. A running container alone does not mean it is connected or authorized: inspect approval state and heartbeat in **Nodes & Cluster**.
 
+## Upgrade existing data volumes for the non-root image
+
+The production image now runs the application as UID/GID `10001:10001`. Existing
+named volumes may still contain root-owned SQLite databases, owner tokens,
+identities and worker state from an older root-run image. The Compose file runs
+a one-shot `kingdom-volume-permissions` initializer before the commander; it has
+no network, mounts only the three Kingdom data volumes, changes ownership to
+`10001:10001`, and exits. The commander and worker processes remain non-root.
+
+Back up the three data volumes before upgrading. Then run the normal
+`docker compose up -d --build`; Compose waits for the ownership initializer to
+finish before starting the commander. Do not delete or recreate the volumes.
+The ownership change does not remove or rewrite their contents.
+
+For a standalone `docker run` deployment rather than this Compose file, perform
+an equivalent one-time root-owned volume/bind-mount ownership migration before
+starting the new image as UID/GID `10001:10001`. Do not run the application as
+root as a workaround.
+
 ## Start
 
 From the repository root, run `docker compose up -d --build`. Open the commander dashboard at `http://localhost:8000`. If port 8000 is occupied by your desktop app, stop that app first or use a Compose override with a different host port.

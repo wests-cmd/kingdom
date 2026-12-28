@@ -1,4 +1,32 @@
 services:
+  # One-shot migration for named volumes created by older root-run images.
+  # It has no network and only repairs ownership before the services start.
+  kingdom-volume-permissions:
+    build: .
+    container_name: kingdom-volume-permissions
+    user: "0:0"
+    network_mode: none
+    restart: "no"
+    entrypoint: ["/bin/sh"]
+    command:
+      - "-c"
+      - |
+        set -eux
+        id
+        test -d /data/commander
+        chown -R 10001:10001 /data/commander
+        stat -c '%u:%g %n' /data/commander
+        test -d /data/knight-a
+        chown -R 10001:10001 /data/knight-a
+        stat -c '%u:%g %n' /data/knight-a
+        test -d /data/knight-b
+        chown -R 10001:10001 /data/knight-b
+        stat -c '%u:%g %n' /data/knight-b
+    volumes:
+      - commander-data:/data/commander
+      - knight-a-data:/data/knight-a
+      - knight-b-data:/data/knight-b
+
   kingdom-commander:
     build: .
     container_name: kingdom-commander
@@ -11,6 +39,9 @@ services:
     volumes:
       - commander-data:/app/data
     restart: unless-stopped
+    depends_on:
+      kingdom-volume-permissions:
+        condition: service_completed_successfully
     healthcheck:
       test: ["CMD", "python3", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health/ready')"]
       interval: 10s

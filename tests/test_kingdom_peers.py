@@ -63,7 +63,7 @@ async def test_reconnect_classifies_remote_refusal_without_reporting_success(mon
     local = KingdomIdentity('KG-local')
     remote = KingdomIdentity('KG-remote')
     peer = SimpleNamespace(node_state='APPROVED', public_identity=remote.get_public_identity(),
-                           connection_metadata={'kingdom_endpoint':'https://peer.invalid'})
+                           connection_metadata={'kingdom_endpoint':'https://8.8.8.8'})
     monkeypatch.setattr(federation_api, 'node_registry', SimpleNamespace(get_node=lambda _:peer))
     monkeypatch.setattr(federation_api.KingdomIdentity, 'get_or_create', lambda:local)
     monkeypatch.setattr(mesh_api, 'mesh_tls', lambda:True)
