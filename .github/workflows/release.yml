@@ -187,7 +187,25 @@ jobs:
           python scripts/release_artifacts.py verify --version "$RELEASE_VERSION" --commit '${{ github.sha }}'
           cd release_staging
           sha256sum -c SHA256SUMS
+      - name: Check whether this version is already published
+        id: release-state
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          if gh release view "$RELEASE_TAG" --json isDraft --jq .isDraft > existing-release.txt 2>/dev/null; then
+            if [ "$(cat existing-release.txt)" = true ]; then
+              echo "publish=true" >> "$GITHUB_OUTPUT"
+              echo "An existing draft will be replaced using the independently verified artifacts."
+            else
+              echo "publish=false" >> "$GITHUB_OUTPUT"
+              echo "::notice::$RELEASE_TAG is already a published stable release. This main commit did not bump the canonical version, so no new release is published and the stable assets remain unchanged. Bump the version to publish new binaries."
+            fi
+          else
+            echo "publish=true" >> "$GITHUB_OUTPUT"
+          fi
       - name: Create draft, verify uploaded bytes, and publish
+        if: steps.release-state.outputs.publish == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
           RELEASE_COMMIT: ${{ github.sha }}
