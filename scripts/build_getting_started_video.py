@@ -3,7 +3,7 @@
 
 Reproducible from tracked source. Does not claim live UI footage or launch
 Kingdom, install executables, read credentials, or make network requests.
-Requires Pillow, ffmpeg, ffprobe and espeak (for narration).
+Requires ffmpeg with drawtext/libx264, ffprobe, DejaVu Sans fonts and espeak (for narration).
 """
 import argparse
 import shutil
@@ -86,7 +86,7 @@ def hex_color(value):
 
 def add_box(filters, x, y, width, height, fill, border=None, radius=16):
     # Draw a filled panel and optional outline. Radius is retained in the
-    # call signature from the Pillow implementation; ffmpeg drawbox is square.
+    # The parameter is retained for stable scene-builder calls; ffmpeg drawbox is square.
     filters.append(
         f'drawbox=x={x}:y={y}:w={width}:h={height}:color=0x{hex_color(fill)}:t=fill'
     )
