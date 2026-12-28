@@ -1,4 +1,5 @@
 import sys
+from pathlib import Path
 from types import SimpleNamespace
 from uuid import uuid4
 
@@ -49,7 +50,7 @@ def proposal(**updates):
         files={'helper.py': 'import sys\nprint(sys.argv[1])\n'},
         build={'argv': [sys.executable, '-c', 'from pathlib import Path;assert Path("helper.py").exists()']},
         test={'argv': [sys.executable, 'helper.py', 'verified']},
-        connection={'name': 'Echo helper', 'argv': [sys.executable, '{staging}/helper.py', '{prompt}']})
+        connection={'name': 'Echo helper', 'argv': [Path(sys.executable).name, '{staging}/helper.py', '{prompt}']})
     data.update(updates)
     return ToolProposal.model_validate(data)
 
