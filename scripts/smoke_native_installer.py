@@ -8,12 +8,56 @@ import hashlib
 import socket
 import time
 import json
+import signal
 from validate_version import get_authoritative_version
 
 
 def sha(path):
     with path.open("rb") as handle:
         return hashlib.file_digest(handle, "sha256").hexdigest()
+
+
+def run_application(command, *, env, timeout=120):
+    """Run packaged Electron in its own process tree and reap it on timeout."""
+    windows = os.name == "nt"
+    options = (
+        {"creationflags": getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)}
+        if windows else {"start_new_session": True}
+    )
+    process = subprocess.Popen(command, env=env, **options)
+    try:
+        return_code = process.wait(timeout=timeout)
+    except subprocess.TimeoutExpired as error:
+        if windows:
+            try:
+                subprocess.run(
+                    ["taskkill", "/PID", str(process.pid), "/T", "/F"],
+                    check=False, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                    timeout=20,
+                )
+            except (OSError, subprocess.TimeoutExpired):
+                process.kill()
+        else:
+            try:
+                os.killpg(process.pid, signal.SIGTERM)
+            except ProcessLookupError:
+                pass
+        try:
+            process.wait(timeout=10)
+        except subprocess.TimeoutExpired:
+            if windows:
+                process.kill()
+            else:
+                try:
+                    os.killpg(process.pid, signal.SIGKILL)
+                except ProcessLookupError:
+                    pass
+            process.wait(timeout=10)
+        raise TimeoutError(
+            f"Packaged Kingdom application did not exit within {timeout}s: {command!r}"
+        ) from error
+    if return_code:
+        raise subprocess.CalledProcessError(return_code, command)
 
 platform = sys.argv[1]
 root = Path.cwd()
@@ -28,7 +72,7 @@ with tempfile.TemporaryDirectory(prefix="kingdom-install-") as temporary:
             subprocess.run([str(installer), "/S", f"/D={destination}"], check=True, timeout=120)
             app = destination / "Kingdom.exe"
             assert sha(destination / "resources/bin/kingdom-backend.exe") == sha(root / "desktop/bin/kingdom-backend.exe")
-            subprocess.run([str(app)], env=env, check=True, timeout=120)
+            run_application([str(app)], env=env, timeout=120)
             # Reapply the real installer to the existing installation. User data
             # must survive without a manual uninstall or a repeated setup wizard.
             user_data = root / 'evidence/user-data'
@@ -72,18 +116,20 @@ launchHandoff(handoffScript(process.pid,installer,exe,digest,version,receipt),re
             report['desktopUpdates']['existingDataPreserved'] = True
             report_file.write_text(json.dumps(report, indent=2))
         elif platform == "macos":
-            subprocess.run(["hdiutil", "attach", "-nobrowse", "-readonly", "-mountpoint", str(destination),
+            mountpoint = destination / "mounted"
+            mountpoint.mkdir()
+            subprocess.run(["hdiutil", "attach", "-nobrowse", "-readonly", "-mountpoint", str(mountpoint),
                             str(root / f"desktop/dist/Kingdom-{version}.dmg")], check=True, timeout=120)
             mounted = True
-            app = destination / "Kingdom.app/Contents/MacOS/Kingdom"
+            app = mountpoint / "Kingdom.app/Contents/MacOS/Kingdom"
             assert sha(destination / "Kingdom.app/Contents/Resources/bin/kingdom-backend") == sha(root / "desktop/bin/kingdom-backend")
-            subprocess.run([str(app)], env=env, check=True, timeout=120)
+            run_application([str(app)], env=env, timeout=120)
         elif platform == "linux":
             appimage = root / f"desktop/dist/Kingdom-{version}.AppImage"
             subprocess.run([str(appimage), "--appimage-extract"], cwd=destination, check=True, timeout=120,
                            stdout=subprocess.DEVNULL)
             app = destination / "squashfs-root/AppRun"
-            subprocess.run(["xvfb-run", "-a", str(app), "--no-sandbox"], env=env, check=True, timeout=120)
+            run_application(["xvfb-run", "-a", str(app), "--no-sandbox"], env=env, timeout=120)
             # Confirm the DEB contains the same tested application resources/backend.
             deb = root / f"desktop/dist/kingdom-desktop_{version}_amd64.deb"
             unpacked = destination / "deb"
@@ -98,7 +144,7 @@ launchHandoff(handoffScript(process.pid,installer,exe,digest,version,receipt),re
     finally:
         if mounted:
             for attempt in range(3):
-                detached = subprocess.run(["hdiutil", "detach", str(destination)], timeout=60)
+                detached = subprocess.run(["hdiutil", "detach", str(mountpoint)], timeout=60)
                 if detached.returncode == 0:
                     break
                 time.sleep(2)
