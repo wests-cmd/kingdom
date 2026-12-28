@@ -4,10 +4,10 @@ pyyaml
 pydantic
 websockets
 httpx
-asyncio
 cryptography
 psutil
 
-pypdf==6.21.4
-Pillow==13.0.0
+pypdf>=7.4.2
+# Pure-Python, cross-platform screen capture; removes the optional Pillow runtime dependency.
+mss==10.2.0
 pywinauto==0.6.9; sys_platform == "win32"
