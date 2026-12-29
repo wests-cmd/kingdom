@@ -521,20 +521,124 @@ class AgentSessionService:
         return self._save(state)
 
     async def run(self,ident,max_turns=2,max_seconds=300):
+        """Drive a session using task/session events, with a bounded fallback check.
+
+        Task and session events are the primary wake-up path. A one-second
+        timeout remains as a recovery check for updates made by another process
+        or an event that could not be delivered to this in-process event bus.
+        """
         if type(max_turns)is not int or not 1<=max_turns<=4 or type(max_seconds)is not int or not 5<=max_seconds<=600:
             raise ValueError('Use 1–4 model turns and 5–600 seconds per run')
-        started=time.monotonic();initial=self.get(ident)['turns']
-        while time.monotonic()-started<max_seconds:
-            state=self.get(ident)
-            if state['status'] in {'completed','cancelled','needs_review','budget_exhausted'}:return state
-            if self.engine.execution_policy.get()['level']==0:return state
-            for record in state['pending']:
-                task=self.engine.tasks.get(record['task_id'])
-                if task and task['status'].lower()=='waiting_approval':return state
-            if state['turns']-initial>=max_turns and not state['pending']:return state
-            remaining=max_seconds-(time.monotonic()-started)
-            try:state=await asyncio.wait_for(self.advance(ident),remaining)
-            except asyncio.TimeoutError:return self.get(ident)
-            if state['status'] in {'thinking','waiting_tools'}:await asyncio.sleep(.25)
-        return self.get(ident)
 
+        started=time.monotonic()
+        initial=self.get(ident)['turns']
+        loop=asyncio.get_running_loop()
+        wake=asyncio.Event()
+        pending_ids=set()
+        pending_lock=threading.Lock()
+        event_bus=getattr(self.engine,'events',None)
+        subscribe=getattr(event_bus,'subscribe',None)
+        unsubscribe=getattr(event_bus,'unsubscribe',None)
+        callback=None
+        subscribed=False
+
+        def on_event(event):
+            if not isinstance(event,dict):
+                return
+            event_type=event.get('event_type') or event.get('type')
+            data=event.get('data',event.get('payload',{}))
+            should_wake=False
+            if event_type=='agent.session_updated' and isinstance(data,dict):
+                should_wake=data.get('id')==ident
+            elif isinstance(event_type,str) and event_type.startswith('task.'):
+                task_id=event.get('task_id')
+                if task_id is None and isinstance(data,dict):
+                    task_id=data.get('id') or data.get('task_id')
+                with pending_lock:
+                    should_wake=task_id in pending_ids
+            if should_wake:
+                try:
+                    loop.call_soon_threadsafe(wake.set)
+                except RuntimeError:
+                    # The run may have completed while a publisher was taking
+                    # its callback snapshot.
+                    pass
+
+        if callable(subscribe):
+            try:
+                subscribe(on_event)
+                subscribed=True
+                callback=on_event
+            except Exception:
+                # Keep the bounded state check as a safe fallback when a custom
+                # event adapter cannot register an in-process subscriber.
+                subscribed=False
+
+        terminal_task_states={'completed','succeeded','failed','cancelled','blocked',
+                              'denied','recovery_required','unknown'}
+        try:
+            while time.monotonic()-started<max_seconds:
+                # Clear before reading durable state. If an event arrives during
+                # the subsequent reads, the Event remains set and await returns
+                # immediately; this ordering avoids a lost-wakeup race.
+                wake.clear()
+                state=self.get(ident)
+                if state['status'] in {'completed','cancelled','needs_review','budget_exhausted'}:
+                    return state
+                if self.engine.execution_policy.get()['level']==0:
+                    return state
+
+                records=state.get('pending') or []
+                with pending_lock:
+                    pending_ids.clear()
+                    pending_ids.update(record.get('task_id') for record in records
+                                       if isinstance(record.get('task_id'),str))
+
+                waiting_for_task=False
+                for record in records:
+                    task=self.engine.tasks.get(record['task_id'])
+                    if task is None:
+                        state.update(
+                            status='needs_review',
+                            error='An expected governed task record is missing. Review retained session evidence; no automatic replay was made.'
+                        )
+                        return self._save(state)
+                    task_status=str(task.get('status','')).lower()
+                    if task_status=='waiting_approval':
+                        return state
+                    if task_status not in terminal_task_states:
+                        # Mirror _collect(): every state other than a known
+                        # terminal outcome is still in progress or awaiting a
+                        # transition, including future runtime states.
+                        waiting_for_task=True
+
+                if waiting_for_task:
+                    remaining=max_seconds-(time.monotonic()-started)
+                    if remaining<=0:
+                        break
+                    try:
+                        await asyncio.wait_for(wake.wait(),timeout=min(remaining,1.0))
+                    except asyncio.TimeoutError:
+                        # Bounded fallback only; normal same-process task/session
+                        # transitions wake the EventBus subscriber immediately.
+                        pass
+                    continue
+
+                if state['turns']-initial>=max_turns and not records:
+                    return state
+
+                remaining=max_seconds-(time.monotonic()-started)
+                try:
+                    await asyncio.wait_for(self.advance(ident),remaining)
+                except asyncio.TimeoutError:
+                    return self.get(ident)
+
+            return self.get(ident)
+        finally:
+            with pending_lock:
+                pending_ids.clear()
+            if subscribed and callable(unsubscribe):
+                try:
+                    unsubscribe(callback)
+                except Exception:
+                    pass
