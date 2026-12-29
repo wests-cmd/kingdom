@@ -66,17 +66,17 @@ class SwarmManager:
         if knight is None:
             raise RuntimeError(f"No registered knight named {knight_name}")
 
-        # Zero-trust knight execution permission check:
-        # Reject unregistered or revoked workers before authorization.
+        # Re-check the node's current server-owned identity at the execution boundary.
+        # Revocation is represented by active=False in NodeSecurityManager.
         node_record = self.security.nodes.get_node(knight_name)
-        if not node_record or node_record.get("revoked"):
+        if not node_record or node_record.get("active") is not True:
             raise PermissionError(f"Node '{knight_name}' is not an active authorized worker")
-        presented_token = task.get("metadata", {}).get("worker_token") or node_record.get("token")
-        if not presented_token:
+        worker_token = node_record.get("token")
+        if not worker_token:
             raise PermissionError(f"Missing execution credential for knight '{knight_name}'")
         auth_res = self.security.authorize(
             actor_id=knight_name,
-            token=presented_token,
+            token=worker_token,
             capability="node.execute",
             operation=f"Knight '{knight_name}' execution for task '{task_id}'",
             prompt=prompt,
