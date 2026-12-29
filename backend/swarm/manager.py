@@ -38,7 +38,7 @@ class SwarmManager:
             eligible = [name for name, apprentice in self.registry._knights.items() if required in apprentice.zero_trust.nodes.get_node_capabilities(name)
                         and required in self.security.nodes.get_node_capabilities(name)]
             if not eligible: raise PermissionError('No Apprentice has the required computer-tool grant')
-            assignments = [eligible[0]] * len(subtasks)
+            assignments = [self._balancer.select_knight(subtask, eligible) for subtask in subtasks]
         if requested:
             if requested not in self.registry._knights:
                 raise ValueError("Requested worker is not available")
@@ -66,10 +66,17 @@ class SwarmManager:
         if knight is None:
             raise RuntimeError(f"No registered knight named {knight_name}")
 
-        # Zero-trust knight execution permission check
+        # Zero-trust knight execution permission check:
+        # Reject unregistered or revoked workers before authorization.
+        node_record = self.security.nodes.get_node(knight_name)
+        if not node_record or node_record.get("revoked"):
+            raise PermissionError(f"Node '{knight_name}' is not an active authorized worker")
+        presented_token = task.get("metadata", {}).get("worker_token") or node_record.get("token")
+        if not presented_token:
+            raise PermissionError(f"Missing execution credential for knight '{knight_name}'")
         auth_res = self.security.authorize(
             actor_id=knight_name,
-            token=(self.security.nodes.get_node(knight_name) or {}).get("token"),
+            token=presented_token,
             capability="node.execute",
             operation=f"Knight '{knight_name}' execution for task '{task_id}'",
             prompt=prompt,
