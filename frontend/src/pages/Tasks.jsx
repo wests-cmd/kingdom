@@ -3,6 +3,7 @@ import React, { useState, useEffect } from "react"
 import api from "../api"
 
 import useLiveData from "../hooks/useLiveData"
+import TaskSnapshotStatus from '../components/TaskSnapshotStatus'
 
 import TaskResult, {DebugDetails, scrubText} from '../components/common/TaskResult'
 import TaskInsights from '../components/TaskInsights'
@@ -18,9 +19,9 @@ import ProblemGuide from '../components/ProblemGuide'
 
 export default function Tasks() {
 
-  const {data: taskData, error: loadError, refresh: loadTasks} = useLiveData("/tasks", 3000)
+  const {data: taskData, error: loadError, updated: tasksUpdated, refresh: loadTasks} = useLiveData("/tasks", 3000)
 
-  const tasks = taskData || []
+  const tasks = Array.isArray(taskData) ? taskData : []
   const counts = taskCounts(tasks)
 
   const [taskMode, setTaskMode] = useState("mission")
@@ -153,7 +154,7 @@ export default function Tasks() {
       </details>
       <details><summary>Understand how Kingdom handles your work</summary><ol><li><strong>Saved:</strong> the task enters a queue.</li><li><strong>Assigned or running:</strong> an approved worker may be executing; there is no completed result yet.</li><li><strong>Waiting for approval:</strong> you review the exact action before it proceeds.</li><li><strong>Completed:</strong> inspect the result and verification evidence. A completed model response alone does not prove external actions succeeded.</li><li><strong>Failed or recovery needed:</strong> read the recorded error and decide whether to retry or revise the request.</li></ol></details>
 
-      {loadError && <p role="alert">{loadError}</p>}
+      <TaskSnapshotStatus data={taskData} error={loadError} updated={tasksUpdated}/>
 
       <ParallelChats/>
       <form className="task-form" onSubmit={handleCreateTask} style={{ marginBottom: "24px" }}>
@@ -201,11 +202,11 @@ export default function Tasks() {
       <section><h3>Missions</h3>{(missions||[]).map(item=><article className="task-record" key={item.id}><h4>{item.plan.title}</h4><p>{item.status.replaceAll('_',' ')} · revision {item.version}</p><p>Objective: {item.plan.objective}</p><p>Deliverables: {item.plan.deliverables.join('; ')}</p>{item.group_binding&&<p>Bound team: {item.group_binding.group_id} · membership revision {item.group_binding.group_version} · Captain {item.group_binding.captain}. Only reviewed member computers may execute.</p>}{item.plan.missing_requirements.map((r,i)=><p role="status" key={i}>Needed: {r}</p>)}<ol>{item.plan.steps.map(step=><li key={step.id}>{step.title} · {step.kind} · {item.steps[step.id]?.status||'not started'}<small> — {step.acceptance}{step.computer_id?' · Required computer: '+step.computer_id:''}</small></li>)}</ol>{item.placement_wait&&<p role="status">{item.placement_wait.reason} · {item.placement_wait.computer_id}</p>}{item.failure&&<p role="alert">{item.failure}</p>}{item.status==='draft'&&<><button type="button" disabled={submitting||Object.keys(item.steps||{}).length>0} onClick={()=>{setMission(item);setPlanText(JSON.stringify(item.plan,null,2))}}>Review and edit this draft</button><button disabled={submitting||item.plan.missing_requirements.length>0} onClick={()=>missionAction(item,'approve')}>Approve this plan and start</button></>}{item.status==='completed'&&item.learned_candidate?.status==='review_required'&&<div><p>Reusable verified analyses. Reuse checks the retained evidence and creates a new draft; old approvals are never reused.</p><button type="button" disabled={submitting} onClick={async()=>{setSubmitting(true);setError('');try{const {data}=await api.post('/missions/'+encodeURIComponent(item.id)+'/replay-candidate');setMission(data);setPlanText(JSON.stringify(data.plan,null,2));await refreshMissions()}catch(e){setError(e.response?.data?.detail||'The retained evidence could not be reused. No work was started.')}finally{setSubmitting(false)}}}>Reuse as new unapproved mission</button></div>}{['approved','running'].includes(item.status)&&<><button disabled={submitting} onClick={()=>missionAction(item,'advance')}>Continue next ready step</button><button disabled={submitting} onClick={()=>missionAction(item,'cancel')}>Cancel mission</button></>}{item.report?.length>0&&<details><summary>Completion report and why</summary>{item.report.map(r=><p key={r.task_id}>{r.step}: {r.why} · evidence task {r.task_id}</p>)}</details>}</article>)}</section>
 
       <h4>Recorded tasks ({tasks.length})</h4>
-      {taskData && <p className="muted">Recorded: {counts.queued} waiting to start · {counts.running} assigned/running · {counts.approvals} waiting for approval · {counts.recovery} blocked/recovery · {counts.completed} completed · {counts.failed} failed. This is not an estimate of time remaining.</p>}
+      {Array.isArray(taskData) && <p className="muted">Recorded: {counts.queued} waiting to start · {counts.running} assigned/running · {counts.approvals} waiting for approval · {counts.recovery} blocked/recovery · {counts.completed} completed · {counts.failed} failed. This is not an estimate of time remaining.</p>}
 
       <label><input type="checkbox" checked={developerView} onChange={event => setDeveloperView(event.target.checked)}/>Show developer diagnostics for these owner-authorized tasks</label>
 
-      {taskData === null ? <p>Loading tasks…</p> : tasks.length === 0 ? <p style={{ color: "var(--text-muted)" }}>{loadError ? 'No current task records available; last refresh failed.' : 'No tasks submitted yet.'}</p> : (
+      {!Array.isArray(taskData) ? null : tasks.length === 0 ? <p style={{ color: "var(--text-muted)" }}>No tasks submitted yet.</p> : (
 
         <ul style={{ listStyle: "none", padding: 0 }}>
 
