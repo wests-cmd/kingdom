@@ -6,7 +6,7 @@ from sdk.kingdom_sdk import KingdomSDK
 
 @pytest.mark.parametrize(
     ("configured", "expected"),
-    [("NORMAL", 1), ("FULL", 2), ("EXTRA", 3), ("OFF", 0), ("unsafe;FULL", 1)],
+    [("NORMAL", 1), ("FULL", 2), ("EXTRA", 2), ("OFF", 2), ("unsafe;FULL", 2)],
 )
 def test_sqlite_sync_mode_is_bounded_and_applied_per_connection(
     tmp_path, monkeypatch, configured, expected
@@ -16,6 +16,13 @@ def test_sqlite_sync_mode_is_bounded_and_applied_per_connection(
     with database.get_connection() as connection:
         actual = connection.execute("PRAGMA synchronous").fetchone()[0]
     assert actual == expected
+
+
+def test_sqlite_sync_mode_defaults_to_full(tmp_path, monkeypatch):
+    monkeypatch.delenv("KINGDOM_SQLITE_SYNC", raising=False)
+    database = Database(tmp_path / "default-sync-mode.sqlite")
+    with database.get_connection() as connection:
+        assert connection.execute("PRAGMA synchronous").fetchone()[0] == 2
 
 
 class FakeResponse:
