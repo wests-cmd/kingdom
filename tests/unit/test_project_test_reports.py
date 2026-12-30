@@ -122,7 +122,7 @@ class ProjectTestReports(unittest.TestCase):
         swarm = SwarmManager.__new__(SwarmManager)
         swarm.registry = SimpleNamespace(get=lambda name: knight, begin=lambda name: None, finish=lambda name: None)
         swarm.security = SimpleNamespace(authorize=lambda **kwargs: {'authorized': True},
-                                         nodes=SimpleNamespace(get_node=lambda name: {'token': 'test-only'}))
+                                         nodes=SimpleNamespace(get_node=lambda name: {'token': 'test-only', 'active': True}))
         swarm._publish = lambda *args: None
         item = asyncio.run(swarm._run('coder', self.task['prompt'], self.task))
         self.task['result'] = {'plan': {'task_id': self.task['id'],
