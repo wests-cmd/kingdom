@@ -71,5 +71,7 @@ with tempfile.TemporaryDirectory(prefix="kingdom-native-") as directory:
                 except OSError:
                     break
                 time.sleep(0.25)
-        else:
-        raise RuntimeError(f"Backend listener remained open on 127.0.0.1:{port} after shutdown")
+            else:
+                raise RuntimeError(
+                    f"Backend listener remained open on 127.0.0.1:{port} after shutdown"
+                )
