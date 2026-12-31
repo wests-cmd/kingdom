@@ -10,6 +10,7 @@ on:
       - "scripts/run_offline_vm_acceptance.py"
       - "tests/test_acceptance_plan.py"
       - "tests/test_offline_vm_acceptance_runner.py"
+      - "tests/test_builtin_offline_analysis.py"
       - ".github/workflows/acceptance-matrix.yml"
   push:
     branches: [main]
@@ -39,4 +40,4 @@ jobs:
       - name: Validate distinct scenarios and source mappings
         run: python scripts/check_acceptance_matrix.py
       - name: Test plan and offline-runner preflight contracts
-        run: python -m pytest -q tests/test_acceptance_plan.py tests/test_offline_vm_acceptance_runner.py
+        run: python -m pytest -q tests/test_acceptance_plan.py tests/test_offline_vm_acceptance_runner.py tests/test_builtin_offline_analysis.py

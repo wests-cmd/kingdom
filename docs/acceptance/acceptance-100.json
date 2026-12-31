@@ -199,18 +199,22 @@
       "id": "ACC-014",
       "group": "Offline operation",
       "title": "Run built-in text analysis with no model installed",
-      "coverage_status": "GAP",
-      "source_test_refs": [],
-      "mapping_note": "No exact current model-free dashboard acceptance test has been mapped; add one against the real built-in analysis route.",
+      "coverage_status": "SOURCE_CANDIDATE",
+      "source_test_refs": [
+        "tests/test_builtin_offline_analysis.py::test_builtin_text_analysis_runs_without_model_provider"
+      ],
+      "mapping_note": "A new end-to-end RuntimeEngine regression test submits the real deterministic text-analysis tool while ModelService.generate is patched to fail if called; the result must complete and independently verify.",
       "evidence": []
     },
     {
       "id": "ACC-015",
       "group": "Offline operation",
       "title": "Compare text metrics against independently calculated expected results",
-      "coverage_status": "GAP",
-      "source_test_refs": [],
-      "mapping_note": "Needs deterministic input/output vectors and an independent reference implementation.",
+      "coverage_status": "SOURCE_CANDIDATE",
+      "source_test_refs": [
+        "tests/test_builtin_offline_analysis.py::test_builtin_text_analysis_matches_independent_reference"
+      ],
+      "mapping_note": "A new regression test executes and independently verifies text metrics and SHA-256 against stdlib reference calculations over Unicode and multiline input.",
       "evidence": []
     },
     {

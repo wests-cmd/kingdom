@@ -25,6 +25,7 @@ PYTEST_FILES = [
     "tests/test_installation_lifecycle.py",
     "tests/test_local_startup_access.py",
     "tests/test_runtime_start_intent.py",
+    "tests/test_builtin_offline_analysis.py",
     "tests/test_execution_policy.py",
     "tests/test_auto_model_selection.py",
     "tests/test_native_peer_analysis.py",

@@ -11,8 +11,8 @@ A release is not accepted because pytest reports a large number of passing unit 
 
 Coverage inventory at creation:
 
-- `61` cases have a likely existing source-test/runner mapping.
-- `20` cases need a dedicated automated assertion or a clearer direct mapping.
+- `63` cases have a likely existing source-test/runner mapping.
+- `18` cases need a dedicated automated assertion or a clearer direct mapping.
 - `19` cases require an installed artifact, isolated VM, or physical device observation.
 
 Every case starts with an empty `evidence` array. Do not change a case to PASS/VERIFIED merely because its referenced file exists or CI is green.
@@ -41,8 +41,8 @@ Every case starts with an empty `evidence` array. Do not change a case to PASS/V
 | ACC-011 | Launch Kingdom with the VM network adapter completely disabled | EXTERNAL_REQUIRED | `scripts/run_offline_vm_acceptance.py` | Requires the disconnected Linux VM runner and a real VM. |
 | ACC-012 | Confirm startup does not depend on DNS or external web requests | EXTERNAL_REQUIRED | `scripts/run_offline_vm_acceptance.py` | The runner proves disconnected interfaces/routes; review any application startup network dependencies from observed logs. |
 | ACC-013 | Open the local dashboard without internet access | EXTERNAL_REQUIRED | `scripts/run_offline_vm_acceptance.py`<br>`scripts/smoke_native_installer.py` | Packaged dashboard must be exercised inside the disconnected VM. |
-| ACC-014 | Run built-in text analysis with no model installed | GAP | — | No exact current model-free dashboard acceptance test has been mapped; add one against the real built-in analysis route. |
-| ACC-015 | Compare text metrics against independently calculated expected results | GAP | — | Needs deterministic input/output vectors and an independent reference implementation. |
+| ACC-014 | Run built-in text analysis with no model installed | SOURCE_CANDIDATE | `tests/test_builtin_offline_analysis.py::test_builtin_text_analysis_runs_without_model_provider` | End-to-end runtime task must complete while model inference is forced to fail if called. |
+| ACC-015 | Compare text metrics against independently calculated expected results | SOURCE_CANDIDATE | `tests/test_builtin_offline_analysis.py::test_builtin_text_analysis_matches_independent_reference` | Unicode/multiline metrics and digest must match independent stdlib calculations. |
 | ACC-016 | Test Unicode and non-English characters | GAP | — | Needs a model-free analysis matrix for combining marks, CJK, RTL, and emoji. |
 | ACC-017 | Test maximum permitted text size and reject oversized input | GAP | — | Needs boundary tests against the actual built-in analysis contract. |
 | ACC-018 | Confirm SHA-256 output matches an independently calculated digest | GAP | — | Needs a product-level digest workflow and independent expected hash vectors. |
