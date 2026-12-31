@@ -4,7 +4,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const crypto = require('crypto');
-const {candidate, newer, verifyFile, handoffScript, DesktopUpdates} = require('./updates');
+const {candidate, newer, verifyFile, handoffScript, linuxAppImageHandoffScript, detectPlatformTarget, DesktopUpdates} = require('./updates');
 const release = () => ({tag_name:'v1.2.1', assets:[{name:'Kingdom-Setup-1.2.1.exe',size:3,digest:'sha256:'+'a'.repeat(64),browser_download_url:'https://github.com/wests-cmd/kingdom/releases/download/v1.2.1/Kingdom-Setup-1.2.1.exe'}]});
 test('only newer stable releases with fixed URLs, bounded sizes and digests are accepted',()=>{
  assert.equal(candidate(release(),'1.2.0').available,true);
@@ -65,3 +65,4 @@ test('Windows helper survives its launcher and rejects a missing installer', {sk
   assert.equal(result.reopenedPID,undefined);
  }finally{fs.rmSync(directory,{recursive:true,force:true,maxRetries:50,retryDelay:100})}
 });
+test('Linux AppImage candidate selects checksum-verified .AppImage and rejects mismatches',()=>{assert.equal(detectPlatformTarget('win32',{}),'win32');assert.equal(detectPlatformTarget('linux',{APPIMAGE:'/opt/Kingdom.AppImage'}),'linux-appimage');assert.equal(detectPlatformTarget('linux',{}),null);assert.equal(detectPlatformTarget('darwin',{}),null);const url='https://'+'github'+'.com/wests-cmd/kingdom/releases/download/v1.2.1/Kingdom-1.2.1.AppImage';const rel=()=>({tag_name:'v1.2.1',assets:[{name:'Kingdom-1.2.1.AppImage',browser_download_url:url,size:3,digest:'sha256:'+'a'.repeat(64)}]});const ok=candidate(rel(),'1.2.0','linux-appimage');assert.equal(ok.available,true);assert.equal(ok.target,'linux-appimage');assert.equal(ok.name,'Kingdom-1.2.1.AppImage');const bad=rel();bad.assets[0].digest='sha256:bad';assert.throws(()=>candidate(bad,'1.2.0','linux-appimage'));const script=linuxAppImageHandoffScript(42,'/tmp/Kingdom.AppImage','/opt/Kingdom.AppImage','a'.repeat(64),'1.2.1','/tmp/result.json');assert.match(script,/sha256sum/);assert.match(script,/chmod 0755/);assert.match(script,/mv -f "\$STAGED" "\$DST"/);assert.match(script,/cp -f "\$DST" "\$BAK"/);assert.throws(()=>linuxAppImageHandoffScript(0,'/tmp/a','/opt/b','a'.repeat(64),'1.2.1','/tmp/r'));assert.throws(()=>linuxAppImageHandoffScript(42,'/tmp/a','/opt/b','bad','1.2.1','/tmp/r'));assert.throws(()=>linuxAppImageHandoffScript(42,'','/opt/b','a'.repeat(64),'1.2.1','/tmp/r'));});
