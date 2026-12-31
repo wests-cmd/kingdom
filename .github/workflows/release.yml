@@ -76,24 +76,6 @@ jobs:
           fi
           rm -f "$error_file"
 
-  refresh-desktop-lock:
-    name: Regenerate and audit patched desktop lockfile
-    if: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'fix/desktop-build-dependency-audit-20261230' }}
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '24'
-      - name: Resolve package lock from pinned patched manifest
-        run: npm --prefix desktop install --package-lock-only --ignore-scripts --no-audit
-      - name: Validate clean installation and dependency audit
-        run: |
-          npm --prefix desktop ci --ignore-scripts --no-audit
-          npm --prefix desktop audit --audit-level=low
-      - name: Emit regenerated lock for review
-        run: |
-          node -e "const fs=require('fs'); const b=fs.readFileSync('desktop/package-lock.json').toString('base64'); console.log('KINGDOM_LOCK_BEGIN'); for(let i=0;i<b.length;i+=3000) console.log('KINGDOM_LOCK_CHUNK_'+String(i/3000).padStart(3,'0')+':'+b.slice(i,i+3000)); console.log('KINGDOM_LOCK_END');"
   native-build:
     name: Verify ${{ matrix.platform }} x86_64
     needs: identity
