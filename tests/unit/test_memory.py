@@ -1,4 +1,6 @@
 import unittest
+import json
+import sqlite3
 from backend.memory.persistence import MemoryStore
 
 import tempfile
@@ -61,3 +63,73 @@ class TestMemoryServiceCachedSearch(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestMemoryServiceDelete(unittest.TestCase):
+
+    def test_delete_removes_memory_graph_timeline_cache_and_survives_reload(self):
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            service = MemoryService(data_dir=tmp_dir)
+            removed = service.add("alpha secret memory")
+            retained = service.add("beta retained memory")
+            service.search("alpha secret")
+            self.assertIn(removed["id"], service._word_cache)
+
+            with service.db.get_connection() as conn:
+                row = conn.execute(
+                    "SELECT value_json FROM runtime_state WHERE key='memory:graph'"
+                ).fetchone()
+                state = json.loads(row[0])
+                state["graph"]["edges"] = [
+                    {"source": removed["id"], "target": retained["id"]},
+                    {"source": retained["id"], "target": removed["id"]},
+                    {"source": retained["id"], "target": "unrelated"},
+                ]
+                conn.execute(
+                    "UPDATE runtime_state SET value_json=?,updated_at=? WHERE key='memory:graph'",
+                    (json.dumps(state), 1.0),
+                )
+                conn.commit()
+            service._state = state
+
+            self.assertTrue(service.delete(removed["id"]))
+            self.assertNotIn(removed["id"], service._word_cache)
+            self.assertEqual([e["id"] for e in service.entries()], [retained["id"]])
+            graph = service.graph()
+            self.assertEqual([n["id"] for n in graph["nodes"]], [retained["id"]])
+            self.assertEqual(graph["edges"], [{"source": retained["id"], "target": "unrelated"}])
+            self.assertTrue(all(t["entry_id"] != removed["id"] for t in service._state["timeline"]))
+
+            reloaded = MemoryService(data_dir=tmp_dir)
+            self.assertEqual([e["id"] for e in reloaded.entries()], [retained["id"]])
+            self.assertNotIn(removed["id"], [n["id"] for n in reloaded.graph()["nodes"]])
+            self.assertFalse(reloaded.search("alpha secret"))
+
+    def test_delete_missing_entry_is_idempotently_false(self):
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            service = MemoryService(data_dir=tmp_dir)
+            self.assertFalse(service.delete("does-not-exist"))
+
+    def test_delete_persistence_failure_rolls_back_database_state_and_cache(self):
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            service = MemoryService(data_dir=tmp_dir)
+            entry = service.add("rollback sensitive memory")
+            service.search("rollback sensitive")
+            self.assertIn(entry["id"], service._word_cache)
+
+            with service.db.get_connection() as conn:
+                conn.execute(
+                    "CREATE TRIGGER reject_memory_graph_update "
+                    "BEFORE UPDATE ON runtime_state "
+                    "WHEN OLD.key='memory:graph' "
+                    "BEGIN SELECT RAISE(ABORT, 'injected delete persistence failure'); END"
+                )
+                conn.commit()
+
+            with self.assertRaises(sqlite3.IntegrityError):
+                service.delete(entry["id"])
+
+            self.assertIn(entry["id"], [e["id"] for e in service.entries()])
+            self.assertIn(entry["id"], service._word_cache)
+            reloaded = MemoryService(data_dir=tmp_dir)
+            self.assertIn(entry["id"], [e["id"] for e in reloaded.entries()])

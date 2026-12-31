@@ -42,6 +42,51 @@ class MemoryService:
                 raise
         return deepcopy(entry)
 
+    def delete(self, entry_id):
+        with self._lock:
+            with self.db.get_connection() as conn:
+                conn.execute("BEGIN IMMEDIATE")
+                row = conn.execute(
+                    "SELECT value_json FROM runtime_state WHERE key='memory:graph'"
+                ).fetchone()
+                current = json.loads(row[0]) if row else deepcopy(self._state)
+                entries = current.setdefault("entries", [])
+                if not any(entry.get("id") == entry_id for entry in entries):
+                    conn.rollback()
+                    self._state = current
+                    return False
+
+                current["entries"] = [
+                    entry for entry in entries if entry.get("id") != entry_id
+                ]
+                graph = current.setdefault("graph", {"nodes": [], "edges": []})
+                graph["nodes"] = [
+                    node for node in graph.get("nodes", [])
+                    if node.get("id") != entry_id
+                ]
+                graph["edges"] = [
+                    edge for edge in graph.get("edges", [])
+                    if edge.get("source") != entry_id and edge.get("target") != entry_id
+                ]
+                current["timeline"] = [
+                    item for item in current.get("timeline", [])
+                    if item.get("entry_id") != entry_id
+                ]
+                conn.execute(
+                    "INSERT INTO runtime_state(key,value_json,updated_at) VALUES('memory:graph',?,?) "
+                    "ON CONFLICT(key) DO UPDATE SET value_json=excluded.value_json,updated_at=excluded.updated_at",
+                    (json.dumps(current), time.time()),
+                )
+                conn.commit()
+
+            # Publish the new in-memory snapshot only after SQLite commits.
+            self._state = current
+            remaining_ids = {entry.get("id") for entry in current["entries"]}
+            for cached_id in list(self._word_cache):
+                if cached_id not in remaining_ids:
+                    self._word_cache.pop(cached_id, None)
+        return True
+
     def record_task(self, task):
         from backend.runtime.attachments import compact_text
         import hashlib

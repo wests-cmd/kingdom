@@ -1,6 +1,7 @@
 """The runnable Kingdom runtime core."""
 
 from __future__ import annotations
+import math
 
 from typing import Any
 from threading import RLock
@@ -383,6 +384,16 @@ class RuntimeEngine:
             from backend.cluster.power_policy import power_budget
             node=node_registry.get_node(node_id)
             measured=(getattr(node,'connection_metadata',{}) or {}).get('load_metrics',{})
+            has_measured = isinstance(measured, dict) and ('cpu_percent' in measured or 'memory_percent' in measured)
+            cpu = measured.get('cpu_percent') if isinstance(measured, dict) else None
+            memory = measured.get('memory_percent') if isinstance(measured, dict) else None
+            valid_metrics = (
+                isinstance(measured, dict)
+                and all(type(v) in (int, float) and math.isfinite(v) and 0 <= v < 85 for v in (cpu, memory))
+            )
+            if (measured is None or has_measured or not isinstance(measured, dict)) and not valid_metrics:
+                self.events.publish('task.waiting_resources', {'task_id': task_id, 'node_id': node_id, 'cpu_percent': cpu, 'memory_percent': memory})
+                return None
             short_tools={'text.analyze@1.0.0','code.python.analyze@1.0.0'}
             estimated=10 if task.get('metadata',{}).get('tool') in short_tools else 180
             if not power_budget(measured.get('power'),estimated)['allowed']:
@@ -400,6 +411,9 @@ class RuntimeEngine:
                     waiting = self.tasks.transition_task(task_id, "WAITING_APPROVAL",
                         {"metadata": {**task["metadata"], "approval_id": auth["approval_id"]}})
                     self.events.publish("task.waiting_approval", waiting)
+                return None
+            if not valid_metrics:
+                self.events.publish('task.waiting_resources', {'task_id': task_id, 'node_id': node_id, 'cpu_percent': cpu, 'memory_percent': memory})
                 return None
             return self.tasks.claim_remote_atomically(task_id, node_id, capability, leases, expected_version=task['version'])
 
