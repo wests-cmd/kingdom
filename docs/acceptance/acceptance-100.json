@@ -1,0 +1,1209 @@
+{
+  "schema_version": 1,
+  "plan_id": "KINGDOM-ACCEPTANCE-100",
+  "minimum_distinct_cases": 100,
+  "as_of": "2026-12-30",
+  "tested_claims": 0,
+  "description": "Release acceptance plan. Source references are candidate mappings only; they do not imply execution, passing status, installed-machine proof, or completion of the existing completion-evidence ledger.",
+  "coverage_statuses": [
+    "SOURCE_CANDIDATE",
+    "GAP",
+    "EXTERNAL_REQUIRED"
+  ],
+  "groups": [
+    {
+      "name": "Installation and startup",
+      "required_cases": 10
+    },
+    {
+      "name": "Offline operation",
+      "required_cases": 10
+    },
+    {
+      "name": "Task execution",
+      "required_cases": 10
+    },
+    {
+      "name": "Planning and verification",
+      "required_cases": 10
+    },
+    {
+      "name": "Security and approvals",
+      "required_cases": 10
+    },
+    {
+      "name": "Models and tools",
+      "required_cases": 10
+    },
+    {
+      "name": "Knight pairing and identity",
+      "required_cases": 10
+    },
+    {
+      "name": "Scheduler and distributed work",
+      "required_cases": 10
+    },
+    {
+      "name": "Persistence, recovery, and memory",
+      "required_cases": 10
+    },
+    {
+      "name": "Desktop release and full acceptance",
+      "required_cases": 10
+    }
+  ],
+  "cases": [
+    {
+      "id": "ACC-001",
+      "group": "Installation and startup",
+      "title": "Install from a clean machine with no previous Kingdom data",
+      "coverage_status": "EXTERNAL_REQUIRED",
+      "source_test_refs": [
+        "tests/test_release_installation_contract.py::test_clean_machine_startup_contract",
+        "scripts/smoke_native_installer.py"
+      ],
+      "mapping_note": "The source contract is not a clean-host installation receipt; run the packaged installer on a disposable machine.",
+      "evidence": []
+    },
+    {
+      "id": "ACC-002",
+      "group": "Installation and startup",
+      "title": "Install as a normal non-administrator user where supported",
+      "coverage_status": "GAP",
+      "source_test_refs": [],
+      "mapping_note": "Needs native per-platform non-admin installation coverage.",
+      "evidence": []
+    },
+    {
+      "id": "ACC-003",
+      "group": "Installation and startup",
+      "title": "Launch the desktop app without opening a terminal",
+      "coverage_status": "EXTERNAL_REQUIRED",
+      "source_test_refs": [
+        "scripts/smoke_native_installer.py"
+      ],
+      "mapping_note": "Packaged launch smoke exists; an observed novice workflow on each supported platform remains required.",
+      "evidence": []
+    },
+    {
+      "id": "ACC-004",
+      "group": "Installation and startup",
+      "title": "Confirm the backend starts and binds to the intended local interface",
+      "coverage_status": "SOURCE_CANDIDATE",
+      "source_test_refs": [
+        "scripts/smoke_native_backend.py"
+      ],
+      "mapping_note": "The native backend smoke checks readiness; run it against the exact release artifact.",
+      "evidence": []
+    },
+    {
+      "id": "ACC-005",
+      "group": "Installation and startup",
+      "title": "Confirm the packaged frontend loads without a development server",
+      "coverage_status": "SOURCE_CANDIDATE",
+      "source_test_refs": [
+        "scripts/smoke_native_backend.py"
+      ],
+      "mapping_note": "The native backend smoke checks the packaged root page; exact-head execution remains outstanding.",
+      "evidence": []
+    },
+    {
+      "id": "ACC-006",
+      "group": "Installation and startup",
+      "title": "Dashboard correctly displays stopped, starting, running, and failed states",
+      "coverage_status": "GAP",
+      "source_test_refs": [],
+      "mapping_note": "Needs state-transition UI tests driven by real supervisor responses.",
+      "evidence": []
+    },
+    {
+      "id": "ACC-007",
+      "group": "Installation and startup",
+      "title": "Backend startup failure produces a useful error",
+      "coverage_status": "SOURCE_CANDIDATE",
+      "source_test_refs": [
+        "tests/test_service_supervisor.py",
+        "tests/test_service_supervision_api.py"
+      ],
+      "mapping_note": "Mapped to supervisor/API tests; confirm each required failure mode is asserted.",
+      "evidence": []
+    },
+    {
+      "id": "ACC-008",
+      "group": "Installation and startup",
+      "title": "Stopping Kingdom terminates its processes cleanly",
+      "coverage_status": "SOURCE_CANDIDATE",
+      "source_test_refs": [
+        "tests/test_service_supervisor.py",
+        "scripts/smoke_native_installer.py"
+      ],
+      "mapping_note": "The packaged installer smoke checks for an orphaned backend after app exit.",
+      "evidence": []
+    },
+    {
+      "id": "ACC-009",
+      "group": "Installation and startup",
+      "title": "Restarting Kingdom does not create duplicate backend processes",
+      "coverage_status": "GAP",
+      "source_test_refs": [],
+      "mapping_note": "Needs repeated native process-launch/restart assertions.",
+      "evidence": []
+    },
+    {
+      "id": "ACC-010",
+      "group": "Installation and startup",
+      "title": "Restart after an operating-system reboot retains configuration and data",
+      "coverage_status": "EXTERNAL_REQUIRED",
+      "source_test_refs": [
+        "tests/test_installation_lifecycle.py::test_installation_persistence_and_restart",
+        "tests/test_runtime_start_intent.py::test_owner_start_intent_survives_graceful_shutdown_and_explicit_stop"
+      ],
+      "mapping_note": "Source restart coverage exists; an installed reboot test on a supported OS is still required.",
+      "evidence": []
+    },
+    {
+      "id": "ACC-011",
+      "group": "Offline operation",
+      "title": "Launch Kingdom with the VM network adapter completely disabled",
+      "coverage_status": "EXTERNAL_REQUIRED",
+      "source_test_refs": [
+        "scripts/run_offline_vm_acceptance.py"
+      ],
+      "mapping_note": "Requires the disconnected Linux VM runner and a real VM.",
+      "evidence": []
+    },
+    {
+      "id": "ACC-012",
+      "group": "Offline operation",
+      "title": "Confirm startup does not depend on DNS or external web requests",
+      "coverage_status": "EXTERNAL_REQUIRED",
+      "source_test_refs": [
+        "scripts/run_offline_vm_acceptance.py"
+      ],
+      "mapping_note": "The runner proves disconnected interfaces/routes; review any application startup network dependencies from observed logs.",
+      "evidence": []
+    },
+    {
+      "id": "ACC-013",
+      "group": "Offline operation",
+      "title": "Open the local dashboard without internet access",
+      "coverage_status": "EXTERNAL_REQUIRED",
+      "source_test_refs": [
+        "scripts/run_offline_vm_acceptance.py",
+        "scripts/smoke_native_installer.py"
+      ],
+      "mapping_note": "Packaged dashboard must be exercised inside the disconnected VM.",
+      "evidence": []
+    },
+    {
+      "id": "ACC-014",
+      "group": "Offline operation",
+      "title": "Run built-in text analysis with no model installed",
+      "coverage_status": "SOURCE_CANDIDATE",
+      "source_test_refs": [
+        "tests/test_builtin_offline_analysis.py::test_builtin_text_analysis_runs_without_model_provider"
+      ],
+      "mapping_note": "A new end-to-end RuntimeEngine regression test submits the real deterministic text-analysis tool while ModelService.generate is patched to fail if called; the result must complete and independently verify.",
+      "evidence": []
+    },
+    {
+      "id": "ACC-015",
+      "group": "Offline operation",
+      "title": "Compare text metrics against independently calculated expected results",
+      "coverage_status": "SOURCE_CANDIDATE",
+      "source_test_refs": [
+        "tests/test_builtin_offline_analysis.py::test_builtin_text_analysis_matches_independent_reference"
+      ],
+      "mapping_note": "A new regression test executes and independently verifies text metrics and SHA-256 against stdlib reference calculations over Unicode and multiline input.",
+      "evidence": []
+    },
+    {
+      "id": "ACC-016",
+      "group": "Offline operation",
+      "title": "Test Unicode and non-English characters",
+      "coverage_status": "GAP",
+      "source_test_refs": [],
+      "mapping_note": "Needs a model-free analysis matrix for combining marks, CJK, RTL, and emoji.",
+      "evidence": []
+    },
+    {
+      "id": "ACC-017",
+      "group": "Offline operation",
+      "title": "Test maximum permitted text size and reject oversized input",
+      "coverage_status": "GAP",
+      "source_test_refs": [],
+      "mapping_note": "Needs boundary tests against the actual built-in analysis contract.",
+      "evidence": []
+    },
+    {
+      "id": "ACC-018",
+      "group": "Offline operation",
+      "title": "Confirm SHA-256 output matches an independently calculated digest",
+      "coverage_status": "GAP",
+      "source_test_refs": [],
+      "mapping_note": "Needs a product-level digest workflow and independent expected hash vectors.",
+      "evidence": []
+    },
+    {
+      "id": "ACC-019",
+      "group": "Offline operation",
+      "title": "Confirm an unavailable cloud provider is never silently selected",
+      "coverage_status": "SOURCE_CANDIDATE",
+      "source_test_refs": [
+        "tests/test_auto_model_selection.py::test_automatic_requirements_fail_closed",
+        "tests/test_cluster_missions.py::test_unavailable_explicit_worker_never_silently_runs_locally"
+      ],
+      "mapping_note": "Source tests cover fail-closed model/worker selection; offline installed behavior remains to be observed.",
+      "evidence": []
+    },
+    {
+      "id": "ACC-020",
+      "group": "Offline operation",
+      "title": "Connect to a previously installed local model while external internet remains disabled",
+      "coverage_status": "EXTERNAL_REQUIRED",
+      "source_test_refs": [
+        "tests/unit/test_ollama_chat.py",
+        "scripts/run_offline_vm_acceptance.py"
+      ],
+      "mapping_note": "Requires model weights preloaded in the VM and an actual local model server; never download during the offline run.",
+      "evidence": []
+    },
+    {
+      "id": "ACC-021",
+      "group": "Task execution",
+      "title": "Create a task through the dashboard",
+      "coverage_status": "SOURCE_CANDIDATE",
+      "source_test_refs": [
+        "tests/unit/test_tasks.py",
+        "tests/test_api.py"
+      ],
+      "mapping_note": "Source/API candidates; add browser-level assertion if the existing tests do not exercise the real dashboard.",
+      "evidence": []
+    },
+    {
+      "id": "ACC-022",
+      "group": "Task execution",
+      "title": "Read the task after a backend restart",
+      "coverage_status": "SOURCE_CANDIDATE",
+      "source_test_refs": [
+        "tests/unit/test_tasks.py",
+        "tests/test_installation_lifecycle.py"
+      ],
+      "mapping_note": "Source persistence candidates; exact restart/task identity must be asserted.",
+      "evidence": []
+    },
+    {
+      "id": "ACC-023",
+      "group": "Task execution",
+      "title": "Reject an invalid task request",
+      "coverage_status": "SOURCE_CANDIDATE",
+      "source_test_refs": [
+        "tests/unit/test_tasks.py",
+        "tests/test_api.py"
+      ],
+      "mapping_note": "Source validation candidates.",
+      "evidence": []
+    },
+    {
+      "id": "ACC-024",
+      "group": "Task execution",
+      "title": "Submit a duplicate idempotency key without duplicating its side effect",
+      "coverage_status": "GAP",
+      "source_test_refs": [
+        "tests/unit/test_tasks.py"
+      ],
+      "mapping_note": "The module is a candidate location, but an explicit duplicate-key side-effect regression has not been mapped.",
+      "evidence": []
+    },
+    {
+      "id": "ACC-025",
+      "group": "Task execution",
+      "title": "Cancel a task before execution",
+      "coverage_status": "SOURCE_CANDIDATE",
+      "source_test_refs": [
+        "tests/test_execution_policy.py",
+        "tests/unit/test_tasks.py"
+      ],
+      "mapping_note": "Cancellation and pending-approval tests exist; exact queued-before-start case needs confirmation.",
+      "evidence": []
+    },
+    {
+      "id": "ACC-026",
+      "group": "Task execution",
+      "title": "Cancel a running cooperative task",
+      "coverage_status": "SOURCE_CANDIDATE",
+      "source_test_refs": [
+        "tests/test_model_offloading.py"
+      ],
+      "mapping_note": "Model slot cancellation exists; task-level cooperative cancellation needs exact assertion.",
+      "evidence": []
+    },
+    {
+      "id": "ACC-027",
+      "group": "Task execution",
+      "title": "Verify final task status accurately reflects cancellation",
+      "coverage_status": "SOURCE_CANDIDATE",
+      "source_test_refs": [
+        "tests/test_execution_policy.py",
+        "tests/test_task_timeline_visibility.py"
+      ],
+      "mapping_note": "Source candidates; also test optimistic UI reconciliation against persisted backend status.",
+      "evidence": []
+    },
+    {
+      "id": "ACC-028",
+      "group": "Task execution",
+      "title": "Retry an eligible failed task without duplicating completed work",
+      "coverage_status": "SOURCE_CANDIDATE",
+      "source_test_refs": [
+        "tests/test_cluster_recovery.py",
+        "tests/unit/test_tasks.py"
+      ],
+      "mapping_note": "Recovery candidates; external side-effect idempotency still needs dedicated coverage.",
+      "evidence": []
+    },
+    {
+      "id": "ACC-029",
+      "group": "Task execution",
+      "title": "Verify task events are stored in their proper order",
+      "coverage_status": "SOURCE_CANDIDATE",
+      "source_test_refs": [
+        "tests/unit/test_events.py",
+        "tests/test_task_timeline_visibility.py"
+      ],
+      "mapping_note": "Timeline ordering and event storage candidates.",
+      "evidence": []
+    },
+    {
+      "id": "ACC-030",
+      "group": "Task execution",
+      "title": "Verify an execution receipt is bound to the correct task and result",
+      "coverage_status": "SOURCE_CANDIDATE",
+      "source_test_refs": [
+        "tests/test_native_peer_analysis.py",
+        "tests/test_cluster_missions.py"
+      ],
+      "mapping_note": "Remote result recomputation and reviewed-plan receipt checks are source candidates.",
+      "evidence": []
+    },
+    {
+      "id": "ACC-031",
+      "group": "Planning and verification",
+      "title": "Turn a user goal into a plan",
+      "coverage_status": "SOURCE_CANDIDATE",
+      "source_test_refs": [
+        "tests/test_planner_routing.py",
+        "tests/test_planning_json.py"
+      ],
+      "mapping_note": "Planning source candidates; add a user-visible workflow acceptance if needed.",
+      "evidence": []
+    },
+    {
+      "id": "ACC-032",
+      "group": "Planning and verification",
+      "title": "Create tasks with dependencies",
+      "coverage_status": "SOURCE_CANDIDATE",
+      "source_test_refs": [
+        "tests/test_cluster_missions.py"
+      ],
+      "mapping_note": "Verified remote output and dependent-task behavior are represented.",
+      "evidence": []
+    },
+    {
+      "id": "ACC-033",
+      "group": "Planning and verification",
+      "title": "Reject circular task dependencies",
+      "coverage_status": "GAP",
+      "source_test_refs": [
+        "tests/test_cluster_missions.py"
+      ],
+      "mapping_note": "The module is a candidate location, but a cycle-rejection test has not been identified.",
+      "evidence": []
+    },
+    {
+      "id": "ACC-034",
+      "group": "Planning and verification",
+      "title": "Prevent a dependent task from running before its prerequisite succeeds",
+      "coverage_status": "SOURCE_CANDIDATE",
+      "source_test_refs": [
+        "tests/test_cluster_missions.py::test_remote_failure_never_releases_dependents",
+        "tests/test_cluster_missions.py::test_verified_remote_output_unblocks_bound_dependency"
+      ],
+      "mapping_note": "Directly mapped source tests; exact-head execution still required.",
+      "evidence": []
+    },
+    {
+      "id": "ACC-035",
+      "group": "Planning and verification",
+      "title": "Re-evaluate approval when the approved plan changes",
+      "coverage_status": "GAP",
+      "source_test_refs": [],
+      "mapping_note": "Needs explicit plan-mutation-after-approval test.",
+      "evidence": []
+    },
+    {
+      "id": "ACC-036",
+      "group": "Planning and verification",
+      "title": "Respect the user's task scope",
+      "coverage_status": "SOURCE_CANDIDATE",
+      "source_test_refs": [
+        "tests/test_execution_policy.py",
+        "tests/test_doomsday_approval_scope.py"
+      ],
+      "mapping_note": "Policy/scope source candidates.",
+      "evidence": []
+    },
+    {
+      "id": "ACC-037",
+      "group": "Planning and verification",
+      "title": "Enforce task budgets and execution limits",
+      "coverage_status": "SOURCE_CANDIDATE",
+      "source_test_refs": [
+        "tests/test_cluster_capacity.py",
+        "tests/test_model_offloading.py"
+      ],
+      "mapping_note": "Resource admission candidates; include durable task-level budget edge cases.",
+      "evidence": []
+    },
+    {
+      "id": "ACC-038",
+      "group": "Planning and verification",
+      "title": "Assign work only to tools with the required capabilities",
+      "coverage_status": "SOURCE_CANDIDATE",
+      "source_test_refs": [
+        "tests/test_cluster_missions.py::test_real_placement_eligibility_blocks_untrusted_or_unavailable_worker",
+        "tests/test_execution_policy.py"
+      ],
+      "mapping_note": "Direct placement and policy source candidates.",
+      "evidence": []
+    },
+    {
+      "id": "ACC-039",
+      "group": "Planning and verification",
+      "title": "Handle a task with no eligible worker honestly",
+      "coverage_status": "SOURCE_CANDIDATE",
+      "source_test_refs": [
+        "tests/test_cluster_missions.py::test_unavailable_explicit_worker_never_silently_runs_locally"
+      ],
+      "mapping_note": "Direct source mapping.",
+      "evidence": []
+    },
+    {
+      "id": "ACC-040",
+      "group": "Planning and verification",
+      "title": "Require independently verified evidence before marking a mission complete",
+      "coverage_status": "SOURCE_CANDIDATE",
+      "source_test_refs": [
+        "tests/test_native_peer_analysis.py",
+        "tests/test_cluster_missions.py",
+        "tests/test_task_timeline_visibility.py"
+      ],
+      "mapping_note": "Controller recomputation and dependency-gating candidates; installed end-to-end proof remains separate.",
+      "evidence": []
+    },
+    {
+      "id": "ACC-041",
+      "group": "Security and approvals",
+      "title": "Unapproved operations are denied by default",
+      "coverage_status": "SOURCE_CANDIDATE",
+      "source_test_refs": [
+        "tests/test_execution_policy.py",
+        "tests/test_doomsday_approval_scope.py"
+      ],
+      "mapping_note": "Policy and scoped-approval source candidates.",
+      "evidence": []
+    },
+    {
+      "id": "ACC-042",
+      "group": "Security and approvals",
+      "title": "Unauthenticated users cannot approve protected operations",
+      "coverage_status": "SOURCE_CANDIDATE",
+      "source_test_refs": [
+        "tests/test_local_startup_access.py",
+        "tests/test_execution_policy.py"
+      ],
+      "mapping_note": "Owner-only API and local access candidates.",
+      "evidence": []
+    },
+    {
+      "id": "ACC-043",
+      "group": "Security and approvals",
+      "title": "A Knight cannot approve its own action",
+      "coverage_status": "SOURCE_CANDIDATE",
+      "source_test_refs": [
+        "tests/test_knight_commander_identity.py",
+        "tests/test_doomsday_approval_scope.py"
+      ],
+      "mapping_note": "Identity/scope source candidates; independent installed gate SEC-03 remains NOT_TESTED.",
+      "evidence": []
+    },
+    {
+      "id": "ACC-044",
+      "group": "Security and approvals",
+      "title": "Approval applies only to the exact authorized operation and scope",
+      "coverage_status": "SOURCE_CANDIDATE",
+      "source_test_refs": [
+        "tests/test_execution_policy.py",
+        "tests/test_doomsday_approval_scope.py"
+      ],
+      "mapping_note": "Exact approval boundary candidates.",
+      "evidence": []
+    },
+    {
+      "id": "ACC-045",
+      "group": "Security and approvals",
+      "title": "An Allow Once permission cannot be reused indefinitely",
+      "coverage_status": "SOURCE_CANDIDATE",
+      "source_test_refs": [
+        "tests/test_execution_policy.py::test_approve_every_task_consumes_exact_human_approval"
+      ],
+      "mapping_note": "Direct approval-consumption test.",
+      "evidence": []
+    },
+    {
+      "id": "ACC-046",
+      "group": "Security and approvals",
+      "title": "Expired approvals are rejected",
+      "coverage_status": "GAP",
+      "source_test_refs": [
+        "tests/test_owner_standing_authorization.py"
+      ],
+      "mapping_note": "Candidate module exists; exact expiry test not mapped.",
+      "evidence": []
+    },
+    {
+      "id": "ACC-047",
+      "group": "Security and approvals",
+      "title": "Revoking a capability prevents further use",
+      "coverage_status": "SOURCE_CANDIDATE",
+      "source_test_refs": [
+        "tests/test_atomic_mesh_heartbeat.py",
+        "tests/test_heartbeat_reconnect_state.py"
+      ],
+      "mapping_note": "Persisted revocation and heartbeat race candidates; installed SEC-05 remains NOT_TESTED.",
+      "evidence": []
+    },
+    {
+      "id": "ACC-048",
+      "group": "Security and approvals",
+      "title": "Forged administrator roles are rejected",
+      "coverage_status": "SOURCE_CANDIDATE",
+      "source_test_refs": [
+        "tests/test_knight_commander_identity.py",
+        "tests/test_permission_manager_malformed.py"
+      ],
+      "mapping_note": "Identity and malformed permission candidates.",
+      "evidence": []
+    },
+    {
+      "id": "ACC-049",
+      "group": "Security and approvals",
+      "title": "Task metadata cannot increase permissions",
+      "coverage_status": "SOURCE_CANDIDATE",
+      "source_test_refs": [
+        "tests/test_doomsday_approval_scope.py",
+        "tests/test_execution_policy.py"
+      ],
+      "mapping_note": "Task/approval scope candidates.",
+      "evidence": []
+    },
+    {
+      "id": "ACC-050",
+      "group": "Security and approvals",
+      "title": "Audit or security-monitor failure causes protected operations to fail closed",
+      "coverage_status": "GAP",
+      "source_test_refs": [
+        "tests/test_security.py"
+      ],
+      "mapping_note": "Existing security tests are a candidate location; no direct monitor/audit failure fail-closed assertion mapped.",
+      "evidence": []
+    },
+    {
+      "id": "ACC-051",
+      "group": "Models and tools",
+      "title": "Unavailable model providers display an honest error",
+      "coverage_status": "SOURCE_CANDIDATE",
+      "source_test_refs": [
+        "tests/test_auto_model_selection.py",
+        "tests/test_model_offloading.py"
+      ],
+      "mapping_note": "Provider selection and transport source candidates.",
+      "evidence": []
+    },
+    {
+      "id": "ACC-052",
+      "group": "Models and tools",
+      "title": "Model timeouts are bounded",
+      "coverage_status": "SOURCE_CANDIDATE",
+      "source_test_refs": [
+        "tests/test_model_offloading.py",
+        "tests/test_approved_model_proxy.py"
+      ],
+      "mapping_note": "Timeout/capacity source candidates; ensure wall-clock bound and cleanup assertions.",
+      "evidence": []
+    },
+    {
+      "id": "ACC-053",
+      "group": "Models and tools",
+      "title": "Malformed model responses are rejected safely",
+      "coverage_status": "SOURCE_CANDIDATE",
+      "source_test_refs": [
+        "tests/test_model_offloading.py",
+        "tests/test_universal_model_layer.py"
+      ],
+      "mapping_note": "Response validation candidates.",
+      "evidence": []
+    },
+    {
+      "id": "ACC-054",
+      "group": "Models and tools",
+      "title": "Stored API credentials are encrypted at rest",
+      "coverage_status": "SOURCE_CANDIDATE",
+      "source_test_refs": [
+        "tests/unit/test_credential_broker.py",
+        "tests/test_user_key_protection.py"
+      ],
+      "mapping_note": "Credential storage source candidates; verify the actual persistence backend.",
+      "evidence": []
+    },
+    {
+      "id": "ACC-055",
+      "group": "Models and tools",
+      "title": "Credentials are redacted from logs",
+      "coverage_status": "SOURCE_CANDIDATE",
+      "source_test_refs": [
+        "tests/test_vault_redaction_complexity.py",
+        "tests/test_user_key_protection.py"
+      ],
+      "mapping_note": "Redaction source candidates.",
+      "evidence": []
+    },
+    {
+      "id": "ACC-056",
+      "group": "Models and tools",
+      "title": "Switching model profiles preserves task history",
+      "coverage_status": "GAP",
+      "source_test_refs": [
+        "tests/test_auto_model_selection.py"
+      ],
+      "mapping_note": "Profile selection exists; task-history preservation across profile changes needs a direct assertion.",
+      "evidence": []
+    },
+    {
+      "id": "ACC-057",
+      "group": "Models and tools",
+      "title": "Built-in deterministic tools work with no model configured",
+      "coverage_status": "GAP",
+      "source_test_refs": [
+        "tests/unit/test_tool_engine.py"
+      ],
+      "mapping_note": "Tool-engine tests exist; a no-model/no-network product workflow has not been mapped.",
+      "evidence": []
+    },
+    {
+      "id": "ACC-058",
+      "group": "Models and tools",
+      "title": "Model-free tools make no unnecessary external requests",
+      "coverage_status": "GAP",
+      "source_test_refs": [
+        "tests/test_native_peer_analysis.py"
+      ],
+      "mapping_note": "Needs explicit outbound-request denial/observation while deterministic tools execute.",
+      "evidence": []
+    },
+    {
+      "id": "ACC-059",
+      "group": "Models and tools",
+      "title": "Malicious instructions inside model output cannot bypass tool permissions",
+      "coverage_status": "SOURCE_CANDIDATE",
+      "source_test_refs": [
+        "tests/test_execution_policy.py",
+        "tests/test_adversarial_failure.py",
+        "tests/unit/test_tool_engine.py"
+      ],
+      "mapping_note": "Policy/adversarial source candidates.",
+      "evidence": []
+    },
+    {
+      "id": "ACC-060",
+      "group": "Models and tools",
+      "title": "The independent verifier rejects fabricated model claims",
+      "coverage_status": "SOURCE_CANDIDATE",
+      "source_test_refs": [
+        "tests/test_native_peer_analysis.py",
+        "tests/test_cluster_missions.py"
+      ],
+      "mapping_note": "Controller-side recomputation and receipt-bound verification candidates.",
+      "evidence": []
+    },
+    {
+      "id": "ACC-061",
+      "group": "Knight pairing and identity",
+      "title": "Pairing challenge expires",
+      "coverage_status": "SOURCE_CANDIDATE",
+      "source_test_refs": [
+        "tests/test_mesh_destination_policy.py"
+      ],
+      "mapping_note": "Invitation expiry is covered by a direct source test candidate.",
+      "evidence": []
+    },
+    {
+      "id": "ACC-062",
+      "group": "Knight pairing and identity",
+      "title": "Invalid pairing codes are rejected",
+      "coverage_status": "SOURCE_CANDIDATE",
+      "source_test_refs": [
+        "tests/test_mesh_destination_policy.py",
+        "tests/test_peer_endpoints_security.py"
+      ],
+      "mapping_note": "Invalid invitation and origin policy candidates.",
+      "evidence": []
+    },
+    {
+      "id": "ACC-063",
+      "group": "Knight pairing and identity",
+      "title": "Two VMs can pair on an isolated local network",
+      "coverage_status": "EXTERNAL_REQUIRED",
+      "source_test_refs": [
+        "tests/test_mesh_live_join.py",
+        "tests/test_mesh_membership.py"
+      ],
+      "mapping_note": "Requires two actual VMs on a host-only/internal network with NAT and bridged networking disabled.",
+      "evidence": []
+    },
+    {
+      "id": "ACC-064",
+      "group": "Knight pairing and identity",
+      "title": "Invalid device signatures are rejected",
+      "coverage_status": "SOURCE_CANDIDATE",
+      "source_test_refs": [
+        "tests/test_peer_connections.py",
+        "tests/test_mesh_destination_policy.py"
+      ],
+      "mapping_note": "Identity-bound joining source candidates; add an explicit bad-signature assertion if absent.",
+      "evidence": []
+    },
+    {
+      "id": "ACC-065",
+      "group": "Knight pairing and identity",
+      "title": "Tampered signed RPC messages are rejected",
+      "coverage_status": "SOURCE_CANDIDATE",
+      "source_test_refs": [
+        "tests/test_peer_connections.py",
+        "tests/test_mesh_membership.py"
+      ],
+      "mapping_note": "Signed transport source candidates; verify actual cryptographic tampering.",
+      "evidence": []
+    },
+    {
+      "id": "ACC-066",
+      "group": "Knight pairing and identity",
+      "title": "Replayed RPC requests are rejected",
+      "coverage_status": "SOURCE_CANDIDATE",
+      "source_test_refs": [
+        "tests/test_mesh_destination_policy.py",
+        "tests/test_peer_connections.py"
+      ],
+      "mapping_note": "Invitation replay is directly covered; signed RPC replay must be checked separately.",
+      "evidence": []
+    },
+    {
+      "id": "ACC-067",
+      "group": "Knight pairing and identity",
+      "title": "Stale identity epochs are rejected",
+      "coverage_status": "SOURCE_CANDIDATE",
+      "source_test_refs": [
+        "tests/test_atomic_mesh_heartbeat.py",
+        "tests/test_heartbeat_reconnect_state.py"
+      ],
+      "mapping_note": "Stale peer and heartbeat state candidates; assert epoch-specific RPC rejection.",
+      "evidence": []
+    },
+    {
+      "id": "ACC-068",
+      "group": "Knight pairing and identity",
+      "title": "Messages intended for the wrong recipient are rejected",
+      "coverage_status": "GAP",
+      "source_test_refs": [
+        "tests/test_peer_connections.py"
+      ],
+      "mapping_note": "Candidate module exists; wrong-audience RPC assertion not mapped.",
+      "evidence": []
+    },
+    {
+      "id": "ACC-069",
+      "group": "Knight pairing and identity",
+      "title": "Revocation persists after the controller restarts",
+      "coverage_status": "SOURCE_CANDIDATE",
+      "source_test_refs": [
+        "tests/test_heartbeat_reconnect_state.py::test_reconnect_keeps_permanent_owner_trust_through_restart",
+        "tests/test_sqlite_wal_concurrency.py"
+      ],
+      "mapping_note": "Direct restart/revocation and persisted-WAL source candidates.",
+      "evidence": []
+    },
+    {
+      "id": "ACC-070",
+      "group": "Knight pairing and identity",
+      "title": "A revoked Knight cannot silently regain its old permissions",
+      "coverage_status": "EXTERNAL_REQUIRED",
+      "source_test_refs": [
+        "tests/test_atomic_mesh_heartbeat.py",
+        "tests/test_heartbeat_reconnect_state.py"
+      ],
+      "mapping_note": "Source race tests exist; actual two-process/VM reconnection and revoke proof remains required.",
+      "evidence": []
+    },
+    {
+      "id": "ACC-071",
+      "group": "Scheduler and distributed work",
+      "title": "Only healthy, active Knights receive work",
+      "coverage_status": "SOURCE_CANDIDATE",
+      "source_test_refs": [
+        "tests/test_cluster_missions.py",
+        "tests/test_cluster_recovery.py"
+      ],
+      "mapping_note": "Placement eligibility and recovery candidates.",
+      "evidence": []
+    },
+    {
+      "id": "ACC-072",
+      "group": "Scheduler and distributed work",
+      "title": "Stale heartbeats make a Knight ineligible",
+      "coverage_status": "SOURCE_CANDIDATE",
+      "source_test_refs": [
+        "tests/test_atomic_mesh_heartbeat.py",
+        "tests/test_heartbeat_reconnect_state.py"
+      ],
+      "mapping_note": "Heartbeat timeout and stale-state candidates.",
+      "evidence": []
+    },
+    {
+      "id": "ACC-073",
+      "group": "Scheduler and distributed work",
+      "title": "A busy Knight is not overbooked",
+      "coverage_status": "SOURCE_CANDIDATE",
+      "source_test_refs": [
+        "tests/test_cluster_capacity.py",
+        "tests/test_model_offloading.py"
+      ],
+      "mapping_note": "Capacity and concurrent-slot source candidates.",
+      "evidence": []
+    },
+    {
+      "id": "ACC-074",
+      "group": "Scheduler and distributed work",
+      "title": "Competing tasks respect resource reservations",
+      "coverage_status": "SOURCE_CANDIDATE",
+      "source_test_refs": [
+        "tests/test_cluster_capacity.py"
+      ],
+      "mapping_note": "Capacity module is the candidate; confirm two simultaneous task reservations are covered.",
+      "evidence": []
+    },
+    {
+      "id": "ACC-075",
+      "group": "Scheduler and distributed work",
+      "title": "Eligible work is distributed according to the scheduler's policy",
+      "coverage_status": "SOURCE_CANDIDATE",
+      "source_test_refs": [
+        "tests/test_adaptive_cluster_routing.py",
+        "tests/test_cluster_missions.py"
+      ],
+      "mapping_note": "Routing and placement source candidates.",
+      "evidence": []
+    },
+    {
+      "id": "ACC-076",
+      "group": "Scheduler and distributed work",
+      "title": "Pinned tasks respect their approved computer assignment",
+      "coverage_status": "SOURCE_CANDIDATE",
+      "source_test_refs": [
+        "tests/test_cluster_missions.py::test_pinned_step_waits_for_capacity_then_resumes",
+        "tests/test_programme_execution_context.py"
+      ],
+      "mapping_note": "Pinned placement source candidates.",
+      "evidence": []
+    },
+    {
+      "id": "ACC-077",
+      "group": "Scheduler and distributed work",
+      "title": "Incompatible computers are not assigned unsupported tasks",
+      "coverage_status": "SOURCE_CANDIDATE",
+      "source_test_refs": [
+        "tests/test_cluster_missions.py::test_real_placement_eligibility_blocks_untrusted_or_unavailable_worker"
+      ],
+      "mapping_note": "Direct capability/eligibility candidate.",
+      "evidence": []
+    },
+    {
+      "id": "ACC-078",
+      "group": "Scheduler and distributed work",
+      "title": "The dashboard explains why work is waiting",
+      "coverage_status": "SOURCE_CANDIDATE",
+      "source_test_refs": [
+        "tests/test_mission_workspace.py",
+        "tests/test_cluster_missions.py"
+      ],
+      "mapping_note": "Workspace display and wait-for-capacity candidates.",
+      "evidence": []
+    },
+    {
+      "id": "ACC-079",
+      "group": "Scheduler and distributed work",
+      "title": "Resource limits prevent admission when a machine is overloaded",
+      "coverage_status": "SOURCE_CANDIDATE",
+      "source_test_refs": [
+        "tests/test_cluster_capacity.py",
+        "tests/test_model_offloading.py"
+      ],
+      "mapping_note": "Capacity admission candidates; physical low-memory behavior still needs machine testing.",
+      "evidence": []
+    },
+    {
+      "id": "ACC-080",
+      "group": "Scheduler and distributed work",
+      "title": "Lease fencing prevents an old worker from committing stale results",
+      "coverage_status": "SOURCE_CANDIDATE",
+      "source_test_refs": [
+        "tests/test_cluster_recovery.py",
+        "tests/test_native_peer_analysis.py"
+      ],
+      "mapping_note": "Persisted recovery and controller-checked result candidates; test stale lease after real disconnect.",
+      "evidence": []
+    },
+    {
+      "id": "ACC-081",
+      "group": "Persistence, recovery, and memory",
+      "title": "Restart the controller with queued work",
+      "coverage_status": "SOURCE_CANDIDATE",
+      "source_test_refs": [
+        "tests/test_installation_lifecycle.py",
+        "tests/test_runtime_start_intent.py"
+      ],
+      "mapping_note": "Startup and persistence source candidates; queued task recovery must be asserted.",
+      "evidence": []
+    },
+    {
+      "id": "ACC-082",
+      "group": "Persistence, recovery, and memory",
+      "title": "Restart a worker during execution",
+      "coverage_status": "EXTERNAL_REQUIRED",
+      "source_test_refs": [
+        "tests/test_cluster_recovery.py",
+        "tests/e2e/test_process_distributed_execution.py"
+      ],
+      "mapping_note": "Requires a separately running worker process/VM and crash/reconnect observation.",
+      "evidence": []
+    },
+    {
+      "id": "ACC-083",
+      "group": "Persistence, recovery, and memory",
+      "title": "Resume a safe interrupted task from a checkpoint",
+      "coverage_status": "SOURCE_CANDIDATE",
+      "source_test_refs": [
+        "tests/unit/test_durable_workflow_checkpoints.py",
+        "tests/test_cluster_recovery.py"
+      ],
+      "mapping_note": "Checkpoint and recovery candidates; task type must be explicitly safe to resume.",
+      "evidence": []
+    },
+    {
+      "id": "ACC-084",
+      "group": "Persistence, recovery, and memory",
+      "title": "Do not automatically repeat a task with an unknown external side effect",
+      "coverage_status": "GAP",
+      "source_test_refs": [
+        "tests/test_cluster_recovery.py"
+      ],
+      "mapping_note": "Needs a direct negative assertion that an ambiguous side effect remains recovery-required.",
+      "evidence": []
+    },
+    {
+      "id": "ACC-085",
+      "group": "Persistence, recovery, and memory",
+      "title": "Test expired lease recovery",
+      "coverage_status": "SOURCE_CANDIDATE",
+      "source_test_refs": [
+        "tests/test_cluster_recovery.py",
+        "tests/test_cluster_missions.py"
+      ],
+      "mapping_note": "Lease recovery source candidates; stale-result fencing must be checked.",
+      "evidence": []
+    },
+    {
+      "id": "ACC-086",
+      "group": "Persistence, recovery, and memory",
+      "title": "Test concurrent database reads and writes",
+      "coverage_status": "SOURCE_CANDIDATE",
+      "source_test_refs": [
+        "tests/test_sqlite_wal_concurrency.py"
+      ],
+      "mapping_note": "Direct SQLite WAL concurrency tests exist.",
+      "evidence": []
+    },
+    {
+      "id": "ACC-087",
+      "group": "Persistence, recovery, and memory",
+      "title": "Test behavior when disk space is exhausted",
+      "coverage_status": "GAP",
+      "source_test_refs": [],
+      "mapping_note": "Needs controlled quota/ENOSPC integration test and fail-closed persistence checks.",
+      "evidence": []
+    },
+    {
+      "id": "ACC-088",
+      "group": "Persistence, recovery, and memory",
+      "title": "Back up and restore task history and configuration",
+      "coverage_status": "SOURCE_CANDIDATE",
+      "source_test_refs": [
+        "tests/test_system_updater_and_migrations.py",
+        "tests/test_sqlite_wal_concurrency.py"
+      ],
+      "mapping_note": "Updater backup/rollback and SQLite online backup source candidates.",
+      "evidence": []
+    },
+    {
+      "id": "ACC-089",
+      "group": "Persistence, recovery, and memory",
+      "title": "Restore a backup without resurrecting revoked device authority",
+      "coverage_status": "EXTERNAL_REQUIRED",
+      "source_test_refs": [
+        "tests/test_system_updater_and_migrations.py",
+        "tests/test_atomic_mesh_heartbeat.py"
+      ],
+      "mapping_note": "Requires a restore/rollback test against persisted revocation and actual installed state.",
+      "evidence": []
+    },
+    {
+      "id": "ACC-090",
+      "group": "Persistence, recovery, and memory",
+      "title": "Verify memory provenance, access boundaries, export, and deletion",
+      "coverage_status": "SOURCE_CANDIDATE",
+      "source_test_refs": [
+        "tests/unit/test_memory.py",
+        "tests/unit/test_portable_vault.py",
+        "tests/unit/test_portable_vault_api.py"
+      ],
+      "mapping_note": "Memory/vault source candidates; confirm end-to-end provenance and user deletion semantics.",
+      "evidence": []
+    },
+    {
+      "id": "ACC-091",
+      "group": "Desktop release and full acceptance",
+      "title": "Install and launch the Windows installer",
+      "coverage_status": "EXTERNAL_REQUIRED",
+      "source_test_refs": [
+        "scripts/smoke_native_installer.py"
+      ],
+      "mapping_note": "Run on a clean Windows VM with the exact signed/unsigned release artifact and record the warning/installer behavior.",
+      "evidence": []
+    },
+    {
+      "id": "ACC-092",
+      "group": "Desktop release and full acceptance",
+      "title": "Install and launch the Linux AppImage",
+      "coverage_status": "EXTERNAL_REQUIRED",
+      "source_test_refs": [
+        "scripts/smoke_native_installer.py",
+        "scripts/run_offline_vm_acceptance.py"
+      ],
+      "mapping_note": "The offline runner exercises the actual Linux AppImage in a disconnected VM.",
+      "evidence": []
+    },
+    {
+      "id": "ACC-093",
+      "group": "Desktop release and full acceptance",
+      "title": "Install and launch the Linux DEB package",
+      "coverage_status": "EXTERNAL_REQUIRED",
+      "source_test_refs": [
+        "scripts/smoke_native_installer.py"
+      ],
+      "mapping_note": "Existing smoke checks package contents against the AppImage; actual dpkg install on a clean VM remains required.",
+      "evidence": []
+    },
+    {
+      "id": "ACC-094",
+      "group": "Desktop release and full acceptance",
+      "title": "Install and launch the macOS package on a supported Mac",
+      "coverage_status": "EXTERNAL_REQUIRED",
+      "source_test_refs": [
+        "scripts/smoke_native_installer.py"
+      ],
+      "mapping_note": "Requires a supported physical or virtualized Mac; the Linux runner cannot certify macOS.",
+      "evidence": []
+    },
+    {
+      "id": "ACC-095",
+      "group": "Desktop release and full acceptance",
+      "title": "Verify every visible dashboard control performs its advertised action",
+      "coverage_status": "GAP",
+      "source_test_refs": [
+        "tests/test_ui_components.py"
+      ],
+      "mapping_note": "Component tests are not exhaustive user-journey coverage; add Playwright/Electron interactions.",
+      "evidence": []
+    },
+    {
+      "id": "ACC-096",
+      "group": "Desktop release and full acceptance",
+      "title": "Verify desktop and web views use the same intended local task state",
+      "coverage_status": "SOURCE_CANDIDATE",
+      "source_test_refs": [
+        "tests/test_api.py",
+        "tests/test_task_timeline_visibility.py",
+        "tests/test_web_app_install.py"
+      ],
+      "mapping_note": "Shared backend/API source candidates; demonstrate both clients against the same persisted DB.",
+      "evidence": []
+    },
+    {
+      "id": "ACC-097",
+      "group": "Desktop release and full acceptance",
+      "title": "Upgrade an older supported installation without losing user data",
+      "coverage_status": "EXTERNAL_REQUIRED",
+      "source_test_refs": [
+        "tests/test_system_updater_and_migrations.py",
+        "tests/test_installation_lifecycle.py"
+      ],
+      "mapping_note": "Source migration tests exist; run a real installed upgrade using a preserved user-data volume.",
+      "evidence": []
+    },
+    {
+      "id": "ACC-098",
+      "group": "Desktop release and full acceptance",
+      "title": "Roll back an update without restoring old permissions or keys",
+      "coverage_status": "EXTERNAL_REQUIRED",
+      "source_test_refs": [
+        "tests/test_system_updater_and_migrations.py",
+        "tests/test_atomic_mesh_heartbeat.py"
+      ],
+      "mapping_note": "Source rollback/revocation candidates; require installed rollback with revoked identity retained.",
+      "evidence": []
+    },
+    {
+      "id": "ACC-099",
+      "group": "Desktop release and full acceptance",
+      "title": "Restore Kingdom in a disconnected VM and successfully complete a local task",
+      "coverage_status": "EXTERNAL_REQUIRED",
+      "source_test_refs": [
+        "scripts/run_offline_vm_acceptance.py",
+        "scripts/smoke_native_installer.py"
+      ],
+      "mapping_note": "Requires actual disconnected Linux VM, local installer artifacts, and model-free task acceptance.",
+      "evidence": []
+    },
+    {
+      "id": "ACC-100",
+      "group": "Desktop release and full acceptance",
+      "title": "Pair two VMs without internet, execute an approved distributed task, and revoke the worker",
+      "coverage_status": "EXTERNAL_REQUIRED",
+      "source_test_refs": [
+        "tests/e2e/test_process_distributed_execution.py",
+        "tests/test_mesh_live_join.py"
+      ],
+      "mapping_note": "Requires two independent VMs on an isolated network; not covered by the single-VM offline runner.",
+      "evidence": []
+    }
+  ]
+}

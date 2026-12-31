@@ -124,6 +124,8 @@ jobs:
           python -m unittest tests.test_known_compromise_gate
       - name: Reject unsupported completion and security-ready claims
         run: python scripts/check_completion_evidence.py
+      - name: Validate 100-case release acceptance matrix
+        run: python scripts/check_acceptance_matrix.py
       - name: Install Dependencies
         run: |
           python -m pip install --upgrade pip
