@@ -190,7 +190,7 @@ From the repository root:
 
 ```bash
 python scripts/check_acceptance_matrix.py
-python -m pytest -q tests/test_acceptance_plan.py tests/test_offline_vm_acceptance_runner.py
+python -m pytest -q tests/test_acceptance_plan.py tests/test_offline_vm_acceptance_runner.py tests/test_builtin_offline_analysis.py
 ```
 
 The validator checks stable IDs, exactly ten groups of ten, valid coverage labels, and that every referenced source path exists. It does not execute tests or certify behavior.
@@ -214,7 +214,7 @@ Run inside the disconnected guest:
 python3 scripts/run_offline_vm_acceptance.py
 ```
 
-It records the exact source SHA and package hashes, exercises the packaged Linux desktop application through `scripts/smoke_native_installer.py linux`, then runs the bounded offline source regression set. It writes:
+It records the exact source SHA and package hashes, launches the AppImage and checks DEB payload/resource parity through `scripts/smoke_native_installer.py linux`, then runs the bounded offline source regression set. It does not install the DEB into the guest package database; actual DEB installation remains the separate ACC-093 acceptance. It writes:
 
 - `evidence/offline-vm-acceptance.json`
 - `evidence/offline-vm-acceptance.log`
