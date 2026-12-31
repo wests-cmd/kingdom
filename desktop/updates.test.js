@@ -66,3 +66,137 @@ test('Windows helper survives its launcher and rejects a missing installer', {sk
  }finally{fs.rmSync(directory,{recursive:true,force:true,maxRetries:50,retryDelay:100})}
 });
 test('Linux AppImage candidate selects checksum-verified .AppImage and rejects mismatches',()=>{assert.equal(detectPlatformTarget('win32',{}),'win32');assert.equal(detectPlatformTarget('linux',{APPIMAGE:'/opt/Kingdom.AppImage'}),'linux-appimage');assert.equal(detectPlatformTarget('linux',{}),null);assert.equal(detectPlatformTarget('darwin',{}),null);const url='https://'+'github'+'.com/wests-cmd/kingdom/releases/download/v1.2.1/Kingdom-1.2.1.AppImage';const rel=()=>({tag_name:'v1.2.1',assets:[{name:'Kingdom-1.2.1.AppImage',browser_download_url:url,size:3,digest:'sha256:'+'a'.repeat(64)}]});const ok=candidate(rel(),'1.2.0','linux-appimage');assert.equal(ok.available,true);assert.equal(ok.target,'linux-appimage');assert.equal(ok.name,'Kingdom-1.2.1.AppImage');const bad=rel();bad.assets[0].digest='sha256:bad';assert.throws(()=>candidate(bad,'1.2.0','linux-appimage'));const script=linuxAppImageHandoffScript(42,'/tmp/Kingdom.AppImage','/opt/Kingdom.AppImage','a'.repeat(64),'1.2.1','/tmp/result.json');assert.match(script,/sha256sum/);assert.match(script,/chmod 0755/);assert.match(script,/mv -f "\$STAGED" "\$DST"/);assert.match(script,/cp -f "\$DST" "\$BAK"/);assert.throws(()=>linuxAppImageHandoffScript(0,'/tmp/a','/opt/b','a'.repeat(64),'1.2.1','/tmp/r'));assert.throws(()=>linuxAppImageHandoffScript(42,'/tmp/a','/opt/b','bad','1.2.1','/tmp/r'));assert.throws(()=>linuxAppImageHandoffScript(42,'','/opt/b','a'.repeat(64),'1.2.1','/tmp/r'));});
+
+test('Linux AppImage handoff executes cleanly on normal exit with spaces in path', {skip: process.platform !== 'linux'}, async () => {
+ const {spawn, spawnSync} = require('child_process');
+ const {linuxAppImageHandoffScript} = require('./updates');
+ const dir = fs.mkdtempSync(path.join(os.tmpdir(), "kingdom-ai test's-"));
+ try {
+  const dst = path.join(dir, 'Kingdom.AppImage');
+  const srcFile = path.join(dir, 'Kingdom-1.3.0.AppImage');
+  const receipt = path.join(dir, 'result.json');
+  const scriptPath = path.join(dir, 'apply.sh');
+  const newPayload = '#!/bin/sh\nsleep 3\n';
+  fs.writeFileSync(dst, '#!/bin/sh\necho old\n', {mode: 0o755});
+  fs.writeFileSync(srcFile, newPayload, {mode: 0o600});
+  const digest = crypto.createHash('sha256').update(newPayload).digest('hex');
+  const sleeper = spawn('/bin/sh', ['-c', 'exit 0'], {stdio: 'ignore'});
+  await new Promise(r => sleeper.once('exit', r));
+  const script = linuxAppImageHandoffScript(sleeper.pid, srcFile, dst, digest, '1.3.0', receipt, {waitTimeoutSec: 5, relaunch: false});
+  fs.writeFileSync(scriptPath, script, {mode: 0o700});
+  const res = spawnSync('/bin/sh', [scriptPath], {encoding: 'utf8'});
+  assert.equal(res.status, 0, res.stderr);
+  const rec = JSON.parse(fs.readFileSync(receipt, 'utf8'));
+  assert.equal(rec.success, true);
+  assert.equal(rec.stage, 'complete');
+  assert.equal(fs.readFileSync(dst, 'utf8'), newPayload);
+  assert.ok(fs.existsSync(dst + '.bak'));
+  assert.equal(fs.existsSync(srcFile), false);
+ } finally {
+  fs.rmSync(dir, {recursive: true, force: true});
+ }
+});
+
+test('Linux AppImage handoff aborts safely if original process does not exit', {skip: process.platform !== 'linux'}, async () => {
+ const {spawn, spawnSync} = require('child_process');
+ const {linuxAppImageHandoffScript} = require('./updates');
+ const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'kingdom-ai-alive-'));
+ const sleeper = spawn('/bin/sh', ['-c', 'sleep 30'], {stdio: 'ignore'});
+ try {
+  const dst = path.join(dir, 'Kingdom.AppImage');
+  const srcFile = path.join(dir, 'Kingdom-1.3.0.AppImage');
+  const receipt = path.join(dir, 'result.json');
+  const scriptPath = path.join(dir, 'apply.sh');
+  fs.writeFileSync(dst, 'ORIGINAL-V1.2', {mode: 0o755});
+  fs.writeFileSync(srcFile, 'NEW-V1.3', {mode: 0o600});
+  const digest = crypto.createHash('sha256').update('NEW-V1.3').digest('hex');
+  const script = linuxAppImageHandoffScript(sleeper.pid, srcFile, dst, digest, '1.3.0', receipt, {waitTimeoutSec: 1, relaunch: false});
+  fs.writeFileSync(scriptPath, script, {mode: 0o700});
+  const res = spawnSync('/bin/sh', [scriptPath], {encoding: 'utf8'});
+  assert.notEqual(res.status, 0);
+  const rec = JSON.parse(fs.readFileSync(receipt, 'utf8'));
+  assert.equal(rec.success, false);
+  assert.equal(rec.stage, 'wait_exit');
+  assert.equal(fs.readFileSync(dst, 'utf8'), 'ORIGINAL-V1.2');
+ } finally {
+  try { sleeper.kill('SIGKILL'); } catch {}
+  fs.rmSync(dir, {recursive: true, force: true});
+ }
+});
+
+test('Linux AppImage handoff rejects bad checksum and keeps original untouched', {skip: process.platform !== 'linux'}, () => {
+ const {spawnSync} = require('child_process');
+ const {linuxAppImageHandoffScript} = require('./updates');
+ const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'kingdom-ai-badsha-'));
+ try {
+  const dst = path.join(dir, 'Kingdom.AppImage');
+  const srcFile = path.join(dir, 'Kingdom-1.3.0.AppImage');
+  const receipt = path.join(dir, 'result.json');
+  const scriptPath = path.join(dir, 'apply.sh');
+  fs.writeFileSync(dst, 'ORIGINAL-V1.2', {mode: 0o755});
+  fs.writeFileSync(srcFile, 'TAMPERED', {mode: 0o600});
+  const script = linuxAppImageHandoffScript(999999, srcFile, dst, 'c'.repeat(64), '1.3.0', receipt, {waitTimeoutSec: 1, relaunch: false});
+  fs.writeFileSync(scriptPath, script, {mode: 0o700});
+  const res = spawnSync('/bin/sh', [scriptPath], {encoding: 'utf8'});
+  assert.notEqual(res.status, 0);
+  const rec = JSON.parse(fs.readFileSync(receipt, 'utf8'));
+  assert.equal(rec.success, false);
+  assert.equal(rec.stage, 'verify');
+  assert.equal(fs.readFileSync(dst, 'utf8'), 'ORIGINAL-V1.2');
+ } finally {
+  fs.rmSync(dir, {recursive: true, force: true});
+ }
+});
+
+test('Linux AppImage handoff rolls back when replacement exits immediately on launch', {skip: process.platform !== 'linux'}, () => {
+ const {spawnSync} = require('child_process');
+ const {linuxAppImageHandoffScript} = require('./updates');
+ const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'kingdom-ai-rollback-'));
+ try {
+  const dst = path.join(dir, 'Kingdom.AppImage');
+  const srcFile = path.join(dir, 'Kingdom-1.3.0.AppImage');
+  const receipt = path.join(dir, 'result.json');
+  const scriptPath = path.join(dir, 'apply.sh');
+  const orig = '#!/bin/sh\necho original\n';
+  const crash = '#!/bin/sh\nexit 1\n';
+  fs.writeFileSync(dst, orig, {mode: 0o755});
+  fs.writeFileSync(srcFile, crash, {mode: 0o600});
+  const digest = crypto.createHash('sha256').update(crash).digest('hex');
+  const script = linuxAppImageHandoffScript(999999, srcFile, dst, digest, '1.3.0', receipt, {waitTimeoutSec: 1, relaunch: true});
+  fs.writeFileSync(scriptPath, script, {mode: 0o700});
+  const res = spawnSync('/bin/sh', [scriptPath], {encoding: 'utf8'});
+  assert.notEqual(res.status, 0);
+  const rec = JSON.parse(fs.readFileSync(receipt, 'utf8'));
+  assert.equal(rec.success, false);
+  assert.equal(rec.stage, 'relaunch');
+  assert.equal(fs.readFileSync(dst, 'utf8'), orig);
+ } finally {
+  fs.rmSync(dir, {recursive: true, force: true});
+ }
+});
+
+test('Linux AppImage handoff prevents concurrent updates via lock dir', {skip: process.platform !== 'linux'}, () => {
+ const {spawnSync} = require('child_process');
+ const {linuxAppImageHandoffScript} = require('./updates');
+ const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'kingdom-ai-lock-'));
+ try {
+  const dst = path.join(dir, 'Kingdom.AppImage');
+  const srcFile = path.join(dir, 'Kingdom-1.3.0.AppImage');
+  const receipt = path.join(dir, 'result.json');
+  const scriptPath = path.join(dir, 'apply.sh');
+  fs.writeFileSync(dst, 'ORIGINAL-V1.2', {mode: 0o755});
+  fs.writeFileSync(srcFile, 'NEW-V1.3', {mode: 0o600});
+  fs.mkdirSync(dst + '.update.lock');
+  const digest = crypto.createHash('sha256').update('NEW-V1.3').digest('hex');
+  const script = linuxAppImageHandoffScript(999999, srcFile, dst, digest, '1.3.0', receipt, {waitTimeoutSec: 1, relaunch: false});
+  fs.writeFileSync(scriptPath, script, {mode: 0o700});
+  const res = spawnSync('/bin/sh', [scriptPath], {encoding: 'utf8'});
+  assert.notEqual(res.status, 0);
+  const rec = JSON.parse(fs.readFileSync(receipt, 'utf8'));
+  assert.equal(rec.success, false);
+  assert.equal(rec.stage, 'lock');
+  assert.equal(fs.readFileSync(dst, 'utf8'), 'ORIGINAL-V1.2');
+ } finally {
+  fs.rmSync(dir, {recursive: true, force: true});
+ }
+});
