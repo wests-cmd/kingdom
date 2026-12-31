@@ -90,7 +90,7 @@ jobs:
       - name: Validate clean installation and dependency audit
         run: |
           npm --prefix desktop ci --ignore-scripts --no-audit
-          npm --prefix desktop audit --audit-level=high
+          npm --prefix desktop audit --audit-level=low
       - name: Emit regenerated lock for review
         run: |
           node -e "const fs=require('fs'); const b=fs.readFileSync('desktop/package-lock.json').toString('base64'); console.log('KINGDOM_LOCK_BEGIN'); for(let i=0;i<b.length;i+=3000) console.log('KINGDOM_LOCK_CHUNK_'+String(i/3000).padStart(3,'0')+':'+b.slice(i,i+3000)); console.log('KINGDOM_LOCK_END');"
