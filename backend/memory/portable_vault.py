@@ -195,10 +195,17 @@ class PortableVault:
         imported = []
         with self.db.get_connection() as conn:
             conn.execute('BEGIN IMMEDIATE')
+            prep_ids = list(dict.fromkeys(ident for ident, _, _ in prepared))
+            trashed_ids = set()
+            existing_docs = {}
+            if prep_ids:
+                placeholders = ','.join('?' for _ in prep_ids)
+                trashed_ids = {r[0] for r in conn.execute(f'SELECT id FROM portable_vault_trash WHERE project=? AND id IN ({placeholders})', (project, *prep_ids)).fetchall()}
+                existing_docs = {r[0]: (r[1], r[2]) for r in conn.execute(f'SELECT id,body,metadata FROM portable_vault WHERE project=? AND id IN ({placeholders})', (project, *prep_ids)).fetchall()}
             for ident, body, metadata in prepared:
-                if conn.execute('SELECT 1 FROM portable_vault_trash WHERE project=? AND id=?', (project, ident)).fetchone():
+                if ident in trashed_ids:
                     raise ValueError('Import cannot silently restore a trashed document')
-                old = conn.execute('SELECT body,metadata FROM portable_vault WHERE project=? AND id=?', (project, ident)).fetchone()
+                old = existing_docs.get(ident)
                 if old:
                     previous = json.loads(old[1])
                     previous.setdefault('allowed_roles', [])
