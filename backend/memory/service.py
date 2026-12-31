@@ -42,6 +42,28 @@ class MemoryService:
                 raise
         return deepcopy(entry)
 
+    def delete(self, entry_id):
+        with self._lock:
+            previous = self._state
+            entries = previous["entries"]
+            remaining = [e for e in entries if e.get("id") != entry_id]
+            if len(remaining) == len(entries):
+                return False
+            self._state = deepcopy(previous)
+            self._state["entries"] = remaining
+            self._state["graph"]["nodes"] = [n for n in self._state["graph"].get("nodes", []) if n.get("id") != entry_id]
+            self._state["graph"]["edges"] = [ed for ed in self._state["graph"].get("edges", []) if ed.get("source") != entry_id and ed.get("target") != entry_id]
+            self._state["timeline"] = [t for t in self._state.get("timeline", []) if t.get("entry_id") != entry_id]
+            cached_words = self._word_cache.pop(entry_id, None)
+            try:
+                self._save()
+            except Exception:
+                self._state = previous
+                if cached_words is not None:
+                    self._word_cache[entry_id] = cached_words
+                raise
+        return True
+
     def record_task(self, task):
         from backend.runtime.attachments import compact_text
         import hashlib
