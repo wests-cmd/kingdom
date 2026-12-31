@@ -52,7 +52,7 @@ with tempfile.TemporaryDirectory(prefix="kingdom-native-") as directory:
                                          "branding_served": True,
                                          "writable_user_data": True}, indent=2))
         finally:
-            if sys.platform == "win32" and process.poll() is None:
+            if sys.platform == "win32" :
                 # A PyInstaller onefile bootloader owns a second process on Windows.
                 subprocess.run(["taskkill", "/PID", str(process.pid), "/T", "/F"],
                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
@@ -63,3 +63,15 @@ with tempfile.TemporaryDirectory(prefix="kingdom-native-") as directory:
             except subprocess.TimeoutExpired:
                 process.kill()
                 process.wait()
+            shutdown_deadline = time.monotonic() + 10
+            while time.monotonic() < shutdown_deadline:
+                try:
+                    with socket.create_connection(("127.0.0.1", port), timeout=0.5):
+                        pass
+                except OSError:
+                    break
+                time.sleep(0.25)
+            else:
+                raise RuntimeError(
+                    f"Backend listener remained open on 127.0.0.1:{port} after shutdown"
+                )

@@ -24,9 +24,9 @@ class Database:
     def get_connection(self):
         conn = sqlite3.connect(self.db_path, timeout=5.0, factory=ClosingConnection)
         try:
-            sync_mode = os.environ.get("KINGDOM_SQLITE_SYNC", "NORMAL").upper()
-            if sync_mode not in {"OFF", "NORMAL", "FULL", "EXTRA"}:
-                sync_mode = "NORMAL"
+            sync_mode = os.environ.get("KINGDOM_SQLITE_SYNC", "FULL").upper()
+            if sync_mode not in {"NORMAL", "FULL"}:
+                sync_mode = "FULL"
             conn.execute(f"PRAGMA synchronous={sync_mode}")
             conn.row_factory = sqlite3.Row
             return conn
