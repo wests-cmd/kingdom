@@ -33,7 +33,7 @@ Kingdom strictly enforces human authority over model execution:
 
 ---
 
-## 4. Coding & API Conventions
+## 3A. Release Acceptance (mandatory)\n- Maintain the 100 distinct scenarios in `docs/ACCEPTANCE_TEST_PLAN_100.md` and `docs/acceptance/acceptance-100.json`; source mappings are not pass evidence.\n- Run `python scripts/check_acceptance_matrix.py` when changing the plan.\n- Use `python3 scripts/run_offline_vm_acceptance.py` only inside a real disconnected Linux VM with pre-staged release artifacts and dependencies. Its PASS certifies only that defined offline VM slice, not the complete release.\n- Keep `docs/completion-evidence.json` as the authority for whole-project and installed-security proof; do not replace or auto-promote its claims.\n\n## 4. Coding & API Conventions
 - Use typed models / Pydantic schemas for API inputs and outputs.
 - Store persistent runtime state, tasks, knights, events, and memory in SQLite (`data/kingdom.db`).
 - Mask sensitive credentials (`api_key`, `secret`, `token`, `password`) in audit logs (`data/logs/audit.jsonl`).

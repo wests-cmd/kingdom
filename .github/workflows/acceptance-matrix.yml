@@ -1,0 +1,42 @@
+name: Acceptance matrix contract
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "docs/acceptance/acceptance-100.json"
+      - "docs/ACCEPTANCE_TEST_PLAN_100.md"
+      - "scripts/check_acceptance_matrix.py"
+      - "scripts/run_offline_vm_acceptance.py"
+      - "tests/test_acceptance_plan.py"
+      - "tests/test_offline_vm_acceptance_runner.py"
+      - ".github/workflows/acceptance-matrix.yml"
+  push:
+    branches: [main]
+    paths:
+      - "docs/acceptance/acceptance-100.json"
+      - "docs/ACCEPTANCE_TEST_PLAN_100.md"
+      - "scripts/check_acceptance_matrix.py"
+      - "scripts/run_offline_vm_acceptance.py"
+      - "tests/test_acceptance_plan.py"
+      - "tests/test_offline_vm_acceptance_runner.py"
+      - ".github/workflows/acceptance-matrix.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  validate-plan:
+    name: Validate 100-case acceptance plan
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Validate distinct scenarios and source mappings
+        run: python scripts/check_acceptance_matrix.py
+      - name: Test plan and offline-runner preflight contracts
+        run: python -m pytest -q tests/test_acceptance_plan.py tests/test_offline_vm_acceptance_runner.py
