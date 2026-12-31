@@ -412,7 +412,7 @@ class RuntimeEngine:
         heartbeat_manager.evaluate_cluster_health()
         queued_tasks = self.tasks.list('queued')
         leased_tasks = self.tasks.list("leased")
-        nodes_by_id = {n.id: n for n in node_registry.list_nodes()} if hasattr(node_registry, 'list_nodes') else {}
+        nodes_by_id = {n.node_id: n for n in node_registry.list_nodes()} if hasattr(node_registry, 'list_nodes') else {}
         for task in queued_tasks:
             meta = task.get('metadata', {})
             if meta.get('offload') and meta.get('execution_target') == 'remote':

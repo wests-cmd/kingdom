@@ -115,3 +115,34 @@ def test_group_assignment_cannot_rewind_independently_claimed_work(tmp_path):
     with pytest.raises(ValueError):
         first.assign_queued_group_task(task["id"], task["version"], "team-a", "worker")
     assert first.repo.get(task["id"])["status"] == "running"
+
+
+
+def test_cached_node_registry_snapshot_uses_node_id_field(tmp_path, monkeypatch):
+    """NodeRegistry.list_nodes returns NodeInfo objects, not dictionaries."""
+    from backend.cluster.node_registry import NodeInfo
+
+    database = Database(tmp_path / 'node-snapshot.db')
+    tasks = TaskManager(TaskRepository(database))
+    task = tasks.create('active remote analysis', {'tool': 'text.analyze@1.0.0'})
+    leases = TaskLeaseManager(database=database)
+    claimed = tasks.claim_remote_atomically(task['id'], 'worker', 'compute', leases)
+    events = []
+    runtime = SimpleNamespace(
+        tasks=tasks,
+        lease_manager=leases,
+        dispatch_lock=RLock(),
+        events=SimpleNamespace(publish=lambda *args: events.append(args)),
+    )
+    worker = NodeInfo(node_id='worker', node_state_val='CONNECTED', last_heartbeat=time.time())
+    monkeypatch.setattr('backend.cluster.heartbeat.heartbeat_manager.evaluate_cluster_health', lambda: None)
+    monkeypatch.setattr('backend.cluster.node_registry.node_registry.list_nodes', lambda: [worker])
+    monkeypatch.setattr(
+        'backend.cluster.node_registry.node_registry.get_node',
+        lambda ident: pytest.fail('cached NodeInfo snapshot should satisfy this lookup'),
+    )
+
+    RuntimeEngine.recover_remote_tasks(runtime)
+
+    assert tasks.get(task['id']) == claimed
+    assert not events

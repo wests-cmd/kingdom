@@ -171,10 +171,17 @@ class AgentSessionService:
         with self.db.get_connection() as conn:
             unique_skill_ids = list(dict.fromkeys(skill_ids))
             if unique_skill_ids:
-                placeholders = ','.join('?' for _ in unique_skill_ids)
-                rows_by_id = {r[0]: r[1] for r in conn.execute(f"SELECT id, value_json FROM integration_records WHERE kind='skill_document' AND id IN ({placeholders})", tuple(unique_skill_ids)).fetchall()}
+                # Skill documents are persisted under an owner-namespaced key.
+                # Keep that namespace in the batched lookup so this N+1
+                # optimization preserves the original ownership boundary.
+                storage_ids = [f'owner:{skill}' for skill in unique_skill_ids]
+                placeholders = ','.join('?' for _ in storage_ids)
+                rows_by_id = {r[0]: r[1] for r in conn.execute(
+                    f"SELECT id, value_json FROM integration_records WHERE kind='skill_document' AND id IN ({placeholders})",
+                    tuple(storage_ids),
+                ).fetchall()}
                 for skill in unique_skill_ids:
-                    value_json = rows_by_id.get(skill)
+                    value_json = rows_by_id.get(f'owner:{skill}')
                     if not value_json:raise ValueError('Selected skill document is not saved for this owner')
                     record=json.loads(value_json)
                     if record.get('actor')!='owner':raise ValueError('Skill document belongs to another identity')

@@ -75,9 +75,11 @@ class TTLCache(Generic[T]):
                     flight.has_value = True
                     flight.event.set()
                     return value
-                # Invalidated while loading: do not store stale value.
+                # Invalidation raced this load. Do not expose the stale
+                # value to the initiating caller; retry against the new
+                # generation. Waiters follow the same retry path.
                 flight.event.set()
-                return value
+                continue
 
     def invalidate(self, key: str | None = None) -> None:
         with self._lock:
