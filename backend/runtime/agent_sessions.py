@@ -169,12 +169,16 @@ class AgentSessionService:
             raise ValueError('Select up to eight saved skill documents')
         documents=[]
         with self.db.get_connection() as conn:
-            for skill in dict.fromkeys(skill_ids):
-                row=conn.execute("SELECT value_json FROM integration_records WHERE kind='skill_document' AND id=?",('owner:'+skill,)).fetchone()
-                if not row:raise ValueError('Selected skill document is not saved for this owner')
-                record=json.loads(row[0])
-                if record.get('actor')!='owner':raise ValueError('Skill document belongs to another identity')
-                documents.append(record['document'])
+            unique_skill_ids = list(dict.fromkeys(skill_ids))
+            if unique_skill_ids:
+                placeholders = ','.join('?' for _ in unique_skill_ids)
+                rows_by_id = {r[0]: r[1] for r in conn.execute(f"SELECT id, value_json FROM integration_records WHERE kind='skill_document' AND id IN ({placeholders})", tuple(unique_skill_ids)).fetchall()}
+                for skill in unique_skill_ids:
+                    value_json = rows_by_id.get(skill)
+                    if not value_json:raise ValueError('Selected skill document is not saved for this owner')
+                    record=json.loads(value_json)
+                    if record.get('actor')!='owner':raise ValueError('Skill document belongs to another identity')
+                    documents.append(record['document'])
         if documents:
             context=json.dumps(documents,ensure_ascii=False)
             if len(context)>12000:raise ValueError('Selected skill documents exceed the 12000-character reference budget')
