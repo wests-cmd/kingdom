@@ -11,6 +11,8 @@ class IntegrationRepository:
             conn.execute("""CREATE TABLE IF NOT EXISTS integration_records (
                 kind TEXT NOT NULL, id TEXT NOT NULL, value_json TEXT NOT NULL,
                 updated_at REAL NOT NULL, PRIMARY KEY(kind,id))""")
+            conn.execute("""CREATE INDEX IF NOT EXISTS idx_integration_records_kind_updated
+                ON integration_records(kind, updated_at DESC, id)""")
 
     def put(self, kind, record_id, value):
         with self.db.get_connection() as conn:

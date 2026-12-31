@@ -1,0 +1,27 @@
+{
+  "schema": "kingdom.starter_model_manifest/v1",
+  "version": "1.3.0",
+  "model_id": "HuggingFaceTB/SmolVLM2-2.2B-Instruct",
+  "license": "Apache-2.0",
+  "quantization": "Q4_K_M",
+  "runtime": "llama-server",
+  "bind_host": "127.0.0.1",
+  "default_port": 18080,
+  "context_size": 2048,
+  "parallel_slots": 1,
+  "vision_enabled": true,
+  "artifacts": [
+    {
+      "role": "weights",
+      "filename": "SmolVLM2-2.2B-Instruct-Q4_K_M.gguf",
+      "approx_size_gb": 1.1,
+      "sha256": "SET_AT_RELEASE_BUILD"
+    },
+    {
+      "role": "mmproj",
+      "filename": "mmproj-SmolVLM2-2.2B-Instruct-f16.gguf",
+      "approx_size_gb": 0.4,
+      "sha256": "SET_AT_RELEASE_BUILD"
+    }
+  ]
+}

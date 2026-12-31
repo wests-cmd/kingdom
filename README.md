@@ -159,3 +159,10 @@ Never post credentials or private linking codes. [Community guide](docs/COMMUNIT
 ## License
 
 Read the [CYA License v2.0](LICENSE) and [commercial-use policy](COMMERCIAL_USE.md).
+## Kingdom v1.3 — Citadel — Modular Swarm Command Center
+
+- **Three-tier glass depth:** Deep `#06070A` canvas, frosted `blur(18px)` dock containers, raised `#161B24` cards with `1px` top-edge specular highlights and ambient cyan (`#38BDF8`) / amber (`#F59E0B`) glows.
+- **Modular draggable workspace:** Drag panels by `⋮⋮`, toggle panels via **+ Add Widget**, and switch layout presets with **Orchestrate** (`Cmd/Ctrl+1`), **Focus** (`Cmd/Ctrl+2`), or **Audit** (`Cmd/Ctrl+3`).
+- **Dedicated Output & Artifact Stage:** Side-by-side **Execution Timeline** (with inline Zero-Trust `[Y] Allow Once`, `[N] Deny`, `[Shift+Y] Trust` gating and collapsible trace pills) paired with **Live Output** (`Output | Diff / Code | Live Preview | Logs`) and **Active Memory** sparkline widget.
+- **Collapsible sidebar & instant Micro Assistant:** Closed-by-default **Menu** drawer keeps the workspace uncluttered with zero horizontal scroll; the floating `⌘K` Omnibar includes a zero-download Micro Assistant (live mouse/screen awareness + Persistent Memory) with optional upgrade to real in-browser WebGPU/WASM models (`@huggingface/transformers`), Local Ollama, or BYO API.
+- **Interactive preview:** Open `docs/kingdom_command_center_demo.html` directly in Chrome, Edge, or Firefox.

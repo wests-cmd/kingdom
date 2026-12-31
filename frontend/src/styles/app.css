@@ -1,23 +1,25 @@
 :root  {
   color-scheme:dark;
-  --accent-primary:#b69aff;
-  --accent-readable:#b69aff;
-  --accent-on-primary:#111111;
-  --input-bg:#141119;
-  --button-bg:#27222f;
-  --sidebar-bg:#141119;
+  --accent-primary:#38bdf8;
+  --accent-readable:#7dd3fc;
+  --accent-on-primary:#06070a;
+  --input-bg:#0d1118;
+  --button-bg:#1b222e;
+  --sidebar-bg:rgba(13, 17, 24, 0.92);
   --display-scale:1;
-  --atmosphere-opacity:.1;
-  --bg-dark:#171918;
-  --surface-dark:#202321;
-  --surface-border:#363b37;
-  --text-main:#eeeee7;
-  --text-muted:#b0b7ae;
-  --accent-red:#c99076;
-  --accent-red-hover:#b77b60;
-  --accent-green:#92b49a;
-  --accent-orange:#d0b67f;
-  --font-family:"Segoe UI",-apple-system,BlinkMacSystemFont,sans-serif
+  --atmosphere-opacity:.12;
+  --bg-dark:#06070a;
+  --surface-dark:rgba(14, 18, 26, 0.72);
+  --card-raised:#161b24;
+  --surface-border:rgba(255, 255, 255, 0.08);
+  --specular-top:rgba(255, 255, 255, 0.14);
+  --text-main:#e8edf5;
+  --text-muted:#8e9bb0;
+  --accent-red:#f87171;
+  --accent-red-hover:#ef4444;
+  --accent-green:#34d399;
+  --accent-orange:#f59e0b;
+  --font-family:"Inter","Segoe UI",-apple-system,BlinkMacSystemFont,sans-serif
 }
 * {
   box-sizing:border-box
@@ -1022,4 +1024,35 @@ input[type=color] { width:56px; height:40px; padding:4px!important; cursor:point
  .notification-list .home-task-title,.task-insights-panel .section-heading {display:grid;gap:8px;}
  .notification-list button,.task-insights-panel button {width:100%;}
  .health-panel .home-summary-grid {grid-template-columns:1fr;}
+}
+
+/* Citadel v1.3 three-tier depth & glass layer overrides (preserves all routes & data) */
+body {
+  background:
+    radial-gradient(ellipse 680px 320px at 26% 14%, rgba(56, 189, 248, 0.08), transparent 70%),
+    radial-gradient(ellipse 520px 260px at 78% 36%, rgba(245, 158, 11, 0.05), transparent 70%),
+    linear-gradient(rgba(255, 255, 255, 0.02) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(255, 255, 255, 0.02) 1px, transparent 1px),
+    var(--bg-dark);
+  background-size: auto, auto, 48px 48px, 48px 48px, auto;
+  overflow-x: hidden;
+}
+.card, .panel {
+  background: var(--surface-dark);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+  border: 1px solid var(--surface-border);
+  border-top-color: var(--specular-top);
+  border-radius: 16px;
+  box-shadow: 0 18px 42px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+}
+.sidebar {
+  background: var(--sidebar-bg);
+  backdrop-filter: blur(20px);
+  -webkit-backdrop-filter: blur(20px);
+  border-right: 1px solid var(--surface-border);
+}
+button, .button {
+  border-radius: 10px;
+  border-top-color: var(--specular-top);
 }

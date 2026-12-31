@@ -57,7 +57,7 @@ export default function ScreenRegion({onRegion,disabled=false}){
  {size&&<><canvas ref={canvas} width={size.w} height={size.h} onClick={point} aria-label="Select two corners on the screenshot" style={{width:'100%',height:'auto',cursor:'crosshair'}}/>
  <div style={{display:'flex',flexWrap:'wrap',gap:6}}>{Object.keys(box).map(k=><label key={k}>{k}<input type="number" min={k==='w'||k==='h'?1:0} value={box[k]} disabled={disabled} onChange={e=>{setBox({...box,[k]:Number(e.target.value)});setCrop('');onRegion(null)}} style={{width:85}}/></label>)}</div>
  <button type="button" disabled={disabled} onClick={preview}>Preview marked region</button></>}
- {crop&&<><img src={crop} alt="Reviewed region crop" style={{maxWidth:'100%'}}/><button type="button" disabled={disabled} onClick={()=>{onRegion(crop);setNotice('Crop attached. Review your question and click Send.')}}>Attach reviewed crop</button></>}
+ {crop&&<><img src={crop} alt="Reviewed region crop" loading="lazy" decoding="async" style={{maxWidth:'100%'}}/><button type="button" disabled={disabled} onClick={()=>{onRegion(crop);setNotice('Crop attached. Review your question and click Send.')}}>Attach reviewed crop</button></>}
  <button type="button" disabled={disabled} onClick={()=>{generation.current++;stream.current?.getTracks().forEach(t=>t.stop());source.current=null;setSize(null);setCrop('');onRegion(null);setNotice('Region discarded.')}}>Discard region</button>
  {notice&&<p role="status">{notice}</p>}</details>
 }
