@@ -74,7 +74,109 @@ function handoffScript(pid, installer, executable, digest, latest, receipt) {
     `Save-Receipt @{success=$true;version=${quote(latest)}}\n` +
     `Remove-Item -LiteralPath ${quote(installer)} -ErrorAction SilentlyContinue\n` +
     `} catch { Save-Receipt @{success=$false;version=${quote(latest)};diagnostic=$_.Exception.Message;message='The upgrade could not finish. Your data is retained. Retry the update.'} } finally { if(-not (Get-Process -Id ${pid} -ErrorAction SilentlyContinue) -and (Test-Path -LiteralPath ${quote(executable)})){ $reopened=Start-Process -FilePath ${quote(executable)} -PassThru; $record=Get-Content -LiteralPath ${quote(receipt)} -Raw | ConvertFrom-Json; $record | Add-Member -NotePropertyName reopenedPID -NotePropertyValue $reopened.Id -Force; Save-Receipt $record } }\n`;
-} function linuxAppImageHandoffScript(pid, downloaded, targetPath, digest, latest, receipt) { if (!Number.isSafeInteger(pid) || pid <= 0) throw new Error('Invalid process identity'); version(latest); if (!/^[a-f0-9]{64}$/.test(String(digest || ''))) throw new Error('Invalid update digest'); if (typeof downloaded !== 'string' || !downloaded || typeof targetPath !== 'string' || !targetPath || typeof receipt !== 'string' || !receipt) throw new Error('Invalid update path'); const q = text => "'" + String(text).replace(/'/g, "'\\''") + "'"; return ['#!/bin/sh','set -eu',`PID=${pid}`,`SRC=${q(downloaded)}`,`DST=${q(targetPath)}`,`DIGEST=${q(digest)}`,`LATEST=${q(latest)}`,`RECEIPT=${q(receipt)}`,'STAGED="${DST}.new.$$"','BAK="${DST}.bak"','RECEIPT_TMP="${RECEIPT}.$$.tmp"','write_receipt() {','  printf \'{"success":%s,"version":"%s"}\\n\' "$1" "$LATEST" > "$RECEIPT_TMP"','  mv -f "$RECEIPT_TMP" "$RECEIPT"','}','WAITED=0','while kill -0 "$PID" 2>/dev/null && [ "$WAITED" -lt 90 ]; do','  sleep 1','  WAITED=$((WAITED + 1))','done','ACTUAL=$(sha256sum "$SRC" | awk \'{print $1}\')','if [ "$ACTUAL" != "$DIGEST" ]; then','  write_receipt false','  exit 1','fi','cp -f "$SRC" "$STAGED"','chmod 0755 "$STAGED"','if [ -f "$DST" ]; then cp -f "$DST" "$BAK"; fi','if ! mv -f "$STAGED" "$DST"; then','  rm -f "$STAGED"','  write_receipt false','  exit 1','fi','rm -f "$SRC"','write_receipt true','nohup "$DST" >/dev/null 2>&1 &',''].join('\n'); } function launchLinuxHandoff(scriptPath) { const child = spawn('/bin/sh', [scriptPath], { detached: true, stdio: 'ignore' }); child.unref(); return Promise.resolve(); }
+} function linuxAppImageHandoffScript(pid, downloaded, targetPath, digest, latest, receipt, options = {}) { if (!Number.isSafeInteger(pid) || pid <= 0) throw new Error('Invalid process identity'); version(latest); if (!/^[a-f0-9]{64}$/.test(digest)) throw new Error('Invalid installer digest'); const waitTimeout = Number.isSafeInteger(options.waitTimeoutSec) && options.waitTimeoutSec > 0 ? options.waitTimeoutSec : 90; const skipRelaunch = options.relaunch === false; const sq = text => "'" + String(text).replace(/'/g, "'\\''") + "'"; const tmpReceipt = receipt + '.tmp'; const staged = targetPath + '.new'; const backup = targetPath + '.bak'; const lockDir = targetPath + '.update.lock'; return `#!/bin/sh
+set -eu
+PID=${pid}
+WAIT_TIMEOUT=${waitTimeout}
+SKIP_RELAUNCH=${skipRelaunch ? 1 : 0}
+SRC=${sq(downloaded)}
+DST=${sq(targetPath)}
+STAGED=${sq(staged)}
+BAK=${sq(backup)}
+LOCK=${sq(lockDir)}
+RECEIPT=${sq(receipt)}
+TMP_RECEIPT=${sq(tmpReceipt)}
+DIGEST=${sq(digest)}
+LATEST=${sq(latest)}
+write_receipt() {
+  ok="$1"
+  stage="$2"
+  diag="$3"
+  diag_esc=$(printf '%s' "$diag" | tr '\\n\\r"' '   ')
+  printf '{"success":%s,"version":"%s","stage":"%s","diagnostic":"%s"}\\n' "$ok" "$LATEST" "$stage" "$diag_esc" > "$TMP_RECEIPT"
+  mv -f "$TMP_RECEIPT" "$RECEIPT"
+}
+fail() {
+  stage="$1"
+  diag="$2"
+  write_receipt false "$stage" "$diag"
+  exit 1
+}
+for util in sha256sum awk cp mv chmod nohup dirname rm tr; do
+  if ! command -v "$util" >/dev/null 2>&1; then
+    fail "preflight" "Missing required utility: $util"
+  fi
+done
+if ! mkdir "$LOCK" 2>/dev/null; then
+  fail "lock" "Another update handoff is already running"
+fi
+cleanup_lock() {
+  rmdir "$LOCK" 2>/dev/null || true
+}
+trap cleanup_lock EXIT INT TERM
+DST_DIR=$(dirname "$DST")
+if [ ! -d "$DST_DIR" ] || [ ! -w "$DST_DIR" ]; then
+  fail "preflight" "Installation directory is not writable"
+fi
+i=0
+while kill -0 "$PID" 2>/dev/null && [ "$i" -lt "$WAIT_TIMEOUT" ]; do
+  sleep 1
+  i=$((i + 1))
+done
+if kill -0 "$PID" 2>/dev/null; then
+  fail "wait_exit" "Original application process did not exit within timeout"
+fi
+if [ ! -f "$SRC" ]; then
+  fail "verify" "Downloaded installer file is missing"
+fi
+ACTUAL=$(sha256sum "$SRC" | awk '{print $1}')
+if [ "$ACTUAL" != "$DIGEST" ]; then
+  fail "verify" "Installer checksum mismatch"
+fi
+HAD_BACKUP=0
+if [ -f "$DST" ]; then
+  if ! cp -f "$DST" "$BAK"; then
+    fail "backup" "Could not back up existing AppImage"
+  fi
+  HAD_BACKUP=1
+fi
+restore_backup() {
+  if [ "$HAD_BACKUP" -eq 1 ] && [ -f "$BAK" ]; then
+    mv -f "$BAK" "$DST" || true
+  fi
+  rm -f "$STAGED" || true
+}
+if ! cp -f "$SRC" "$STAGED"; then
+  restore_backup
+  fail "stage" "Could not copy downloaded AppImage to staging path"
+fi
+if ! chmod 0755 "$STAGED"; then
+  restore_backup
+  fail "stage" "Could not mark staged AppImage executable"
+fi
+if ! mv -f "$STAGED" "$DST"; then
+  restore_backup
+  fail "replace" "Could not move staged AppImage into place"
+fi
+if [ ! -x "$DST" ]; then
+  restore_backup
+  fail "verify_exec" "Replaced AppImage is not executable"
+fi
+if [ "$SKIP_RELAUNCH" -eq 0 ]; then
+  if ! nohup "$DST" >/dev/null 2>&1 & then
+    restore_backup
+    fail "relaunch" "Could not relaunch updated AppImage"
+  fi
+  NEW_PID=$!
+  sleep 1
+  if ! kill -0 "$NEW_PID" 2>/dev/null; then
+    restore_backup
+    fail "relaunch" "Updated AppImage exited immediately after launch"
+  fi
+fi
+write_receipt true "complete" ""
+rm -f "$SRC" || true
+`; } function launchLinuxHandoff(scriptPath) { const child = spawn('/bin/sh', [scriptPath], { detached: true, stdio: 'ignore' }); child.unref(); return Promise.resolve(); }
 
 // PowerShell exits without executing an encoded command when Windows starts it
 // with Node's DETACHED_PROCESS flag. A short-lived bootstrap uses Windows'
@@ -120,7 +222,7 @@ class DesktopUpdates {
     let temporary;
     try {
       const update = await this.check();
-      if (!update.available) throw new Error('No newer Windows release is available');
+      if (!update.available) throw new Error('No newer release is available for this platform');
       const directory = this.directory; fs.mkdirSync(directory, { recursive: true });
       const file = path.join(directory, update.name); temporary = file + '.part';
       const response = await request(update.url); let bytes = 0;
