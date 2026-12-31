@@ -1,14 +1,148 @@
 """Real workspace and host-process tools. Capability and approval gates stay external."""
+import atexit
 import hashlib
 import json
 import os
 import struct
+import threading
 import zlib
 from pathlib import Path
 import subprocess
 import tempfile
 import time
 import zipfile
+
+
+class ProcessCancelledError(RuntimeError):
+    """Raised when an owner cancellation stops an approved host process."""
+
+
+class _ActiveProcessControl:
+    def __init__(self, task_id):
+        self.task_id = task_id
+        self.cancelled = threading.Event()
+        self.process = None
+
+
+_ACTIVE_PROCESS_LOCK = threading.RLock()
+_ACTIVE_PROCESSES = {}
+
+
+def _register_active_process(task_id):
+    if not isinstance(task_id, str) or not task_id:
+        return None
+    control = _ActiveProcessControl(task_id)
+    with _ACTIVE_PROCESS_LOCK:
+        _ACTIVE_PROCESSES.setdefault(task_id, set()).add(control)
+    return control
+
+
+def _attach_active_process(control, process):
+    if control is None:
+        return
+    with _ACTIVE_PROCESS_LOCK:
+        control.process = process
+        cancelled = control.cancelled.is_set()
+    # Cancellation may arrive while Popen is creating the child. The event is
+    # checked both here and by the polling loop, so that race cannot orphan it.
+    if cancelled:
+        _terminate_process_tree(process)
+
+
+def _unregister_active_process(control):
+    if control is None:
+        return False
+    with _ACTIVE_PROCESS_LOCK:
+        cancelled = control.cancelled.is_set()
+        controls = _ACTIVE_PROCESSES.get(control.task_id)
+        if controls is not None:
+            controls.discard(control)
+            if not controls:
+                _ACTIVE_PROCESSES.pop(control.task_id, None)
+    return cancelled
+
+
+def _terminate_process_tree(process, grace_seconds=0.5):
+    """Terminate the process tree, not just the immediate Popen child."""
+    if process is None:
+        return
+    if os.name == 'nt':
+        try:
+            subprocess.run(
+                ['taskkill', '/PID', str(process.pid), '/T', '/F'],
+                capture_output=True, timeout=10,
+                creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0),
+                check=False,
+            )
+        except (OSError, subprocess.SubprocessError):
+            if process.poll() is None:
+                process.kill()
+        try:
+            process.wait(timeout=10)
+        except subprocess.TimeoutExpired:
+            process.kill()
+            process.wait(timeout=10)
+        return
+
+    import signal
+
+    try:
+        os.killpg(process.pid, signal.SIGTERM)
+    except ProcessLookupError:
+        pass
+    except OSError:
+        if process.poll() is None:
+            process.terminate()
+
+    deadline = time.monotonic() + max(0.0, grace_seconds)
+    while time.monotonic() < deadline:
+        try:
+            os.killpg(process.pid, 0)
+        except ProcessLookupError:
+            break
+        except PermissionError:
+            break
+        time.sleep(0.025)
+
+    # Send SIGKILL even if the direct child has exited: grandchildren may
+    # still be alive in the process group after their parent exits.
+    try:
+        os.killpg(process.pid, signal.SIGKILL)
+    except ProcessLookupError:
+        pass
+    except OSError:
+        if process.poll() is None:
+            process.kill()
+    try:
+        process.wait(timeout=5)
+    except subprocess.TimeoutExpired:
+        process.kill()
+        process.wait(timeout=5)
+
+
+def cancel_process(task_id):
+    """Cancel every host process registered to one durable Kingdom task."""
+    with _ACTIVE_PROCESS_LOCK:
+        controls = list(_ACTIVE_PROCESSES.get(task_id, ()))
+        for control in controls:
+            control.cancelled.set()
+        processes = [control.process for control in controls if control.process is not None]
+    for process in processes:
+        _terminate_process_tree(process)
+    return bool(controls)
+
+
+def cancel_all_processes():
+    """Cancel all active host processes; used by owner stop and shutdown."""
+    with _ACTIVE_PROCESS_LOCK:
+        controls = [control for group in _ACTIVE_PROCESSES.values() for control in group]
+        for control in controls:
+            control.cancelled.set()
+        processes = [control.process for control in controls if control.process is not None]
+    for process in processes:
+        _terminate_process_tree(process)
+    return len(controls)
+
 
 TOOL_CAPABILITIES = {'workspace.read@1.0.0': 'filesystem.read', 'workspace.write@1.0.0': 'filesystem.write',
                      'workspace.list@1.0.0': 'filesystem.read', 'process.run@1.0.0': 'process.execute',
@@ -85,42 +219,63 @@ def run_process(params, *, max_timeout=120, environment=None, progress=None, cre
     env = {key: os.environ[key] for key in ('PATH', 'SystemRoot', 'WINDIR', 'TEMP', 'TMP', 'LANG') if key in os.environ}
     env['PYTHONIOENCODING'] = 'utf-8'
     if environment: env.update(environment)
-    with tempfile.TemporaryFile() as output:
-        process = subprocess.Popen(argv, cwd=cwd, env=env, stdin=subprocess.DEVNULL,
-            stdout=output, stderr=subprocess.STDOUT, shell=False,
-            start_new_session=os.name != 'nt', **({'creationflags': subprocess.CREATE_NO_WINDOW} if os.name == 'nt' else {}))
-        try:
-            started = time.monotonic()
-            deadline = started + timeout
-            next_report = started
-            while process.poll() is None:
-                now = time.monotonic()
-                size = os.fstat(output.fileno()).st_size
-                if progress and now >= next_report:
-                    try:progress(size,now-started)
-                    except Exception:pass  # A diagnostic cannot abandon a running child.
-                    next_report = now + 5
-                if now >= deadline or size > 2_000_000:
-                    raise subprocess.TimeoutExpired(argv, timeout)
-                time.sleep(0.05)
-            code = process.returncode
+    # _receipt_id is injected by trusted runtime wiring, never task input.
+    task_id = params.get('_receipt_id')
+    control = _register_active_process(task_id)
+    process = None
+    try:
+        if control and control.cancelled.is_set():
+            raise ProcessCancelledError('Approved process was cancelled by owner')
+        with tempfile.TemporaryFile() as output:
+            process = subprocess.Popen(
+                argv, cwd=cwd, env=env, stdin=subprocess.DEVNULL,
+                stdout=output, stderr=subprocess.STDOUT, shell=False,
+                start_new_session=os.name != 'nt',
+                creationflags=(subprocess.CREATE_NO_WINDOW | subprocess.CREATE_NEW_PROCESS_GROUP)
+                    if os.name == 'nt' else 0,
+            )
+            _attach_active_process(control, process)
+            try:
+                if control and control.cancelled.is_set():
+                    raise ProcessCancelledError('Approved process was cancelled by owner')
+                started = time.monotonic()
+                deadline = started + timeout
+                next_report = started
+                while True:
+                    if control and control.cancelled.is_set():
+                        raise ProcessCancelledError('Approved process was cancelled by owner')
+                    code = process.poll()
+                    if code is not None:
+                        break
+                    now = time.monotonic()
+                    size = os.fstat(output.fileno()).st_size
+                    if progress and now >= next_report:
+                        try: progress(size, now - started)
+                        except Exception: pass  # Diagnostics cannot abandon a running child.
+                        next_report = now + 5
+                    if now >= deadline or size > 2_000_000:
+                        raise subprocess.TimeoutExpired(argv, timeout)
+                    time.sleep(0.05)
+            except ProcessCancelledError:
+                _terminate_process_tree(process)
+                raise
+            except subprocess.TimeoutExpired:
+                _terminate_process_tree(process)
+                if control and control.cancelled.is_set():
+                    raise ProcessCancelledError('Approved process was cancelled by owner')
+                raise TimeoutError('Approved process exceeded its time or output budget')
             if progress:
-                try:progress(os.fstat(output.fileno()).st_size,time.monotonic()-started)
-                except Exception:pass
-        except subprocess.TimeoutExpired:
-            if os.name == 'nt':
-                subprocess.run(['taskkill', '/PID', str(process.pid), '/T', '/F'], capture_output=True, timeout=10,
-                               creationflags=subprocess.CREATE_NO_WINDOW if os.name=='nt' else 0)
-            else:
-                import signal
-                os.killpg(process.pid, signal.SIGKILL)
-            process.wait(timeout=10)
-            raise TimeoutError('Approved process exceeded its time or output budget')
-        output.seek(0); text = output.read(65537)
-    return {'exit_code': code, 'output': text[:65536].decode('utf-8', errors='replace'),
-            'output_truncated': len(text) > 65536, 'cwd': params.get('cwd', '.'),
-            'scope': 'Host process with an approved command. Workspace working directory is not an OS sandbox.'}
-
+                try: progress(os.fstat(output.fileno()).st_size, time.monotonic() - started)
+                except Exception: pass
+            if _unregister_active_process(control):
+                raise ProcessCancelledError('Approved process was cancelled by owner')
+            output.seek(0)
+            text = output.read(65537)
+        return {'exit_code': code, 'output': text[:65536].decode('utf-8', errors='replace'),
+                'output_truncated': len(text) > 65536, 'cwd': params.get('cwd', '.'),
+                'scope': 'Host process with an approved command. Workspace working directory is not an OS sandbox.'}
+    finally:
+        _unregister_active_process(control)
 
 def _png_chunk(kind, payload):
     return (struct.pack('>I', len(payload)) + kind + payload
@@ -222,3 +377,5 @@ def verify_receipt(task, result):
         if hashlib.sha256(Path(record['output']['path']).read_bytes()).hexdigest() != record['output']['sha256']: raise ValueError('Capture evidence changed')
     return {'state': 'VERIFIED', 'method': 'local_execution_receipt_and_file_evidence',
             'scope': 'Tool execution verified; application correctness requires its own tests'}
+
+atexit.register(cancel_all_processes)

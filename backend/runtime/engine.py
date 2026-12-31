@@ -189,6 +189,11 @@ class RuntimeEngine:
             result = leases.emergency_stop(operator, clean_text(reason.strip()))
             self.tasks.load_persisted_tasks()
             self.execution_policy.set(0)
+            # The durable lease fence is committed before local processes are
+            # stopped. Process cancellation is best-effort only after that
+            # authoritative state transition has succeeded.
+            from backend.runtime.computer_tools import cancel_all_processes
+            cancel_all_processes()
             self.events.publish('runtime.emergency_stopped', result)
             return {'status': 'emergency_stopped', 'autonomy_level': 0, **result}
 
@@ -236,6 +241,23 @@ class RuntimeEngine:
 
     def submit_task(self, prompt: str, metadata: dict[str, Any] | None = None) -> dict[str, Any]:
         meta = metadata or {}
+        if meta.get('tool') in {'text.analyze@1.0.0', 'code.python.analyze@1.0.0'}:
+            analysis_values = [('prompt', prompt)]
+            tool_parameters = meta.get('tool_parameters')
+            if tool_parameters is not None:
+                if not isinstance(tool_parameters, dict):
+                    raise ValueError('tool_parameters must be an object')
+                if 'text' in tool_parameters:
+                    analysis_values.append(('tool_parameters.text', tool_parameters['text']))
+            for field_name, value in analysis_values:
+                if not isinstance(value, str):
+                    raise ValueError(f'{field_name} must be a string')
+                try:
+                    encoded_size = len(value.encode('utf-8'))
+                except UnicodeEncodeError as exc:
+                    raise ValueError(f'{field_name} must be valid UTF-8 text') from exc
+                if encoded_size > 2_000_000:
+                    raise ValueError(f'{field_name} exceeds the 2000000-byte UTF-8 limit')
         from backend.runtime.computer_tools import TOOL_CAPABILITIES
         from backend.runtime.bounded_function_tests import TOOL as FUNCTION_TOOL
         if meta.get('tool') == FUNCTION_TOOL:
@@ -286,6 +308,8 @@ class RuntimeEngine:
 
     def cancel_task(self, task_id: str) -> dict[str, Any]:
         task = self.tasks.cancel(task_id)
+        from backend.runtime.computer_tools import cancel_process
+        cancel_process(task_id)
         approval = task.get("metadata", {}).get("approval_id")
         if approval:
             try:
@@ -314,7 +338,8 @@ class RuntimeEngine:
             auth_res = self.authorize_task(task)
             if not auth_res["authorized"] and auth_res.get("approval_id"):
                 waiting = self.tasks.transition_task(task["id"], "WAITING_APPROVAL",
-                    {"metadata": {**task["metadata"], "approval_id": auth_res["approval_id"]}})
+                    {"metadata": {**task["metadata"], "approval_id": auth_res["approval_id"]},
+                     "waiting_reason": "Waiting for owner approval"})
                 self.events.publish("task.waiting_approval", waiting)
                 return
             if not auth_res["authorized"]:
@@ -386,7 +411,8 @@ class RuntimeEngine:
             short_tools={'text.analyze@1.0.0','code.python.analyze@1.0.0'}
             estimated=10 if task.get('metadata',{}).get('tool') in short_tools else 180
             if not power_budget(measured.get('power'),estimated)['allowed']:
-                self.events.publish('task.waiting_power',{'task_id':task_id,'node_id':node_id})
+                self.events.publish('task.waiting_power', {'task_id': task_id, 'node_id': node_id,
+                    'reason': f'Waiting for power budget on node {node_id}'})
                 return None
             if task.get('metadata', {}).get('tool') == 'build.run@1.0.0':
                 from backend.cluster.hierarchy import offload_candidate
@@ -398,7 +424,8 @@ class RuntimeEngine:
             if not auth["authorized"]:
                 if auth.get("approval_id"):
                     waiting = self.tasks.transition_task(task_id, "WAITING_APPROVAL",
-                        {"metadata": {**task["metadata"], "approval_id": auth["approval_id"]}})
+                        {"metadata": {**task["metadata"], "approval_id": auth["approval_id"]},
+                         "waiting_reason": "Waiting for owner approval"})
                     self.events.publish("task.waiting_approval", waiting)
                 return None
             return self.tasks.claim_remote_atomically(task_id, node_id, capability, leases, expected_version=task['version'])
@@ -443,7 +470,10 @@ class RuntimeEngine:
                     leases.revoke_lease(task['id'])
                     recovered = self.tasks.transition_task(task['id'], 'RECOVERY_REQUIRED',
                         {'error': 'Remote execution was interrupted; retained evidence requires review before retrying side effects.'})
-                    if not current.get('metadata',{}).get('group_id') and current.get('metadata', {}).get('tool') in {'text.analyze@1.0.0', 'code.python.analyze@1.0.0'}:
+                    current_meta = current.get('metadata', {})
+                    if (not current_meta.get('group_id') and current_meta.get('offload') is True
+                            and current_meta.get('execution_target') == 'remote'
+                            and current_meta.get('tool') in {'text.analyze@1.0.0', 'code.python.analyze@1.0.0'}):
                         recovered = self.tasks.transition_task(task['id'], 'queued',
                             {'assigned_knight': None, 'lease_id': None,
                              'error': 'Remote analysis lease unavailable; idempotent analysis safely requeued'})
