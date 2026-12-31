@@ -410,10 +410,13 @@ class RuntimeEngine:
         from backend.cluster.heartbeat import heartbeat_manager
         leases = getattr(self, "lease_manager", task_lease_manager)
         heartbeat_manager.evaluate_cluster_health()
-        for task in self.tasks.list('queued'):
+        queued_tasks = self.tasks.list('queued')
+        leased_tasks = self.tasks.list("leased")
+        nodes_by_id = {n.id: n for n in node_registry.list_nodes()} if hasattr(node_registry, 'list_nodes') else {}
+        for task in queued_tasks:
             meta = task.get('metadata', {})
             if meta.get('offload') and meta.get('execution_target') == 'remote':
-                node = node_registry.get_node(task.get('assigned_knight'))
+                node = nodes_by_id.get(task.get('assigned_knight')) or node_registry.get_node(task.get('assigned_knight'))
                 if not node or node.node_state not in {'APPROVED','CONNECTED'} or time.time() - node.last_heartbeat > 45:
                     with self.dispatch_lock:
                         current = self.tasks.get(task['id'])
@@ -426,8 +429,8 @@ class RuntimeEngine:
                             recovered = self.tasks.transition_task(task['id'], 'queued', {'assigned_knight': None,
                                 'metadata': {**current_meta, 'assigned_knight':None, 'execution_target': 'local', 'offload_reason': 'Offload computer unavailable before dispatch; retained locally'}})
                             self.events.publish('task.offload_fallback', recovered)
-        for task in self.tasks.list("leased"):
-            node = node_registry.get_node(task.get("assigned_knight"))
+        for task in leased_tasks:
+            node = nodes_by_id.get(task.get("assigned_knight")) or node_registry.get_node(task.get("assigned_knight"))
             try:
                 # The database is authoritative: another controller may have
                 # revoked or replaced a lease since this process cached it.
