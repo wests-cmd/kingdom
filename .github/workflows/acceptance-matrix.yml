@@ -38,6 +38,8 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+      - name: Install acceptance test dependencies
+        run: python -m pip install -r requirements-dev.txt
       - name: Validate distinct scenarios and source mappings
         run: python scripts/check_acceptance_matrix.py
       - name: Test plan and offline-runner preflight contracts
