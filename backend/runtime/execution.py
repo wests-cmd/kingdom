@@ -19,7 +19,7 @@ def _text(params):
 
 def _analyze(params):
     text = _text(params)
-    return {"characters": len(text), "words": len(re.findall(r"\w+", text)),
+    return {"characters": len(text), "words": len([tok for tok in text.split() if any(ch.isalnum() for ch in tok)]),
             "lines": len(text.splitlines()), "sha256": hashlib.sha256(text.encode()).hexdigest()}
 
 
