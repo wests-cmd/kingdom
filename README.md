@@ -159,7 +159,7 @@ Never post credentials or private linking codes. [Community guide](docs/COMMUNIT
 ## License
 
 Read the [CYA License v2.0](LICENSE) and [commercial-use policy](COMMERCIAL_USE.md).
-## Kingdom Citadel v2.0 — Modular Swarm Command Center
+## Kingdom v1.3 — Citadel — Modular Swarm Command Center
 
 - **Three-tier glass depth:** Deep `#06070A` canvas, frosted `blur(18px)` dock containers, raised `#161B24` cards with `1px` top-edge specular highlights and ambient cyan (`#38BDF8`) / amber (`#F59E0B`) glows.
 - **Modular draggable workspace:** Drag panels by `⋮⋮`, toggle panels via **+ Add Widget**, and switch layout presets with **Orchestrate** (`Cmd/Ctrl+1`), **Focus** (`Cmd/Ctrl+2`), or **Audit** (`Cmd/Ctrl+3`).
