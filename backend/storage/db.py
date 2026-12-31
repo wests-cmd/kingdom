@@ -175,6 +175,19 @@ class Database:
                 updated_at REAL NOT NULL
             )
             """)
+            for index_sql in (
+                "CREATE INDEX IF NOT EXISTS idx_tasks_status_updated ON tasks(status, updated_at DESC)",
+                "CREATE INDEX IF NOT EXISTS idx_tasks_assigned_knight ON tasks(assigned_knight)",
+                "CREATE INDEX IF NOT EXISTS idx_tasks_idempotency_key ON tasks(idempotency_key) WHERE idempotency_key IS NOT NULL",
+                "CREATE INDEX IF NOT EXISTS idx_knights_state_heartbeat ON knights(node_state, last_heartbeat)",
+                "CREATE INDEX IF NOT EXISTS idx_leases_task_revoked ON leases(task_id, revoked, expires_at)",
+                "CREATE INDEX IF NOT EXISTS idx_rpc_replay_expires ON rpc_replay(expires_at)",
+                "CREATE INDEX IF NOT EXISTS idx_events_timestamp ON events(timestamp DESC)",
+                "CREATE INDEX IF NOT EXISTS idx_events_task_id ON events(task_id, timestamp DESC)",
+                "CREATE INDEX IF NOT EXISTS idx_memory_updated ON memory(updated_at DESC)",
+                "CREATE INDEX IF NOT EXISTS idx_resource_admission_events_task ON resource_admission_events(task_id, created_at DESC)",
+            ):
+                cursor.execute(index_sql)
 
             conn.commit()
 
