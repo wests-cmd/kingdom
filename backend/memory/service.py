@@ -44,24 +44,47 @@ class MemoryService:
 
     def delete(self, entry_id):
         with self._lock:
-            previous = self._state
-            entries = previous["entries"]
-            remaining = [e for e in entries if e.get("id") != entry_id]
-            if len(remaining) == len(entries):
-                return False
-            self._state = deepcopy(previous)
-            self._state["entries"] = remaining
-            self._state["graph"]["nodes"] = [n for n in self._state["graph"].get("nodes", []) if n.get("id") != entry_id]
-            self._state["graph"]["edges"] = [ed for ed in self._state["graph"].get("edges", []) if ed.get("source") != entry_id and ed.get("target") != entry_id]
-            self._state["timeline"] = [t for t in self._state.get("timeline", []) if t.get("entry_id") != entry_id]
-            cached_words = self._word_cache.pop(entry_id, None)
-            try:
-                self._save()
-            except Exception:
-                self._state = previous
-                if cached_words is not None:
-                    self._word_cache[entry_id] = cached_words
-                raise
+            with self.db.get_connection() as conn:
+                conn.execute("BEGIN IMMEDIATE")
+                row = conn.execute(
+                    "SELECT value_json FROM runtime_state WHERE key='memory:graph'"
+                ).fetchone()
+                current = json.loads(row[0]) if row else deepcopy(self._state)
+                entries = current.setdefault("entries", [])
+                if not any(entry.get("id") == entry_id for entry in entries):
+                    conn.rollback()
+                    self._state = current
+                    return False
+
+                current["entries"] = [
+                    entry for entry in entries if entry.get("id") != entry_id
+                ]
+                graph = current.setdefault("graph", {"nodes": [], "edges": []})
+                graph["nodes"] = [
+                    node for node in graph.get("nodes", [])
+                    if node.get("id") != entry_id
+                ]
+                graph["edges"] = [
+                    edge for edge in graph.get("edges", [])
+                    if edge.get("source") != entry_id and edge.get("target") != entry_id
+                ]
+                current["timeline"] = [
+                    item for item in current.get("timeline", [])
+                    if item.get("entry_id") != entry_id
+                ]
+                conn.execute(
+                    "INSERT INTO runtime_state(key,value_json,updated_at) VALUES('memory:graph',?,?) "
+                    "ON CONFLICT(key) DO UPDATE SET value_json=excluded.value_json,updated_at=excluded.updated_at",
+                    (json.dumps(current), time.time()),
+                )
+                conn.commit()
+
+            # Publish the new in-memory snapshot only after SQLite commits.
+            self._state = current
+            remaining_ids = {entry.get("id") for entry in current["entries"]}
+            for cached_id in list(self._word_cache):
+                if cached_id not in remaining_ids:
+                    self._word_cache.pop(cached_id, None)
         return True
 
     def record_task(self, task):

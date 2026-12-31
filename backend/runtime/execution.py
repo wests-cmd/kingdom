@@ -5,6 +5,7 @@ import hashlib
 import json
 from pathlib import Path
 import re
+import unicodedata
 
 from backend.integrations.tool_engine import ToolEngine, ToolDefinition
 from backend.models.service import ModelService
@@ -17,9 +18,22 @@ def _text(params):
     return text
 
 
+def _count_words(text):
+    """Count Unicode letter/number runs, retaining combining marks in a word."""
+    count = 0
+    in_word = False
+    for char in text:
+        category = unicodedata.category(char)
+        is_word_char = char == "_" or char.isalnum() or (category.startswith("M") and in_word)
+        if is_word_char and not in_word:
+            count += 1
+        in_word = is_word_char
+    return count
+
+
 def _analyze(params):
     text = _text(params)
-    return {"characters": len(text), "words": len([tok for tok in text.split() if any(ch.isalnum() for ch in tok)]),
+    return {"characters": len(text), "words": _count_words(text),
             "lines": len(text.splitlines()), "sha256": hashlib.sha256(text.encode()).hexdigest()}
 
 
