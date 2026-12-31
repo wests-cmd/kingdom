@@ -1037,7 +1037,7 @@ body {
   background-size: auto, auto, 48px 48px, 48px 48px, auto;
   overflow-x: hidden;
 }
-.card, .panel, article, section > .card {
+.card, .panel {
   background: var(--surface-dark);
   backdrop-filter: blur(18px);
   -webkit-backdrop-filter: blur(18px);
