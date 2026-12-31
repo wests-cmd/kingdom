@@ -175,6 +175,7 @@ class Database:
                 updated_at REAL NOT NULL
             )
             """)
+            existing_tables = {row[0] for row in cursor.execute("SELECT name FROM sqlite_master WHERE type='table'").fetchall()}
             for index_sql in (
                 "CREATE INDEX IF NOT EXISTS idx_tasks_status_updated ON tasks(status, updated_at DESC)",
                 "CREATE INDEX IF NOT EXISTS idx_tasks_assigned_knight ON tasks(assigned_knight)",
@@ -187,7 +188,9 @@ class Database:
                 "CREATE INDEX IF NOT EXISTS idx_memory_updated ON memory(updated_at DESC)",
                 "CREATE INDEX IF NOT EXISTS idx_resource_admission_events_task ON resource_admission_events(task_id, created_at DESC)",
             ):
-                cursor.execute(index_sql)
+                table_name = index_sql.split(" ON ", 1)[1].split("(", 1)[0].strip()
+                if table_name in existing_tables:
+                    cursor.execute(index_sql)
 
             conn.commit()
 
