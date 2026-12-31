@@ -70,7 +70,7 @@ def test_builtin_text_analysis_matches_independent_reference(monkeypatch):
     # Independent oracle: stdlib functions, not Kingdom's private _analyze handler.
     expected = {
         "characters": len(text),
-        "words": len(re.findall(r"\\w+", text)),
+        "words": len(re.findall(r"\w+", text)),
         "lines": len(text.splitlines()),
         "sha256": hashlib.sha256(text.encode("utf-8")).hexdigest(),
     }

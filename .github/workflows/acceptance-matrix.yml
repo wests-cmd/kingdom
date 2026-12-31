@@ -21,6 +21,7 @@ on:
       - "scripts/run_offline_vm_acceptance.py"
       - "tests/test_acceptance_plan.py"
       - "tests/test_offline_vm_acceptance_runner.py"
+      - "tests/test_builtin_offline_analysis.py"
       - ".github/workflows/acceptance-matrix.yml"
   workflow_dispatch:
 
