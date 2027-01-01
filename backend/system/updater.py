@@ -107,8 +107,12 @@ class UpdaterEngine:
                               if name in selected and name in restored_knight_cols]
                     if not fields:
                         continue
-                    assignments = ', '.join(f'{name}=?' for name in fields)
-                    values = [row[name] for name in fields] + [row['id']]
+                    assignments_list = [f'{name}=?' for name in fields]
+                    values = [row[name] for name in fields]
+                    if 'granted_capabilities_json' in restored_knight_cols:
+                        assignments_list.append("granted_capabilities_json='[]'")
+                    assignments = ', '.join(assignments_list)
+                    values.append(row['id'])
                     changed = restored.execute(
                         f'UPDATE knights SET {assignments} WHERE id=?', values
                     )
