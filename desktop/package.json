@@ -16,7 +16,7 @@
   },
   "devDependencies": {
     "electron": "44.9.3",
-    "electron-builder": "26.18.0"
+    "electron-builder": "26.18.1"
   },
   "build": {
     "appId": "com.wests-cmd.kingdom",
@@ -73,7 +73,12 @@
   },
   "overrides": {
     "cross-spawn": "^7.1.1",
-    "minimatch@>=7 <11.0.1": "11.0.9",
-    "tar": "8.0.4"
+    "minimatch@>=7 <12": "11.0.31",
+    "semver@>=7 <8": "7.8.6",
+    "js-yaml@>=4 <5": "4.3.3",
+    "tar": "8.2.3",
+    "@electron/rebuild": {
+      "node-gyp": "^13.2.0"
+    }
   }
 }

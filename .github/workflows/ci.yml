@@ -7,7 +7,7 @@ on:
   push:
     branches: [ main, master, phase-* ]
   pull_request:
-    branches: [ main, master ]
+    branches: [ main, master, release/v1.3.0-preview.1 ]
 
 jobs:
   audit-docker-preinstall:
