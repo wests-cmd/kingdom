@@ -307,9 +307,19 @@ class RuntimeEngine:
         return task
 
     def cancel_task(self, task_id: str) -> dict[str, Any]:
-        task = self.tasks.cancel(task_id)
         from backend.runtime.computer_tools import cancel_process
-        cancel_process(task_id)
+        killed = cancel_process(task_id)
+        try:
+            task = self.tasks.cancel(task_id)
+        except ValueError:
+            if not killed:
+                raise
+            current = self.tasks.repo.get(task_id)
+            if current is None:
+                raise
+            meta = dict(current.get("metadata") or {})
+            meta["cancelled_running_process"] = True
+            task = self.tasks.transition_task(task_id, "CANCELLED", {"metadata": meta})
         approval = task.get("metadata", {}).get("approval_id")
         if approval:
             try:
@@ -471,9 +481,8 @@ class RuntimeEngine:
                     recovered = self.tasks.transition_task(task['id'], 'RECOVERY_REQUIRED',
                         {'error': 'Remote execution was interrupted; retained evidence requires review before retrying side effects.'})
                     current_meta = current.get('metadata', {})
-                    if (not current_meta.get('group_id') and current_meta.get('offload') is True
-                            and current_meta.get('execution_target') == 'remote'
-                            and current_meta.get('tool') in {'text.analyze@1.0.0', 'code.python.analyze@1.0.0'}):
+                    is_pinned = bool(current_meta.get('assigned_knight') and current_meta.get('offload') is not True)
+                    if not is_pinned and not current_meta.get('group_id') and current_meta.get('tool') in {'text.analyze@1.0.0', 'code.python.analyze@1.0.0'}:
                         recovered = self.tasks.transition_task(task['id'], 'queued',
                             {'assigned_knight': None, 'lease_id': None,
                              'error': 'Remote analysis lease unavailable; idempotent analysis safely requeued'})
