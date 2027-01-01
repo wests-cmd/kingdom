@@ -2,7 +2,7 @@ name: Verified native release
 
 on:
   pull_request:
-    branches: [main]
+    branches: [main, release/v1.3.0-preview.1]
   workflow_dispatch:
   push:
     branches: [main]
@@ -168,7 +168,7 @@ jobs:
           CSC_IDENTITY_AUTO_DISCOVERY: 'false'
         run: |
           npm --prefix desktop ci
-          npm --prefix desktop audit --audit-level=high
+          npm --prefix desktop audit --audit-level=low
           npm --prefix desktop run build -- --x64 --publish never
       - name: Exercise actual native installer setup and dashboard
         run: python scripts/smoke_native_installer.py '${{ matrix.platform }}'
