@@ -2,7 +2,7 @@ name: Verified native release
 
 on:
   pull_request:
-    branches: [main]
+    branches: [main, release/v1.3.0-preview.1]
   workflow_dispatch:
   push:
     branches: [main]
