@@ -10,6 +10,8 @@ import ComputerIdentity from '../components/ComputerIdentity'
 import {plainLanguageOverview, taskCounts, taskStatusInfo} from '../components/common/userStatus'
 import {homeTaskGroups, homeTaskTitle, homeTaskEvidence} from '../components/common/homeSummary'
 import {getSnapshotFreshness, deviceSnapshotSummary, agentSnapshotSummary, approvalSnapshotSummary} from '../components/common/homeLiveSummary'
+import ModelProfiles from '../components/ModelProfiles'
+import {offlineTextAnalysisPayload} from '../components/common/commandCenter'
 
 function AdvancedHomeDetails() {
   const {data:hierarchy,error} = useLiveData('/hierarchy',10000)
@@ -56,6 +58,11 @@ export default function Dashboard({onNavigate,interfaceMode='easy'}) {
   const securityFeed=useLiveData('/security/status',5000)
   const devicesFeed=useLiveData('/nodes',10000)
   const agentsFeed=useLiveData('/knights',4000)
+  const profilesFeed=useLiveData('/workspace/model-profiles',10000)
+  const configuredProfiles=Array.isArray(profilesFeed.data?.profiles)?profilesFeed.data.profiles:null
+  const [offlineText,setOfflineText]=useState('')
+  const [offlineBusy,setOfflineBusy]=useState(false)
+  const [offlineMessage,setOfflineMessage]=useState('')
   const [advancedOverride,setAdvancedOverride]=useState(null)
   const [showHealth,setShowHealth]=useState(false)
   const advanced=advancedOverride===null ? interfaceMode==='advanced' : advancedOverride
@@ -88,7 +95,7 @@ export default function Dashboard({onNavigate,interfaceMode='easy'}) {
   async function refreshAll(){
     await Promise.allSettled([
       statusFeed.refresh(),tasksFeed.refresh(),securityFeed.refresh(),
-      devicesFeed.refresh(),agentsFeed.refresh()
+      devicesFeed.refresh(),agentsFeed.refresh(),profilesFeed.refresh()
     ])
   }
   async function changeRuntime(action) {
@@ -99,9 +106,25 @@ export default function Dashboard({onNavigate,interfaceMode='easy'}) {
     finally {setBusy(false)}
   }
 
+  async function submitOfflineAnalysis(event) {
+    event.preventDefault()
+    let payload
+    try { payload=offlineTextAnalysisPayload(offlineText) }
+    catch(error) { setOfflineMessage(error.message); return }
+    setOfflineBusy(true);setOfflineMessage('')
+    try {
+      const {data}=await api.post('/tasks',payload)
+      setOfflineText('')
+      setOfflineMessage(`Saved task ${data.id} (${String(data.status || 'status unavailable')}). It uses Kingdom's built-in analyzer and does not call an AI model.`)
+      await tasksFeed.refresh()
+    } catch(error) {
+      setOfflineMessage(error.response?.data?.detail || 'The offline analysis task could not be saved. Refresh Tasks before retrying.')
+    } finally { setOfflineBusy(false) }
+  }
+
   return <div className="home-control-center">
     <header className="home-welcome">
-      <div><p className="eyebrow">Your workspace</p><h1>Home</h1>
+      <div><p className="eyebrow">Local-first workspace</p><h1>Command Center</h1>
         <p className="muted">See what needs you, what is happening, and what Kingdom actually recorded as finished.</p></div>
       <button type="button" onClick={refreshAll}>Refresh information</button>
     </header>
@@ -155,6 +178,52 @@ export default function Dashboard({onNavigate,interfaceMode='easy'}) {
         <button type="button" onClick={()=>onNavigate?.('Workbench')}>Talk & work</button>
       </div>
       {actionError && <p role="alert">{actionError}</p>}
+    </section>
+
+    <section className="panel home-work-section" aria-label="Command Center actions">
+      <div className="section-heading">
+        <div><h2>Start here</h2><p className="muted">Use local tools first. Connect a model only when a task needs one; pair remote computers only after reviewing their requested permissions.</p></div>
+      </div>
+      <div className="grid-cards">
+        <div className="card">
+          <div className="card-title">Saved model connections</div>
+          <div className="card-value">{profilesFeed.error ? 'Unavailable' : configuredProfiles === null ? '…' : configuredProfiles.length}</div>
+          <small>{configuredProfiles === null ? 'Connection inventory not available' : 'Configured profiles; this count does not mean a model is currently reachable.'}</small>
+          <div className="action-row"><button type="button" onClick={()=>onNavigate?.('Routing')}>Choose a provider</button></div>
+        </div>
+        <div className="card">
+          <div className="card-title">Guided work</div>
+          <div className="card-value">Plan → Review → Run</div>
+          <small>Draft a mission, inspect its steps and deliverables, then approve it before execution.</small>
+          <div className="action-row"><button type="button" onClick={()=>onNavigate?.('Tasks')}>Create a task or mission</button></div>
+        </div>
+        <div className="card">
+          <div className="card-title">Trusted computers</div>
+          <div className="card-value">{deviceSummary.total??'—'}</div>
+          <small>{deviceSummary.detail} Pairing does not grant capabilities; review each request first.</small>
+          <div className="action-row"><button type="button" onClick={()=>onNavigate?.('Nodes')}>Pair or review devices</button></div>
+        </div>
+      </div>
+      <form className="task-form" onSubmit={submitOfflineAnalysis}>
+        <h3>Built-in text analysis · no model required</h3>
+        <p className="muted">Counts characters, words and lines, then records a SHA-256 digest. The result is independently recomputed by Kingdom. This is deterministic text inspection, not AI summarization, and it does not send your text to a model provider.</p>
+        <label htmlFor="command-center-offline-text">Text to inspect</label>
+        <textarea id="command-center-offline-text" rows={5} maxLength={500000} value={offlineText}
+          onChange={event=>{setOfflineText(event.target.value);setOfflineMessage('')}}
+          placeholder="Paste notes, a document excerpt, or text you want counted and fingerprinted…" />
+        <div className="action-row">
+          <button type="submit" className="primary-red" disabled={offlineBusy||!offlineText.trim()}>{offlineBusy?'Saving task…':'Run built-in analysis'}</button>
+          <button type="button" onClick={()=>onNavigate?.('Tasks')}>Open task history</button>
+          <button type="button" onClick={()=>onNavigate?.('Governance')}>Review approvals and permissions</button>
+        </div>
+        {offlineMessage&&<p role="status">{offlineMessage}</p>}
+        <p className="muted">The task is stored locally. When the runtime is stopped it remains queued until you start it; open Tasks to inspect its status and retained verification evidence.</p>
+      </form>
+      <details>
+        <summary>Connect or configure a model provider (optional)</summary>
+        <p className="muted">Local Ollama is the default starting point. OpenAI-compatible HTTPS endpoints are optional. Credentials are write-only and encrypted by Kingdom's local profile store.</p>
+        <ModelProfiles />
+      </details>
     </section>
 
     <section className="panel home-work-section" aria-label="Needs your attention">

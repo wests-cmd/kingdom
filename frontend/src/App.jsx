@@ -148,7 +148,7 @@ function OwnerApp({quick=false}) {
         <PeriodicRefresh />
         <details><summary>Install Kingdom as a free web app</summary><InstallKingdom /></details>
         <header className="topbar">
-          <div className="page-title">{currentPage === 'SkillMaps' ? 'Skill maps & Discord' : currentPage}</div>
+          <div className="page-title">{currentPage === 'SkillMaps' ? 'Skill maps & Discord' : currentPage === 'Dashboard' ? 'Command Center' : currentPage}</div>
           <div className="status-indicator">
             Local app:{" "}
             <span className={isConnected ? "badge-online" : "badge-offline"}>
