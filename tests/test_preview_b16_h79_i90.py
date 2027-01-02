@@ -77,3 +77,24 @@ def test_memory_delete_storage_failure_preserves_state_and_cache():
         assert entry["id"] in [x["id"] for x in service.entries()]
         assert entry["id"] in service._word_cache
         assert entry["id"] in [x["id"] for x in MemoryService(data_dir=directory).entries()]
+
+
+def test_remote_dispatch_accepts_valid_metrics_and_reaches_approval_boundary(monkeypatch):
+    task={"id":"resource-valid","status":"queued","assigned_knight":None,
+          "metadata":{"tool":"custom.review@1.0.0"},"version":7}
+    events=[]
+    claimed={"task_id":"resource-valid","leased":True}
+    engine=RuntimeEngine.__new__(RuntimeEngine)
+    engine.dispatch_lock=RLock()
+    engine.tasks=SimpleNamespace(
+        repo=SimpleNamespace(get=lambda _id:task),
+        claim_remote_atomically=lambda *args,**kwargs:claimed,
+    )
+    engine.execution_policy=SimpleNamespace(get=lambda:{"level":1})
+    engine.events=SimpleNamespace(publish=lambda name,payload:events.append((name,payload)))
+    engine.authorize_task=lambda *_a,**_k:{"authorized":True}
+    node=SimpleNamespace(connection_metadata={"load_metrics":{"cpu_percent":84.9,"memory_percent":84.0,"power":None}})
+    monkeypatch.setattr("backend.cluster.node_registry.node_registry",SimpleNamespace(get_node=lambda _id:node))
+    monkeypatch.setattr("backend.cluster.power_policy.power_budget",lambda *_a,**_k:{"allowed":True})
+    assert engine.dispatch_remote_task("resource-valid","worker-1","compute",object()) is claimed
+    assert events==[]
