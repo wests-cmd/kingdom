@@ -448,7 +448,7 @@ async function runReleaseSmoke(reportPath) {
   await until(() => mainWindow.webContents.executeJavaScript(
     "Boolean(document.querySelector('.task-insights-panel')) && document.body.textContent.includes('What changed? Evidence report')"
   ), 'expanded timeline and evidence report');
-  await mainWindow.webContents.executeJavaScript("Array.from(document.querySelectorAll('.sidebar-item')).find(e=>['Home','Dashboard'].includes(e.textContent)).click()");
+  await mainWindow.webContents.executeJavaScript("Array.from(document.querySelectorAll('.sidebar-item')).find(e=>['Home','Dashboard','Command Center'].includes(e.textContent.trim())).click()");
   await until(() => mainWindow.webContents.executeJavaScript(
     "document.body.textContent.includes('Needs your attention') && document.body.textContent.includes('Working now') && document.body.textContent.includes('Recently finished') && document.body.textContent.includes('Notifications')"
   ), 'beginner Home status sections');
@@ -576,7 +576,7 @@ async function runReleaseSmoke(reportPath) {
   await mainWindow.webContents.executeJavaScript("Array.from(document.querySelectorAll('button')).find(e => e.textContent === 'Reset appearance').click()");
   await until(() => mainWindow.webContents.executeJavaScript("document.documentElement.dataset.theme === 'dark'"), 'restored royal appearance');
   report.appearance = {logoLoaded:true,lightModeApplied:true,persistedAfterReload:true,resetVerified:true};
-  await mainWindow.webContents.executeJavaScript("Array.from(document.querySelectorAll('.sidebar-item')).find(e => e.textContent === 'Dashboard').click()");
+  await mainWindow.webContents.executeJavaScript("Array.from(document.querySelectorAll('.sidebar-item')).find(e => ['Home','Dashboard','Command Center'].includes(e.textContent.trim())).click()");
   await until(() => mainWindow.webContents.executeJavaScript("Boolean(document.querySelector('.card-value')) && document.body.textContent.includes('Last synchronized at')"), 'dashboard before evidence capture');
   report.dashboardLoaded = true;
   report.profilePersisted = Boolean(loadSavedProfile());
