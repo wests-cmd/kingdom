@@ -10,6 +10,7 @@ import os
 from pathlib import Path, PurePosixPath
 import re
 import shutil
+import sqlite3
 import tarfile
 import tempfile
 import uuid
@@ -61,6 +62,100 @@ class UpdaterEngine:
         shutil.copytree(source, target, symlinks=True)
         return str(target)
 
+
+    @staticmethod
+    def _preserve_revocations(restored_dir, current_dir):
+        """Carry security revocations forward when restoring an older data backup.
+
+        The restored database is the destination; the current database is read
+        as the authority. Only monotonic security state is copied forward:
+        revoked/quarantined Knights, revoked leases, and an active owner stop.
+        """
+        restored_db = Path(restored_dir) / 'kingdom.db'
+        current_db = Path(current_dir) / 'kingdom.db'
+        if not current_db.is_file():
+            return {'knights': 0, 'leases': 0, 'emergency_stop': False}
+        if not restored_db.is_file():
+            raise RuntimeError('Rollback backup has no Kingdom database; security state cannot be preserved')
+        current = sqlite3.connect(current_db.resolve().as_uri() + '?mode=ro', uri=True, timeout=5)
+        restored = sqlite3.connect(restored_db, timeout=5)
+        current.row_factory = sqlite3.Row
+        restored.row_factory = sqlite3.Row
+
+        def table_columns(connection, table_name):
+            exists = connection.execute(
+                "SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", (table_name,)
+            ).fetchone()
+            if not exists:
+                return set()
+            return {row['name'] for row in connection.execute(f'PRAGMA table_info({table_name})')}
+
+        counts = {'knights': 0, 'leases': 0, 'emergency_stop': False}
+        try:
+            current.execute('BEGIN')
+            restored.execute('BEGIN IMMEDIATE')
+
+            current_knight_cols = table_columns(current, 'knights')
+            restored_knight_cols = table_columns(restored, 'knights')
+            if {'id', 'node_state'} <= current_knight_cols and {'id', 'node_state'} <= restored_knight_cols:
+                selected = [name for name in ('id', 'node_state', 'status', 'health', 'updated_at')
+                            if name in current_knight_cols]
+                for row in current.execute(f"SELECT {', '.join(selected)} FROM knights"):
+                    if str(row['node_state']).upper() not in {'REVOKED', 'QUARANTINED'}:
+                        continue
+                    fields = [name for name in ('node_state', 'status', 'health', 'updated_at')
+                              if name in selected and name in restored_knight_cols]
+                    if not fields:
+                        continue
+                    assignments_list = [f'{name}=?' for name in fields]
+                    values = [row[name] for name in fields]
+                    if 'granted_capabilities_json' in restored_knight_cols:
+                        assignments_list.append("granted_capabilities_json='[]'")
+                    assignments = ', '.join(assignments_list)
+                    values.append(row['id'])
+                    changed = restored.execute(
+                        f'UPDATE knights SET {assignments} WHERE id=?', values
+                    )
+                    counts['knights'] += changed.rowcount
+
+            current_lease_cols = table_columns(current, 'leases')
+            restored_lease_cols = table_columns(restored, 'leases')
+            if {'lease_id', 'revoked'} <= current_lease_cols and {'lease_id', 'revoked'} <= restored_lease_cols:
+                for row in current.execute('SELECT lease_id FROM leases WHERE revoked=1'):
+                    changed = restored.execute(
+                        'UPDATE leases SET revoked=1 WHERE lease_id=?', (row['lease_id'],)
+                    )
+                    counts['leases'] += changed.rowcount
+
+            current_state_cols = table_columns(current, 'runtime_state')
+            restored_state_cols = table_columns(restored, 'runtime_state')
+            if {'key', 'value_json', 'updated_at'} <= current_state_cols:
+                stop = current.execute(
+                    "SELECT key, value_json, updated_at FROM runtime_state WHERE key='runtime_emergency_stop'"
+                ).fetchone()
+                if stop:
+                    if not {'key', 'value_json', 'updated_at'} <= restored_state_cols:
+                        restored.execute(
+                            "CREATE TABLE IF NOT EXISTS runtime_state ("
+                            "key TEXT PRIMARY KEY, value_json TEXT NOT NULL, updated_at REAL NOT NULL)"
+                        )
+                    restored.execute(
+                        "INSERT INTO runtime_state(key, value_json, updated_at) VALUES(?,?,?) "
+                        "ON CONFLICT(key) DO UPDATE SET value_json=excluded.value_json, "
+                        "updated_at=excluded.updated_at",
+                        (stop['key'], stop['value_json'], stop['updated_at']),
+                    )
+                    counts['emergency_stop'] = True
+
+            restored.commit()
+            return counts
+        except Exception:
+            restored.rollback()
+            raise
+        finally:
+            current.close()
+            restored.close()
+
     def rollback(self, backup_path, restore_path):
         backup, target = self._disjoint(backup_path, restore_path)
         if not backup.is_dir():
@@ -68,6 +163,7 @@ class UpdaterEngine:
         target.parent.mkdir(parents=True, exist_ok=True)
         temporary = target.parent / (target.name + ".restore-" + uuid.uuid4().hex)
         shutil.copytree(backup, temporary, symlinks=True)
+        self._preserve_revocations(temporary, target)
         failed = target.parent / (target.name + ".failed-" + uuid.uuid4().hex)
         if target.exists():
             target.rename(failed)
