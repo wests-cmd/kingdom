@@ -1,6 +1,7 @@
 """The runnable Kingdom runtime core."""
 
 from __future__ import annotations
+import math
 
 from typing import Any
 from threading import RLock
@@ -417,7 +418,21 @@ class RuntimeEngine:
             from backend.cluster.node_registry import node_registry
             from backend.cluster.power_policy import power_budget
             node=node_registry.get_node(node_id)
-            measured=(getattr(node,'connection_metadata',{}) or {}).get('load_metrics',{})
+            measured=(getattr(node,'connection_metadata',{}) or {}).get('load_metrics')
+            cpu = measured.get('cpu_percent') if isinstance(measured, dict) else None
+            memory = measured.get('memory_percent') if isinstance(measured, dict) else None
+            valid_metrics = (
+                isinstance(measured, dict)
+                and type(cpu) in (int, float) and math.isfinite(cpu) and 0 <= cpu < 85
+                and type(memory) in (int, float) and math.isfinite(memory) and 0 <= memory < 85
+            )
+            if not valid_metrics:
+                self.events.publish('task.waiting_resources', {
+                    'task_id': task_id, 'node_id': node_id,
+                    'cpu_percent': cpu, 'memory_percent': memory,
+                    'reason': 'Worker load metrics are missing or outside admission limits',
+                })
+                return None
             short_tools={'text.analyze@1.0.0','code.python.analyze@1.0.0'}
             estimated=10 if task.get('metadata',{}).get('tool') in short_tools else 180
             if not power_budget(measured.get('power'),estimated)['allowed']:

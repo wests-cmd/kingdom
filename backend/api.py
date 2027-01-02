@@ -702,6 +702,13 @@ def add_memory(request: MemoryRequest):
     engine.events.publish("memory.recorded", {"entry_id": entry["id"]})
     return entry
 
+@router.delete("/memory/{entry_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_memory(entry_id: str):
+    if not engine.memory.delete(entry_id):
+        raise HTTPException(status_code=404, detail="Memory entry not found")
+    engine.events.publish("memory.deleted", {"entry_id": entry_id})
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
 @router.get("/memory/search")
 def search_memory(query: str = Query(min_length=1), limit: int = Query(default=5, ge=1, le=50)):
     return engine.memory.search(query, limit)

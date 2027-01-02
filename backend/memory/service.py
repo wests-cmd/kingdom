@@ -42,6 +42,36 @@ class MemoryService:
                 raise
         return deepcopy(entry)
 
+    def delete(self, entry_id):
+        """Delete one memory entry and its graph/timeline references atomically."""
+        with self._lock:
+            with self.db.get_connection() as conn:
+                conn.execute("BEGIN IMMEDIATE")
+                row = conn.execute("SELECT value_json FROM runtime_state WHERE key='memory:graph'").fetchone()
+                current = json.loads(row[0]) if row else deepcopy(self._state)
+                if not any(item.get("id") == entry_id for item in current.get("entries", [])):
+                    conn.rollback()
+                    return False
+                current["entries"] = [item for item in current["entries"] if item.get("id") != entry_id]
+                graph = current.setdefault("graph", {"nodes": [], "edges": []})
+                graph["nodes"] = [item for item in graph.get("nodes", []) if item.get("id") != entry_id]
+                graph["edges"] = [item for item in graph.get("edges", [])
+                                  if item.get("source") != entry_id and item.get("target") != entry_id]
+                current["timeline"] = [item for item in current.get("timeline", [])
+                                       if item.get("entry_id") != entry_id]
+                conn.execute(
+                    "INSERT INTO runtime_state(key,value_json,updated_at) VALUES('memory:graph',?,?) "
+                    "ON CONFLICT(key) DO UPDATE SET value_json=excluded.value_json,updated_at=excluded.updated_at",
+                    (json.dumps(current), time.time()),
+                )
+                conn.commit()
+            self._state = current
+            remaining = {item.get("id") for item in current["entries"]}
+            for cached_id in list(self._word_cache):
+                if cached_id not in remaining:
+                    self._word_cache.pop(cached_id, None)
+        return True
+
     def record_task(self, task):
         from backend.runtime.attachments import compact_text
         import hashlib
